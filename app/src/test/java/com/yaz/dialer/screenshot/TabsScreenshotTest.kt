@@ -71,6 +71,11 @@ class TabsScreenshotTest : ScreenshotBase() {
     @Test
     fun contacts() = tabs("tabs_contacts", TopDestination.CONTACTS, log, Calls.people)
 
+    // The Contacts tab with Glass effects off, the dock on Material's floating toolbar, as Frontr's plain pictures.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest
+    @Test
+    fun contactsPlain() = tabs("tabs_contacts", TopDestination.CONTACTS, log, Calls.people, plain = true)
+
     @Test
     fun contactsEmpty() = tabs("tabs_contacts_empty", TopDestination.CONTACTS, emptyList(), emptyList())
 
