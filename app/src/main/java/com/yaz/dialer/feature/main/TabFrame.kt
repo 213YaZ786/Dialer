@@ -6,34 +6,59 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.feature.call.ReturnToCallPill
 import com.yaz.dialer.feature.call.ongoingCall
 import com.yaz.dialer.navigation.LocalReadableInset
 import com.yaz.dialer.ui.component.FloatingAction
-import com.yaz.dialer.ui.component.FloatingFrame
 import com.yaz.dialer.ui.component.FloatingTop
 import com.yaz.dialer.ui.component.LocalDockPadding
+import com.yaz.dialer.ui.component.ProvideBounce
+import com.yaz.dialer.ui.component.softTopEdge
+import com.yaz.dialer.ui.glass.LocalGlass
+import com.yaz.dialer.ui.glass.LocalGlassBackdrop
+import com.yaz.dialer.ui.glass.glassSource
+import com.yaz.dialer.ui.glass.rememberGlassBackdrop
 import com.yaz.dialer.ui.icon.AppIcons
 
 /**
@@ -41,14 +66,18 @@ import com.yaz.dialer.ui.icon.AppIcons
  * tab's header (state hoisted through a provided callback, as FloatingFrame's LocalFrameScroll hands its drag down).
  * Source: Material Components' HeaderBehavior, a drag on a bar scrolls the content
  * (https://github.com/material-components/material-components-android/blob/master/lib/java/com/google/android/material/appbar/HeaderBehavior.java).
+ * not ported: onInterceptTouchEvent, onTouchEvent, canDragView, ensureVelocityTracker, fling, onFlingFinished (HeaderBehavior's View touch handling; Compose's Modifier.scrollable on the header does the drag and the fling)
+ * not ported: scroll, scrollRangeForDragFling, getMaxDragOffset, maxDragOffset, setHeaderTopBottomOffset, headerTopBottomOffset, getTopBottomOffsetForScrollingSibling, topBottomOffsetForScrollingSibling (View offsets; Compose scrolls the content's own state)
  */
 val LocalTabScroll = staticCompositionLocalOf<((ScrollableState) -> Unit)?> { null }
 
 /**
  * What every tab of the main screen shares. The tab's content takes the
- * whole screen, top to bottom; the tab's name, the way to Settings, the
- * setup steps while any is left and the tab's own [controls] (search,
- * filters) float over it in glass, as the dock does at the bottom.
+ * whole screen, top to bottom; the tab's name, the way to Settings and the
+ * tab's own [controls] (search, filters) float over it in glass, as the dock
+ * does at the bottom. The content is given the header's height in the same
+ * layout pass as the header is measured (TabFrameLayout), so no frame ever
+ * draws a row under the header.
  */
 @Composable
 fun TabFrame(
@@ -56,13 +85,12 @@ fun TabFrame(
     onOpenSettings: () -> Unit,
     controls: (@Composable () -> Unit)? = null,
     /** The content's own scroll state: a drag on the header scrolls it (FloatingFrame's `scroll`). */
-    scroll: androidx.compose.foundation.gestures.ScrollableState? = null,
+    scroll: ScrollableState? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
-    val inset = LocalReadableInset.current
     val handUp = LocalTabScroll.current
     LaunchedEffect(scroll) { if (scroll != null) handUp?.invoke(scroll) }
-    FloatingFrame(
+    TabFrameLayout(
         scroll = scroll,
         bottom = LocalDockPadding.current + 16.dp,
         top = {
@@ -100,4 +128,132 @@ fun TabFrame(
         // cards fills a wide window; the screens that want a readable column apply LocalReadableInset themselves.
         Box(Modifier.fillMaxSize()) { content(padding) }
     }
+}
+
+/**
+ * The kit's FloatingFrame for the tabs, laid out as Material 3's Scaffold lays out its top bar and body: the header is
+ * subcomposed and measured first, the content's padding is set from its height, and only then is the content
+ * subcomposed and measured, all in one layout pass. FloatingFrame learns the header's height with onSizeChanged, after
+ * its content was already measured with a top of 0, so a list that has its rows at the first composition drew them
+ * under the header for a frame (and in that frame's picture).
+ * Ported from ScaffoldLayout of
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Scaffold.kt#ScaffoldLayout
+ * and from FloatingFrame (its soft top edge, the content recorded for the glass, the header's drag scrolling the
+ * content, the bounce) of
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/FloatingPane.kt#FloatingFrame
+ * The header and the body are lambdas made in composition and handed to subcompose, never written inside the measure
+ * block (androidx's ComposableLambdaInMeasurePolicy lint, as ScaffoldLayout passes topBar and content).
+ * not ported: ScaffoldLayout (kept under another name: TabFrameLayout below is its port, with FloatingFrame's glass)
+ * not ported: FloatingFrame (the kit keeps it for every other page; this is its port for the tabs, its own fix reported to Modules)
+ * not ported: snackbar, fab, FabPlacement, FabSpacing, bottomBar, contentWindowInsets (ScaffoldLayout's; the dock and the dialpad button float over the tabs in MainTabs, the header holds the status bar itself)
+ * not ported: largeTitle, rememberTitleCollapse, HeaderPadding, LargeTitleBlock, overlay, reverseLayout, softEdge (FloatingFrame's; the tabs have no large title, nothing else floats over them, none is laid out from the bottom, every tab fades under its header)
+ */
+@Composable
+private fun TabFrameLayout(
+    bottom: Dp,
+    top: @Composable ColumnScope.() -> Unit,
+    scroll: ScrollableState? = null,
+    content: @Composable (PaddingValues) -> Unit
+) {
+    val density = LocalDensity.current
+    val look = LocalGlass.current
+    val backdrop = rememberGlassBackdrop()
+    // The header's own height, written while it is measured, read when drawing the soft edge.
+    val headerState = remember { mutableStateOf(0.dp) }
+    val headerNow: () -> Dp = { headerState.value }
+    // Create the backing value for the content padding. These values will be updated during measurement, but before
+    // subcomposing the body content. Remembering and updating a single PaddingValues avoids needing to recompose when
+    // the values change (ScaffoldLayout's own words).
+    val contentPadding = remember {
+        object : PaddingValues {
+            var paddingHolder by mutableStateOf(PaddingValues(0.dp))
+
+            override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+                paddingHolder.calculateLeftPadding(layoutDirection)
+
+            override fun calculateTopPadding(): Dp = paddingHolder.calculateTopPadding()
+
+            override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+                paddingHolder.calculateRightPadding(layoutDirection)
+
+            override fun calculateBottomPadding(): Dp = paddingHolder.calculateBottomPadding()
+        }
+    }
+    // How far the content has scrolled from its top, in px; read only when drawing (FloatingFrame's scrolledConnection,
+    // from Material 3's ExitUntilCollapsedScrollBehavior onPostScroll, keeping only the sum).
+    val scrolled = remember { mutableFloatStateOf(0f) }
+    val scrolledConnection = remember(scrolled) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                scrolled.floatValue = (scrolled.floatValue - consumed.y).coerceAtLeast(0f)
+                return Offset.Zero
+            }
+        }
+    }
+    val edgeStrength: () -> Float = {
+        val fade = with(density) { headerNow().toPx() }
+        if (fade <= 0f) 0f else (scrolled.floatValue / fade).coerceIn(0f, 1f)
+    }
+    // A drag on the header drives the content's own state, as a drag on the content does (Scrollable.kt's
+    // ScrollableDefaults.reverseDirection and flingBehavior, as FloatingFrame's dragScroll).
+    val dragScroll: Modifier = if (scroll != null) {
+        val fling = ScrollableDefaults.flingBehavior()
+        Modifier.scrollable(
+            state = scroll,
+            orientation = Orientation.Vertical,
+            reverseDirection = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Vertical, false),
+            flingBehavior = fling
+        )
+    } else Modifier
+    val readableInset = LocalReadableInset.current
+
+    val topBar: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdrop provides backdrop.takeIf { look != null }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = readableInset).then(dragScroll)) {
+                // The content runs under the status bar, the panes start below it.
+                Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+                top()
+            }
+        }
+    }
+    val body: @Composable () -> Unit = {
+        // The fade is outside glassSource: the backdrop records the content whole.
+        Box(
+            Modifier.fillMaxSize()
+                .softTopEdge(headerNow, edgeStrength)
+                .then(if (look != null) Modifier.glassSource(backdrop, look) else Modifier)
+        ) {
+            ProvideBounce { content(contentPadding) }
+        }
+    }
+
+    SubcomposeLayout(Modifier.fillMaxSize().nestedScroll(scrolledConnection)) { constraints ->
+        val layoutWidth = constraints.maxWidth
+        val layoutHeight = constraints.maxHeight
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+        val topBarPlaceables = subcompose(TabFrameContent.TopBar, topBar).map { it.measure(looseConstraints) }
+        val topBarHeight = topBarPlaceables.maxOfOrNull { it.height } ?: 0
+
+        // Update the backing state for the content padding before subcomposing the body.
+        headerState.value = topBarHeight.toDp()
+        contentPadding.paddingHolder = PaddingValues(top = topBarHeight.toDp(), bottom = bottom)
+
+        val bodyContentPlaceables = subcompose(TabFrameContent.MainContent, body).map { it.measure(looseConstraints) }
+
+        layout(layoutWidth, layoutHeight) {
+            // Placed to keep the keyboard focus order (header first) and drawn by zIndex, the header over the content.
+            topBarPlaceables.forEach { it.place(0, 0, zIndex = TopBarZIndex) }
+            bodyContentPlaceables.forEach { it.place(0, 0, zIndex = ContentZIndex) }
+        }
+    }
+}
+
+// Z-indices for the different parts of the frame, as ScaffoldLayout's.
+private const val ContentZIndex = 0f
+private const val TopBarZIndex = 1f
+
+private enum class TabFrameContent {
+    TopBar,
+    MainContent,
 }

@@ -63,4 +63,21 @@ class SettingsScreenshotTest : ScreenshotBase() {
     fun callsEdge() = captureEdge("settings_calls", interact = { tap("Calls") }) {
         ReadableScroll { SettingsScreen(onBack = {}) }
     }
+
+    // About, whose version and Thanks are the page's text, at 200 % and on a 360 dp phone, as Frontr's captureEdge.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/ScreenshotBase.kt#captureEdge
+    @Test
+    fun aboutEdge() = captureEdge("settings_about", interact = { tap("About") }) {
+        ReadableScroll { SettingsScreen(onBack = {}) }
+    }
+
+    // Pure black is hidden under a light theme (Frontr's dependent setting); the default theme follows the system.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest
+    @Test
+    fun appearanceLight() {
+        settings.update { it.copy(themeMode = com.yaz.dialer.data.settings.ThemeMode.LIGHT) }
+        capture("settings_appearance_light_theme", interact = { tap("Appearance") }, plain = true) {
+            ReadableScroll { SettingsScreen(onBack = {}) }
+        }
+    }
 }

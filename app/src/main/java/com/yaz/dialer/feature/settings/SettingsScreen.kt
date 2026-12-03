@@ -67,7 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.BuildConfig
 import com.yaz.dialer.core.dial.SalesCalls
-import com.yaz.dialer.core.network.CellProtection
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.core.system.AdvancedProtection
@@ -79,17 +78,13 @@ import com.yaz.dialer.data.settings.ThemeMode
 import com.yaz.dialer.feature.main.Setup
 import com.yaz.dialer.feature.main.SetupStep
 import com.yaz.dialer.feature.main.rememberSetup
-import com.yaz.dialer.feature.main.rememberSetupTiles
-import com.yaz.dialer.ui.component.leftText
 import com.yaz.dialer.navigation.LocalReadableInset
 import com.yaz.dialer.navigation.WidthClass
 import com.yaz.dialer.ui.component.BoldButton
-import com.yaz.dialer.ui.component.FloatingAction
 import com.yaz.dialer.ui.component.FloatingFrame
 import com.yaz.dialer.ui.component.FloatingTop
 import com.yaz.dialer.ui.component.ChoiceDialog
 import com.yaz.dialer.ui.component.GlassSwitch
-import com.yaz.dialer.ui.component.LargeTitle
 import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.SettingsActionTile
 import com.yaz.dialer.ui.component.SettingsFoldedSections
@@ -125,8 +120,6 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
     val settings by viewModel.settings.collectAsState()
     val prefixes by viewModel.prefixes.collectAsState()
     val setup = rememberSetup()
-    // The Guide tile's value: how many steps are left, as Language's guideValue.
-    val guideValue = rememberSetupTiles().leftText()
     val region = rememberPrefixRegion()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -186,10 +179,13 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
             )
         ),
         APPEARANCE to listOf(
+            // Hidden under a light theme, where it does nothing (Frontr's appearanceTiles, the kit's isVisible).
+            // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
             SettingsSwitchTile(
                 id = "black", name = "Pure black", title = "Pure black", icon = AppIcons.Night,
                 summary = "Black background in dark mode.",
-                checked = settings.pureBlack, onChange = viewModel::setPureBlack
+                checked = settings.pureBlack, enabled = settings.themeMode != ThemeMode.LIGHT,
+                onChange = viewModel::setPureBlack
             ),
             SettingsSwitchTile(
                 id = "recents", name = "Hide in recents", title = "Hide in recent apps", icon = AppIcons.VisibilityOff,
@@ -207,8 +203,9 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
     // What opens a choice, a page or a link: tiles of the same grid, the value as the second line.
     val actions: Map<SettingsSection, List<SettingsActionTile>> = mapOf(
         CALLS to listOfNotNull(
-            // Numbers said to be no sales call (from Recents): kept here, never in Android's blocked list.
-            if (settings.salesAllowed.isNotEmpty()) {
+            // Numbers said to be no sales call (from Recents): kept here, never in Android's blocked list. Hidden while
+            // the sales call filter is off or absent, as a setting whose parent is off (the kit's isVisible).
+            if (salesHere && settings.blockSalesCalls && settings.salesAllowed.isNotEmpty()) {
                 val count = settings.salesAllowed.size
                 SettingsActionTile(
                     id = "notSales", name = "Not sales calls", title = "Not sales calls", icon = AppIcons.CheckCircle,
@@ -236,23 +233,24 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
             )
         ),
         NETWORK to run {
+            // Each SIM's protection only informs, so it is no tile: without onClick the kit's SettingsTileGrid draws it
+            // after the section's tiles as a plain centred line, its name and level, then its networks (SettingsTileText,
+            // as Frontr's version and Thanks).
             val simTiles = if (sims.isEmpty()) {
                 listOf(
                     SettingsActionTile(
                         id = "nosim", name = "SIM", title = "No SIM", icon = AppIcons.Smartphone,
-                        value = "No SIM", summary = "Insert a SIM to see how well its network protects calls."
+                        value = "No SIM", summary = ""
                     )
                 )
             } else sims.mapIndexed { index, sim ->
                 val protection = sim.protection
                 SettingsActionTile(
-                    id = "sim$index", name = sim.name, title = "${sim.name}: ${protection.label}", icon = AppIcons.Smartphone,
+                    id = "sim$index", name = sim.name, title = "${sim.name}, ${protection.label}", icon = AppIcons.Smartphone,
                     value = protection.label,
                     summary = buildString {
                         append("Calls on ${sim.voice.label}")
                         if (sim.data != Protocol.NONE && sim.data != sim.voice) append(", data on ${sim.data.label}")
-                        append(". ")
-                        append(CellProtection.meaning(protection))
                     },
                     iconTint = protectionColor(protection)
                 )
@@ -304,9 +302,10 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
             )
         ),
         ABOUT to listOf(
+            // No count of steps left: each tile of the guide says its own state (Frontr, the user 2026-11-08).
             SettingsActionTile(
                 id = "guide", name = "Guide", title = "Guide", icon = AppIcons.Play,
-                value = guideValue, summary = "See the welcome pages and the dialpad button's show again",
+                value = "", summary = "The welcome guide",
                 onClick = {
                     viewModel.replayGuide()
                     onBack()
@@ -317,14 +316,22 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 value = updatesLabel(settings.updates), summary = updatesLabel(settings.updates),
                 onClick = { dialog = OpenDialog.UPDATES }
             ),
-            SettingsActionTile(
-                id = "version", name = "Dialer", title = "Dialer ${BuildConfig.VERSION_NAME}", icon = AppIcons.Info,
-                value = BuildConfig.VERSION_NAME, summary = "A phone app with no account, no tracking and no ads."
-            ),
+            // The source code is a tile that opens it; its value names the place, never a host.
             SettingsActionTile(
                 id = "source", name = "Source code", title = "Source code", icon = AppIcons.Code,
-                value = "github.com/213YaZ786/Dialer", summary = "github.com/213YaZ786/Dialer",
+                value = "GitHub", summary = "GitHub",
                 onClick = { uriHandler.openUri("https://github.com/213YaZ786/Dialer") }
+            ),
+            // The version and Thanks open nothing, so they are no tiles: the kit's SettingsTileGrid draws them after the
+            // tiles as plain centred text (SettingsTileText), as Frontr's About ends.
+            // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
+            SettingsActionTile(
+                id = "version", name = "Dialer", title = "Dialer ${BuildConfig.VERSION_NAME}", icon = AppIcons.Info,
+                value = BuildConfig.VERSION_NAME, summary = ""
+            ),
+            SettingsActionTile(
+                id = "thanks", name = "Thanks", title = "Thanks", icon = AppIcons.Info,
+                value = "", summary = "libphonenumber, SpamBlocker, Noto Animated Emoji, Lottie"
             )
         )
     )
@@ -348,25 +355,21 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = WidthClass.of(maxWidth) != WidthClass.COMPACT
         CompositionLocalProvider(LocalReadableInset provides if (wide) 0.dp else LocalReadableInset.current) {
+            // The title never moves (no scroll behaviour), the sections fade under it (softEdge); no back arrow, the
+            // system back leaves; no large title and no status line (Frontr's point 50).
+            // Ported from https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
+            // not ported: Frontr's dockRoom and LocalDockPadding (Dialer's Settings is a page of its own, without the dock)
             FloatingFrame(
                 bottom = 0.dp,
                 scroll = if (wide) detailScroll else compactScroll,
-                top = { FloatingTop("Settings", leading = { FloatingAction(AppIcons.ArrowBack, "Back", onBack) }) },
-                largeTitle = LargeTitle(
-                    "Settings",
-                    status = when {
-                        setup.screeningMissing -> "Spam calls can ring"
-                        salesHere && settings.blockSalesCalls -> "Sales calls blocked"
-                        // The same state the tiles read: a switch turned on or off changes this at once.
-                        settings.silenceUnknown || settings.blockSpoofed || strict || settings.blockHidden ||
-                            prefixes.isNotEmpty() -> "Spam filter on"
-                        else -> "Spam filter off"
-                    }
-                )
+                softEdge = true,
+                // "Settings" small and centred on the top line: the sections start 16 dp under it.
+                top = { FloatingTop("Settings") }
             ) { padding ->
                 if (wide) {
                     SettingsListDetail(
-                        padding = padding,
+                        // SettingsListDetail adds its own 24 dp: 8 dp less in the header gives the 16.
+                        padding = PaddingValues(top = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(0.dp)),
                         sections = SECTIONS,
                         section = section,
                         onSection = { sectionId = it.id },
@@ -383,7 +386,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                             .padding(horizontal = LocalReadableInset.current)
                     ) {
                         SettingsHeaderSpacer(padding)
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(16.dp))
                         SettingsFoldedSections(SECTIONS, open = openSection, onOpen = { openId = it?.id.orEmpty() }) { which -> body(which) }
                         Spacer(Modifier.height(24.dp))
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -484,18 +487,18 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
 }
 
 /**
- * The warning on top of Calls while another app is the caller ID and spam app: what is wrong, and the button
- * that fixes it. Plain text on the page (it does nothing), only the button is a tap target.
+ * The warning on top of Calls while another app is the caller ID and spam app: one line saying what is wrong, and
+ * the button that fixes it. Plain text on the page (it does nothing), only the button is a tap target. This is where
+ * a spam filter refused in the guide is told (the guide never waits for it).
  */
 @Composable
 private fun ScreeningWarning(setup: Setup) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 16.dp)
     ) {
         Text("Spam calls can ring", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-        Text("Dialer is not the caller ID & spam app", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         BoldButton(filled = true, onClick = { setup.run(SetupStep.SCREENING) }) { Text(setup.action(SetupStep.SCREENING)) }
     }
 }

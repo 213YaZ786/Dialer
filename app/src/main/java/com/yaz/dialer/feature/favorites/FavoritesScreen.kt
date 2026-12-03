@@ -113,9 +113,11 @@ fun FavoritesScreen(
     val handUp = LocalTabScroll.current
     LaunchedEffect(grid) { handUp?.invoke(grid) }
     if (favorites.isEmpty() && frequents.isEmpty()) {
+        // Each empty state one line, on the kit's EmptyZone (an empty message draws nothing), as Frontr's views say only
+        // their state (requests.md point 42; Suite U2). No action: a favourite is starred in Contacts.
         EmptyZone(
             title = "No favorites yet",
-            message = "Star a contact to call them in one tap.",
+            message = "",
             icon = AppIcons.Star,
             modifier = Modifier.fillMaxSize().padding(padding)
         )
@@ -124,7 +126,7 @@ fun FavoritesScreen(
     if (shownFavorites.isEmpty() && shownFrequents.isEmpty()) {
         EmptyZone(
             title = "No one found",
-            message = "No name or number matches \"$query\".",
+            message = "",
             icon = AppIcons.Search,
             modifier = Modifier.fillMaxSize().padding(padding)
         )

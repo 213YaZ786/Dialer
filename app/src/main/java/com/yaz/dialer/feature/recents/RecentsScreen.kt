@@ -149,18 +149,20 @@ fun RecentsScreen(
 
       Box(Modifier.fillMaxSize()) {
         when {
+            // Each empty state one line and its one action, on the kit's EmptyZone (an empty message draws nothing), as
+            // Frontr's views say only their state (requests.md point 42; Suite U2).
             !allowed -> EmptyZone(
-                title = "Your calls show here",
-                message = "Dialer reads the call history on this phone only.",
+                title = "Call history not allowed",
+                message = "",
                 icon = AppIcons.Recents,
-                actionLabel = "Allow call history",
+                actionLabel = "Allow",
                 onAction = { ask.launch(arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG)) },
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
             !loaded -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { LoadingMark(size = 72.dp) }
             entries.isEmpty() -> EmptyZone(
                 title = "No calls yet",
-                message = "Your calls show here.",
+                message = "",
                 icon = AppIcons.Recents,
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
@@ -196,7 +198,7 @@ fun RecentsScreen(
                                 item(key = "none") {
                                     EmptyZone(
                                         title = if (query.isNotBlank()) "No calls found" else "No missed calls",
-                                        message = if (query.isNotBlank()) "No name or number matches \"$query\"." else "Every call was answered.",
+                                        message = "",
                                         icon = AppIcons.Missed,
                                         modifier = Modifier.fillParentMaxHeight(0.7f)
                                     )

@@ -23,18 +23,21 @@ import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -49,26 +52,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.yaz.dialer.ui.component.BoldButton
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.ui.component.SetupTile
 import com.yaz.dialer.ui.component.SetupTileGrid
-import com.yaz.dialer.ui.component.leftText
-import com.yaz.dialer.ui.component.requiredDone
-import com.yaz.dialer.ui.component.requiredLeft
+import com.yaz.dialer.ui.component.StartCookie
 import com.yaz.dialer.ui.icon.AppIcons
 
 /**
  * The few choices worth making, as tiles: each is read from the system again each time the screen comes back
  * (SetupScreen reads isFlorisBoardEnabled, isFlorisBoardSelected and hasNotificationPermission, and sets the current
- * step from them), and turns done by itself. Steps: the phone app (required), the spam filter, the notifications,
- * the contacts, the call history. Everything else is set to its best value and never asked.
+ * step from them), and turns done by itself. Steps: the phone app, the spam filter, the notifications, the contacts,
+ * the call history, none required: Start never waits, and a refused permission is said by the tab that needs it, as
+ * Frontr's rememberSetupTiles (a name, one short fact and the state in words; the user 2026-11-08).
+ * Everything else is set to its best value and never asked.
  * Ported from
  * https://github.com/213YaZ786/Language/blob/main/app/src/main/java/com/yaz/language/feature/welcome/WelcomeScreen.kt#rememberSetupTiles
  */
@@ -96,38 +99,33 @@ fun rememberSetupTiles(): List<SetupTile> {
         SetupTile(
             id = "phoneApp", name = "Phone app", title = "Phone app", icon = AppIcons.Call,
             state = if (isDialer) "Dialer" else "Not chosen",
-            summary = "Calls and phone links open in Dialer. Tap to choose Dialer as the phone app.",
-            done = isDialer, required = true,
+            summary = "Calls and phone links",
+            done = isDialer, required = false,
             onClick = { setup.run(SetupStep.ROLE) }
         ),
         SetupTile(
             id = "spam", name = "Spam filter", title = "Spam filter", icon = AppIcons.Block,
-            state = when {
-                setup.screeningBlocked -> "Open settings"
-                !setup.screeningMissing -> "On"
-                else -> "Off"
-            },
-            summary = "Spam and sales calls are turned away before they ring. Tap to choose Dialer as the caller ID and spam app." +
-                (setup.warning(SetupStep.SCREENING)?.let { " $it" } ?: ""),
+            state = if (!setup.screeningMissing) "On" else "Off",
+            summary = "Spam turned away before it rings",
             done = !setup.screeningMissing, required = false, error = setup.screeningBlocked,
             onClick = { setup.run(SetupStep.SCREENING) }
         ),
         SetupTile(
             id = "notifications", name = "Notifications", title = "Notifications", icon = AppIcons.Notifications,
             state = if (hasNotificationPermission) "Allowed" else "Not allowed",
-            summary = "Incoming calls and the call in progress. Tap to allow them.",
+            summary = "Incoming calls",
             done = hasNotificationPermission, required = false,
             onClick = { setup.run(SetupStep.NOTIFICATIONS) }
         ),
+        // Refused for good, the tap opens Android's page for Dialer (rememberPermissions' request).
         SetupTile(
             id = "contacts", name = "Contacts", title = "Contacts", icon = AppIcons.Person,
             state = when {
                 contacts.granted -> "Allowed"
-                contacts.refusedForGood -> "Refused, open settings"
+                contacts.refusedForGood -> "Refused"
                 else -> "Not allowed"
             },
-            summary = "The names and photos of who calls, and the search by name. Tap to allow it" +
-                if (contacts.refusedForGood) "; it was refused, so Android's settings page for Dialer opens." else ".",
+            summary = "Who is calling",
             done = contacts.granted, required = false, error = contacts.refusedForGood,
             onClick = contacts.request
         ),
@@ -135,11 +133,10 @@ fun rememberSetupTiles(): List<SetupTile> {
             id = "callLog", name = "Call history", title = "Call history", icon = AppIcons.Recents,
             state = when {
                 callLog.granted -> "Allowed"
-                callLog.refusedForGood -> "Refused, open settings"
+                callLog.refusedForGood -> "Refused"
                 else -> "Not allowed"
             },
-            summary = "Recents, missed calls and deleting calls. Tap to allow it" +
-                if (callLog.refusedForGood) "; it was refused, so Android's settings page for Dialer opens." else ".",
+            summary = "Recents and missed calls",
             done = callLog.granted, required = false, error = callLog.refusedForGood,
             onClick = callLog.request
         )
@@ -192,15 +189,19 @@ fun rememberPermissions(permissions: Array<String>, key: String): PermissionsSta
 }
 
 /**
- * The guide: the logo, the title, how many steps are left, the tiles, then Start (Done when reopened from Settings),
- * which waits for the required ones. Laid out as SetupScreen: header, steps, footer with the one button.
+ * The guide: the running mark, one line saying what the app is, the tiles, then the round Start (Done when reopened
+ * from Settings), never waiting: a refused role or permission is said by the tab that needs it. [onStart] gets the
+ * button's centre in the window, where the app opens from (MainTabs' StartReveal).
  * Android's own question for the phone role comes up by itself on arriving here, once; the tile keeps it for whoever
  * dismissed it.
- * Ported from
- * https://github.com/213YaZ786/Language/blob/main/app/src/main/java/com/yaz/language/feature/welcome/WelcomeScreen.kt#WelcomeScreen
+ * Ported from WelcomeScreen of
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/welcome/WelcomeScreen.kt#WelcomeScreen
+ * not ported: Frontr's followed accounts and openAccounts (Dialer's guide has no tab to land on), its OpenDialog and
+ * the UPDATES and NOTIFY choice dialogs (Dialer's tiles ask Android directly), SetupTileDialog and onExplain (a tile's
+ * long press does its tap, the kit's SetupTileGrid), onFinish (only Start closes the guide).
  */
 @Composable
-fun WelcomeScreen(reopened: Boolean, onStart: () -> Unit) {
+fun WelcomeScreen(reopened: Boolean, onStart: (origin: Offset) -> Unit) {
     val steps = rememberSetupTiles()
 
     var asked by rememberSaveable { mutableStateOf(false) }
@@ -217,49 +218,51 @@ fun WelcomeScreen(reopened: Boolean, onStart: () -> Unit) {
 }
 
 /**
- * What the guide draws from the tiles it is given: the layout of SetupScreen (header, steps, footer with the one
- * button), split from [WelcomeScreen] as HomeScreen is from HomeContent, so that a picture can be taken with fixed
- * tiles, without the system checks. Ported from
- * https://github.com/213YaZ786/Language/blob/main/app/src/main/java/com/yaz/language/feature/welcome/WelcomeScreen.kt#WelcomeContent
+ * What the guide draws from the tiles it is given, split from [WelcomeScreen] so that a picture can be taken with fixed
+ * tiles, without the system checks: the mark, one line, the tiles, Start, as one block centred in the window.
+ * Ported from WelcomeContent of
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/welcome/WelcomeScreen.kt#WelcomeContent
+ * (after MTGA's WelcomeContent, Language's and FlorisBoard's SetupScreen, with WhatsNewKit's centred block).
+ * not ported: onExplain (a tile's long press does its tap), leftText, requiredDone, requiredLeft and the BoldButton of
+ * the former guide (every tile shows its own state, none is required, the round StartCookie is the one button).
  */
 @Composable
-internal fun WelcomeContent(tiles: List<SetupTile>, reopened: Boolean, onStart: () -> Unit) {
+internal fun WelcomeContent(tiles: List<SetupTile>, reopened: Boolean, onStart: (origin: Offset) -> Unit) {
     val steps = tiles
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-    ) {
+    // WhatsNewView's body: the scrolling content is a block centred in the window when shorter than it (the viewport is
+    // the minimum height of the block). Drawn over the whole window, so it keeps clear of the system bars itself.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screen = maxHeight
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 8.dp)
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         ) {
-            Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
-            Spacer(Modifier.height(40.dp))
-            // The app's own mark, large and ringing, as the guide before the tiles (fd22de5's WelcomeScreen).
-            LoadingMark(size = 160.dp)
-            Spacer(Modifier.height(20.dp))
-            // Every title in the accent (the user, 2026-10-31), as Modules' SettingsSectionTitle.
-            Text("Welcome to Dialer", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(8.dp))
-            Text(steps.leftText(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(24.dp))
-            SetupTileGrid(steps)
-
-            Spacer(Modifier.height(32.dp))
-            val ready = steps.requiredDone()
-            BoldButton(filled = true, enabled = ready, onClick = onStart) { Text(if (reopened) "Done" else "Start") }
-            if (!ready) {
-                Spacer(Modifier.height(12.dp))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .widthIn(max = 720.dp).fillMaxWidth().heightIn(min = screen)
+                    .windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 8.dp)
+            ) {
+                // The icon's own animation, as the guide played it before the tiles (the user, 2026-11-07).
+                LoadingMark(size = 160.dp)
+                Spacer(Modifier.height(16.dp))
+                // The model of every app's guide (the user, 2026-11-08): the mark, one line saying what the app is, the
+                // tiles, Start. No title, no "Welcome", no "N left": each tile shows its own state, none is required.
                 Text(
-                    "Still needed: " + steps.requiredLeft().joinToString(", ") { it.name },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    "Calls and history",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
+                Spacer(Modifier.height(24.dp))
+                SetupTileGrid(steps)
+                Spacer(Modifier.height(40.dp))
+                // The panes kit's StartCookie: its morph is the library's MorphPolygonShape (start, end, progress).
+                StartCookie(description = if (reopened) "Done" else "Start", onClick = onStart)
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
-            Spacer(Modifier.height(24.dp))
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
 }

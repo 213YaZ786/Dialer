@@ -122,7 +122,10 @@ fun NumberScreen(
     FloatingFrame(
         bottom = 0.dp,
         scroll = pageScroll,
-        top = { FloatingTop(null, leading = { FloatingAction(AppIcons.ArrowBack, "Back", onBack) }) },
+        // No back arrow: the system back leaves (Frontr's pages, the user 2026-12-02; ui-rules 25). The empty top keeps
+        // the page clear of the status bar.
+        // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/search/SearchScreen.kt#SearchScreen
+        top = { FloatingTop(null) },
         overlay = { UndoBar(undo, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp) }
     ) { padding ->
         // The person's colour, chosen in the Contacts app, when there is no photo.

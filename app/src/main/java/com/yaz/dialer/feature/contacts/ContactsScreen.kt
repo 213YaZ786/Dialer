@@ -94,11 +94,13 @@ fun ContactsScreen(
       // The frame gives the whole width (as SMS's); the list keeps its readable column here.
       Box(Modifier.fillMaxSize().padding(horizontal = com.yaz.dialer.navigation.LocalReadableInset.current)) {
         if (!allowed) {
+            // Each empty state one line and its one action, on the kit's EmptyZone (an empty message draws nothing), as
+            // Frontr's views say only their state (requests.md point 42; Suite U2).
             EmptyZone(
-                title = "Your contacts show here",
-                message = "Dialer reads them on this phone only.",
+                title = "Contacts not allowed",
+                message = "",
                 icon = AppIcons.Person,
-                actionLabel = "Allow contacts",
+                actionLabel = "Allow",
                 onAction = { ask.launch(Manifest.permission.READ_CONTACTS) },
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
@@ -107,13 +109,13 @@ fun ContactsScreen(
         when {
             people.isEmpty() -> EmptyZone(
                 title = "No contacts yet",
-                message = "The contacts saved on this phone show here.",
+                message = "",
                 icon = AppIcons.Person,
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
             shown.isEmpty() -> EmptyZone(
                 title = "No one found",
-                message = "No name or number matches \"$query\".",
+                message = "",
                 icon = AppIcons.Search,
                 modifier = Modifier.fillMaxSize().padding(padding)
             )

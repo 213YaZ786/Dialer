@@ -77,7 +77,8 @@ import com.yaz.dialer.core.dial.T9Match
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.feature.call.AnswerGreen
 import com.yaz.dialer.feature.call.GlassCallButton
-import com.yaz.dialer.ui.component.BannerAction
+import com.yaz.dialer.ui.component.TopActionSize
+import com.yaz.dialer.ui.component.softTopEdge
 import com.yaz.dialer.ui.component.BoldButton
 import com.yaz.dialer.ui.component.GlassKeypad
 import com.yaz.dialer.ui.component.QuietButton
@@ -236,31 +237,37 @@ fun DialpadScreen(
         wide = maxWidth > 760.dp && maxWidth > maxHeight
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                BannerAction(icon = AppIcons.ArrowBack, label = "Close", onClick = onClose)
+            // The dialpad's own top, as Frontr's search page keeps its pinned top over its results: no back arrow (the
+            // system back closes the dialpad, MainTabs' PredictiveBackHandler), the row keeps a round action's height
+            // so the matches end under it, never up in the corner.
+            // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/search/SearchScreen.kt#SearchScreen
+            // not ported: its search field, Clear and results list (the dialpad's number and matches are its own)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = TopActionSize + 16.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 // A call going on (Add call): its island alone in the middle, as Google's Phone app shows only
                 // its return-to-call bar over the keypad; the network chip would squeeze it (the user, 2026-10-30).
+                // Otherwise the network the call would go over, before it is placed, in the same middle.
                 val inCall = com.yaz.dialer.feature.call.ongoingCall() != null
-                Box(Modifier.weight(1f).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                    com.yaz.dialer.feature.call.ReturnToCall()
-                }
-                // The network the call would go over, before it is placed; while a call goes on, a space as wide
-                // as Close keeps the island centred.
                 val cell: CellWatch = koinInject()
                 val sims by cell.sims.collectAsState()
-                if (inCall) Spacer(Modifier.size(44.dp)) // BannerAction's size (ScreenBanner.kt)
+                if (inCall) com.yaz.dialer.feature.call.ReturnToCall()
                 else sims.firstOrNull { it.isDefaultVoice }?.forCalls?.takeIf { it != Protocol.NONE }?.let { protocol ->
                     NetworkChip(protocol, CellProtection.protectionOf(protocol))
                 }
             }
+            // What scrolls up under the top fades out, never a hard clip (FloatingFrame's soft edge, the user 2026-11-01).
+            val soft = Modifier.softTopEdge(height = { 0.dp }, strength = { 1f })
             if (wide) {
                 Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    suggestions(Modifier.weight(1f).fillMaxSize())
+                    suggestions(Modifier.weight(1f).fillMaxSize().then(soft))
                     Spacer(Modifier.width(32.dp))
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { keys() }
                 }
             } else {
-                suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp))
+                suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).then(soft))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { keys() }
             }
             Spacer(Modifier.height(16.dp))

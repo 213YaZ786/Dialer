@@ -129,6 +129,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.yaz.dialer.ui.component.SideDockClearance
+import com.yaz.dialer.ui.component.StartRevealOverlay
+import com.yaz.dialer.ui.component.StartRevealState
+import com.yaz.dialer.ui.component.startRevealHole
 import com.yaz.dialer.ui.component.UpdatePrompt
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.glass.LocalGlass
@@ -259,9 +262,26 @@ internal fun MainTabs(
     // The first launch page, until it is closed. Saveable, so turning the
     // device keeps it open.
     var showWelcome by rememberSaveable { mutableStateOf(!store.current.welcomeSeen) }
-    fun closeWelcome() {
+    // The guide stays drawn while the app opens from the Start button outward. Not saved: a turn of the screen ends it.
+    // Ported from FrontrApp's MainTabs, its guide overlay and closeWelcome, as Contacts' ContactsApp took them:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/navigation/FrontrApp.kt#FrontrApp
+    // not ported: go's tab switch after the guide (Dialer's guide has no tab to land on, so no openAccounts either)
+    // not ported: the predictive back's progress over the guide (PredictiveBackHandler below closes it at once)
+    val startReveal = remember { StartRevealState() }
+    var revealing by remember { mutableStateOf(false) }
+    LaunchedEffect(revealing) {
+        if (revealing) startReveal.startRipple { revealing = false }
+    }
+
+    // [origin] is the Start button's centre, null when the guide closes any other way (back).
+    fun closeWelcome(origin: Offset? = null) {
         showWelcome = false
         if (!store.current.welcomeSeen) store.update { it.copy(welcomeSeen = true) }
+        if (origin != null && origin != Offset.Unspecified) {
+            startReveal.origin = origin
+            startReveal.currentPlayTime = 0f
+            revealing = true
+        }
     }
 
     // The dialpad, over the tabs, with the number it opened on; null closed.
@@ -570,18 +590,23 @@ internal fun MainTabs(
         }
 
         // Above the tabs and the dock, opaque, with the page's ground and its
-        // ambient light. A Surface also stops touches reaching the tabs.
-        if (showWelcome) {
+        // ambient light. A Surface also stops touches reaching the tabs. While the reveal runs, a hole opens in it.
+        if (showWelcome || revealing) {
             Surface(
-                Modifier.fillMaxSize().glassGround(LocalGlass.current, MaterialTheme.colorScheme.background),
+                Modifier
+                    .fillMaxSize()
+                    .then(if (revealing) Modifier.startRevealHole(startReveal) else Modifier)
+                    .glassGround(LocalGlass.current, MaterialTheme.colorScheme.background),
                 color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onBackground
             ) {
                 // Read once on entry, since closing the first guide sets welcomeSeen while the screen is still leaving.
                 val reopened = remember { welcomedBefore }
-                Readable { WelcomeScreen(reopened = reopened, onStart = ::closeWelcome) }
+                Readable { WelcomeScreen(reopened = reopened, onStart = { origin -> closeWelcome(origin) }) }
             }
         }
+        // The sparkle ripple over the guide and the app, gone with the reveal.
+        if (revealing) StartRevealOverlay(startReveal)
 
         // The dialpad slides up over everything, keeping its number while it
         // slides back down.
@@ -783,13 +808,8 @@ private fun HintCard(modifier: Modifier) {
     ) {
         Text("The dialpad button moves", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Text(
-            "Hold it, then slide it wherever your thumb likes it. A tap opens the dialpad.",
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(12.dp))
-        Text("Tap to close. Settings › Guide shows it again.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        // One short instruction, no sentence (ui-rules 1): any tap closes the show, as the overlay above does.
+        Text("Hold it, then slide it", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
     }
 }
 
