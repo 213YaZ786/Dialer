@@ -99,7 +99,6 @@ import com.yaz.dialer.ui.component.SettingsSection
 import com.yaz.dialer.ui.component.SettingsSectionTitle
 import com.yaz.dialer.ui.component.SettingsSwitchTile
 import com.yaz.dialer.ui.component.SettingsTile
-import com.yaz.dialer.ui.component.SettingsTileDialogs
 import com.yaz.dialer.ui.component.SettingsTileGrid
 import com.yaz.dialer.ui.component.ZoneAlertDialog
 import com.yaz.dialer.ui.component.ZoneSurface
@@ -132,8 +131,6 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var dialog by rememberSaveable { mutableStateOf(OpenDialog.NONE) }
-    // The tile whose long press is open (its id), "" when none.
-    var tileId by rememberSaveable { mutableStateOf("") }
     var sectionId by rememberSaveable { mutableStateOf(CALLS.id) }
     val section = SECTIONS.first { it.id == sectionId }
     // On a phone every section starts folded; the one open stays open across a turn of the screen.
@@ -337,7 +334,8 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
     val body: @Composable (SettingsSection) -> Unit = { which ->
         if (which == CALLS && setup.screeningMissing) ScreeningWarning(setup)
         val list: List<SettingsTile> = tiles[which].orEmpty() + actions[which].orEmpty()
-        if (list.isNotEmpty()) SettingsTileGrid(list) { tileId = it.id }
+        // A tile's long press does its tap (the kit's TileFace, Modules 255bb15): no pane that only shows text.
+        if (list.isNotEmpty()) SettingsTileGrid(list)
     }
     // One section's page: its name, then its body.
     val page: @Composable ColumnScope.(SettingsSection) -> Unit = { which ->
@@ -393,10 +391,6 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 }
             }
         }
-    }
-
-    (tiles.values.flatten() + actions.values.flatten()).firstOrNull { it.id == tileId }?.let { tile ->
-        SettingsTileDialogs(tile, onDismiss = { tileId = "" })
     }
 
     when (dialog) {

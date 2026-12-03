@@ -87,7 +87,15 @@ import org.koin.compose.koinInject
  * its Recents filter chips at the top of the list).
  */
 @Composable
-fun RecentsScreen(visible: Boolean, query: String, padding: PaddingValues, onOpenNumber: (String) -> Unit) {
+fun RecentsScreen(
+    visible: Boolean, query: String, padding: PaddingValues, onOpenNumber: (String) -> Unit,
+    // The call log as the store reads it, null until it is read; a screenshot test gives fixed calls here, the phone's
+    // stores being empty on the JVM, as Contacts' ListScreen takes `all`.
+    calls: List<com.yaz.dialer.core.calllog.CallEntry>? = koinInject<CallHistory>().let { h ->
+        h.entries.collectAsState().value.takeIf { h.loaded.collectAsState().value }
+    },
+    contacts: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value
+) {
     val history: CallHistory = koinInject()
     val book: PhoneBook = koinInject()
     var allowed by remember { mutableStateOf(history.canRead()) }
@@ -100,12 +108,11 @@ fun RecentsScreen(visible: Boolean, query: String, padding: PaddingValues, onOpe
             if (book.canRead()) book.refresh()
         }
     }
-    val everyCall by history.entries.collectAsState()
+    val everyCall = calls.orEmpty()
     // A deleted call waits a few seconds for "Undo" before the log is touched: it is out of the list meanwhile.
     val undo = rememberUndoDelete(history)
     val entries = remember(everyCall, undo.hidden) { if (undo.hidden.isEmpty()) everyCall else everyCall.filter { it.id !in undo.hidden } }
-    val loaded by history.loaded.collectAsState()
-    val contacts by book.entries.collectAsState()
+    val loaded = calls != null
     val index = remember(contacts, com.yaz.dialer.core.dial.PrivateNames.version.intValue) { PhoneIndex(contacts) }
     var missedOnly by rememberSaveable { mutableStateOf(false) }
     val sections = remember(entries, missedOnly, query, index) {

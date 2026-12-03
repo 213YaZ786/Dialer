@@ -51,6 +51,8 @@ fun LoadingMark(
     val accent = androidx.compose.ui.res.colorResource(android.R.color.system_accent1_500)
     val tint = remember(accent) { ColorFilter.tint(accent, BlendMode.Modulate) }
 
+    // A loop's clock running at an even pace, which the ring's phases are read from: a spring has no target here,
+    // so it keeps its linear tween.
     val transition = rememberInfiniteTransition(label = "ringing")
     val clock by transition.animateFloat(
         initialValue = 0f,

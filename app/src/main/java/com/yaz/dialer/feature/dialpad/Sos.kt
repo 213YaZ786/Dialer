@@ -79,7 +79,9 @@ fun SosButton(onCall: (String) -> Unit) {
         hint -> "Hold to call $number"
         else -> "SOS"
     }
-    val lift by animateFloatAsState(if (holding) 1.08f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "sos")
+    // The lift is a scale: the theme's fast spatial spring (Suite U19).
+    val motion = MaterialTheme.motionScheme
+    val lift by animateFloatAsState(if (holding) 1.08f else 1f, motion.fastSpatialSpec(), label = "sos")
     val glass = LocalGlass.current
     val shape = CircleShape
 
@@ -109,6 +111,7 @@ fun SosButton(onCall: (String) -> Unit) {
                     haptics.firm()
                     val countdown = scope.launch {
                         for (second in 1..HOLD_SECONDS) {
+                            // A countdown: one second per step at an even pace, so it keeps its tween.
                             fill.animateTo(second / HOLD_SECONDS.toFloat(), tween(1000, easing = LinearEasing))
                             if (second < HOLD_SECONDS) haptics.firm()
                         }
@@ -122,7 +125,8 @@ fun SosButton(onCall: (String) -> Unit) {
                         countdown.cancel()
                         holding = false
                         if (fill.value < 0.1f) hint = true
-                        scope.launch { fill.animateTo(0f, tween(250)) }
+                        // The fill's width going back: the theme's fast spatial spring.
+                        scope.launch { fill.animateTo(0f, motion.fastSpatialSpec()) }
                     }
                 }
             }

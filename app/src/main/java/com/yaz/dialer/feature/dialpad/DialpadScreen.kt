@@ -97,7 +97,13 @@ import org.koin.compose.koinInject
  * contacts stand to the left of the keys.
  */
 @Composable
-fun DialpadScreen(initial: String, onClose: () -> Unit) {
+fun DialpadScreen(
+    initial: String, onClose: () -> Unit,
+    // The phone's contacts and call log as the stores read them; a screenshot test gives fixed ones here, the phone's
+    // stores being empty on the JVM, as Contacts' ListScreen takes `all`.
+    entries: List<PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value,
+    calls: List<com.yaz.dialer.core.calllog.CallEntry> = koinInject<CallHistory>().entries.collectAsState().value
+) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val book: PhoneBook = koinInject()
@@ -112,12 +118,10 @@ fun DialpadScreen(initial: String, onClose: () -> Unit) {
         if (granted) book.refresh()
     }
     LaunchedEffect(contactsAllowed) { if (contactsAllowed) book.refresh() }
-    val entries by book.entries.collectAsState()
     // Numbers called or calling lately that are not saved: found too, as
     // "Recent call", the number from yesterday's delivery is two digits away.
     val history: CallHistory = koinInject()
     LaunchedEffect(Unit) { history.refresh() }
-    val calls by history.entries.collectAsState()
     val recent = remember(calls, entries) {
         val index = PhoneIndex(entries)
         calls.asSequence().filter { !it.hidden && index.find(it.key) == null }

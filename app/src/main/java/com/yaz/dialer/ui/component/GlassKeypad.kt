@@ -118,14 +118,17 @@ private fun GlassKey(
     lit: Boolean = false
 ) {
     // Lit by a tune played on the keys: it swells and glows in the accent.
-    val glow by androidx.compose.animation.core.animateFloatAsState(if (lit) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "lit")
+    // The swell is a scale: the theme's fast spatial spring (Suite U19).
+    val motion = MaterialTheme.motionScheme
+    val glow by androidx.compose.animation.core.animateFloatAsState(if (lit) 1f else 0f, motion.fastSpatialSpec(), label = "lit")
     val accent = MaterialTheme.colorScheme.primary
     // The keys come in one after the other, from the top left, like a
     // wave of drops settling.
     val rise = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(order * 22L)
-        rise.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 380f))
+        // Each key rising into place: the theme's default spatial spring.
+        rise.animateTo(1f, motion.defaultSpatialSpec())
     }
     val haptics = rememberHaptics()
     val glass = LocalGlass.current

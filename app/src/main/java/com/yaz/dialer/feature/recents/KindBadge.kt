@@ -6,7 +6,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +32,7 @@ fun KindBadge(kind: CallKind, modifier: Modifier = Modifier, size: Dp = 22.dp, u
     val tint = kindTint(kind)
     val ground = MaterialTheme.colorScheme.surface
     val pulse = if (unseen) {
+        // An endless ring at an even pace: a loop has no target for a spring, so it keeps its linear tween.
         val waves = rememberInfiniteTransition(label = "unseen")
         val t by waves.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "t")
         t
@@ -49,8 +49,8 @@ fun KindBadge(kind: CallKind, modifier: Modifier = Modifier, size: Dp = 22.dp, u
                     drawCircle(tint.copy(alpha = 0.5f * (1f - t)), r * (1f + 0.9f * t), style = Stroke(width = 2.dp.toPx()))
                 }
             }
+            // No rim around the badge (Suite U19): its tinted disc alone sets it off the face.
             .background(tint.copy(alpha = 0.18f).compositeOver(ground), CircleShape)
-            .border(1.5.dp, ground, CircleShape)
     ) {
         Icon(kindIcon(kind), contentDescription = kindLabel(kind), tint = tint, modifier = Modifier.size(size * 0.62f))
     }

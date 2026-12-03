@@ -179,18 +179,20 @@ private fun DialerNavHost(navController: NavHostController) {
         numberFromOutside = dial.numberFromOutside
         navController.navigate(Routes.number(number)) { popUpTo(Routes.MAIN) }
     }
+    // The theme's expressive springs (Suite U19): the scale on its spatial spec, the fades on its effects spec.
+    val motion = MaterialTheme.motionScheme
     NavHost(
         navController = navController,
         startDestination = Routes.MAIN,
         // Opening scales up from slightly small, going back scales down, the
         // same motion as the other apps.
         enterTransition = {
-            scaleIn(initialScale = 0.94f, animationSpec = tween(NAV_MS)) + fadeIn(animationSpec = tween(NAV_MS))
+            scaleIn(initialScale = 0.94f, animationSpec = motion.defaultSpatialSpec()) + fadeIn(animationSpec = motion.defaultEffectsSpec())
         },
-        exitTransition = { fadeOut(animationSpec = tween(NAV_MS)) },
-        popEnterTransition = { fadeIn(animationSpec = tween(NAV_MS)) },
+        exitTransition = { fadeOut(animationSpec = motion.defaultEffectsSpec()) },
+        popEnterTransition = { fadeIn(animationSpec = motion.defaultEffectsSpec()) },
         popExitTransition = {
-            scaleOut(targetScale = 0.94f, animationSpec = tween(NAV_MS)) + fadeOut(animationSpec = tween(NAV_MS))
+            scaleOut(targetScale = 0.94f, animationSpec = motion.defaultSpatialSpec()) + fadeOut(animationSpec = motion.defaultEffectsSpec())
         },
         modifier = Modifier.fillMaxSize()
     ) {
@@ -237,7 +239,15 @@ private fun DialerNavHost(navController: NavHostController) {
  * Recents or Contacts returns to Favorites before leaving the app.
  */
 @Composable
-private fun MainTabs(onOpenSettings: () -> Unit, onOpenNumber: (String) -> Unit, onShowNumber: (String, Boolean) -> Unit) {
+internal fun MainTabs(
+    onOpenSettings: () -> Unit, onOpenNumber: (String) -> Unit, onShowNumber: (String, Boolean) -> Unit,
+    // The call log (null until read) and the phone's contacts as the stores read them, handed to the three tabs; a
+    // screenshot test gives fixed ones here, the phone's stores being empty on the JVM, as Contacts' ListScreen takes `all`.
+    shownCalls: List<com.yaz.dialer.core.calllog.CallEntry>? = koinInject<CallHistory>().let { h ->
+        h.entries.collectAsState().value.takeIf { h.loaded.collectAsState().value }
+    },
+    contacts: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value
+) {
     val tabs = TopDestination.entries
     val store: SettingsStore = koinInject()
     // Read once: the app reopens on the tab it was left on. After that the
@@ -290,7 +300,7 @@ private fun MainTabs(onOpenSettings: () -> Unit, onOpenNumber: (String) -> Unit,
     // A dot on Recents while a missed call waits to be seen.
     val history: CallHistory = koinInject()
     LaunchedEffect(Unit) { history.refresh() }
-    val calls by history.entries.collectAsState()
+    val calls = shownCalls.orEmpty()
     val unseenMissed = calls.any { it.isNew && it.kind == CallKind.MISSED }
 
     // One search for the three tabs, over one header that stays still while only the lists slide, as Fossify
@@ -299,11 +309,9 @@ private fun MainTabs(onOpenSettings: () -> Unit, onOpenNumber: (String) -> Unit,
     // https://github.com/FossifyOrg/Phone), and as our Contacts' ListScreen (one TabFrame around the pager).
     // The pill shows only where its tab has something to search, as each tab's own search did.
     var query by rememberSaveable { mutableStateOf("") }
-    val book: PhoneBook = koinInject()
-    val contacts by book.entries.collectAsState()
     val people = remember(contacts) { People.of(contacts) }
     val frequents = remember(calls, people) { Frequents.of(calls, people, System.currentTimeMillis()) }
-    val callsLoaded by history.loaded.collectAsState()
+    val callsLoaded = shownCalls != null
 
     // The missed call notification and the phone's "call history" links
     // open Recents.
@@ -464,14 +472,20 @@ private fun MainTabs(onOpenSettings: () -> Unit, onOpenNumber: (String) -> Unit,
                             val handUp = remember(page) { { state: ScrollableState -> tabScroll[page] = state } }
                             CompositionLocalProvider(LocalTabScroll provides handUp) {
                                 when (tabs[page]) {
-                                    TopDestination.FAVORITES -> FavoritesScreen(query = query, padding = padding, onOpenNumber = onOpenNumber)
+                                    TopDestination.FAVORITES -> FavoritesScreen(
+                                        query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts, calls = calls
+                                    )
                                     TopDestination.RECENTS -> RecentsScreen(
                                         visible = pager.settledPage == page && dialpad == null && !showWelcome,
                                         query = query,
                                         padding = padding,
-                                        onOpenNumber = onOpenNumber
+                                        onOpenNumber = onOpenNumber,
+                                        calls = shownCalls,
+                                        contacts = contacts
                                     )
-                                    TopDestination.CONTACTS -> ContactsScreen(query = query, padding = padding, onOpenNumber = onOpenNumber)
+                                    TopDestination.CONTACTS -> ContactsScreen(
+                                        query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts
+                                    )
                                 }
                             }
                         }
@@ -573,10 +587,12 @@ private fun MainTabs(onOpenSettings: () -> Unit, onOpenNumber: (String) -> Unit,
         // slides back down.
         var shownNumber by remember { mutableStateOf("") }
         dialpad?.let { shownNumber = it }
+        // The slide on the theme's spatial spring, the fade on its effects spring (Suite U19).
+        val motion = MaterialTheme.motionScheme
         AnimatedVisibility(
             visible = dialpad != null,
-            enter = slideInVertically(tween(NAV_MS)) { it / 4 } + fadeIn(tween(NAV_MS)),
-            exit = slideOutVertically(tween(NAV_MS)) { it / 4 } + fadeOut(tween(NAV_MS))
+            enter = slideInVertically(motion.defaultSpatialSpec()) { it / 4 } + fadeIn(motion.defaultEffectsSpec()),
+            exit = slideOutVertically(motion.defaultSpatialSpec()) { it / 4 } + fadeOut(motion.defaultEffectsSpec())
         ) {
             Surface(
                 Modifier.fillMaxSize().glassGround(LocalGlass.current, MaterialTheme.colorScheme.background),
@@ -633,7 +649,8 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
             }
         } ?: rest
         val current by rememberUpdatedState(at)
-        val held by animateFloatAsState(if (dragging != null) 1.14f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "lift")
+        // The lift is a scale: the theme's fast spatial spring (Suite U19).
+        val held by animateFloatAsState(if (dragging != null) 1.14f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "lift")
         val lift = show?.lift ?: held
 
         val base = Modifier
@@ -699,7 +716,7 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
                         scaleX = s
                         scaleY = s
                     }
-                    .border(2.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+                    // A plain disc, no rim (Suite U19: no border effect anywhere).
                     .background(Color.White.copy(alpha = 0.3f), CircleShape)
             )
         }
@@ -713,6 +730,7 @@ private class DemoState(val dx: Float, val dy: Float, val lift: Float, val finge
  * The show of the dialpad button, five seconds over and over: the finger
  * comes, the button lifts, travels up and across, comes back, settles.
  */
+// A scripted show on its own clock, so its keyframes keep their times: a spring has no time to meet.
 @Composable
 private fun rememberDemo(): DemoState {
     val loop = rememberInfiniteTransition(label = "demo")
@@ -741,7 +759,9 @@ private const val DEMO_MS = 5200
 /** Dims the tabs and the dock under the show, not the button. */
 @Composable
 private fun HintDim(on: Boolean) {
-    AnimatedVisibility(visible = on, enter = fadeIn(), exit = fadeOut()) {
+    // A fade: the theme's effects spring (Suite U19).
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(visible = on, enter = fadeIn(motion.defaultEffectsSpec()), exit = fadeOut(motion.defaultEffectsSpec())) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
     }
 }
@@ -774,6 +794,3 @@ private fun HintCard(modifier: Modifier) {
 }
 
 private val ButtonSize = 64.dp
-
-/** Long enough to be read as motion, short enough not to be waited on. */
-private const val NAV_MS = 260

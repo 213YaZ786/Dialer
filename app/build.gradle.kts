@@ -3,13 +3,18 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    // Screens drawn on the JVM and compared, as SMS's and Contacts' app/build.gradle.kts (roborazzi plugin).
+    alias(libs.plugins.roborazzi)
 }
 
 android {
     namespace = "com.yaz.dialer"
     // 37 because Compose compiles against it, and the phone app follows the
-    // newest platform rules for calls, notifications and permissions.
-    compileSdk = 37
+    // newest platform rules for calls, notifications and permissions. Compose 1.13 and Material 3 1.5 need
+    // API 37.1 or newer: AGP 9's compileSdk spec with its minor level, as Frontr's app/build.gradle.kts.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.yaz.dialer"
@@ -61,13 +66,16 @@ android {
         buildConfig = true
     }
 
-    // The phone kit's tests run on the JVM with Robolectric (SMS's setup, from Robolectric's
-    // https://robolectric.org/getting-started/: Android resources, JDK 17+ opens).
+    // The phone kit's tests and the screens run on the JVM with Robolectric, the screens compared by Roborazzi
+    // (its README's setup), as SMS's, Frontr's and Contacts' app/build.gradle.kts (testOptions); Robolectric's
+    // https://robolectric.org/getting-started/ for the JDK 17+ opens.
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
             all {
+                it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
+                it.maxHeapSize = "4096m"
                 it.jvmArgs(
                     "--add-opens=java.base/java.lang=ALL-UNNAMED",
                     "--add-opens=java.base/java.util=ALL-UNNAMED",
@@ -75,7 +83,9 @@ android {
                     "--add-opens=java.base/java.net=ALL-UNNAMED",
                     "--add-opens=java.base/java.security=ALL-UNNAMED",
                     "--add-opens=java.base/java.text=ALL-UNNAMED",
-                    "--add-opens=java.base/jdk.internal.access=ALL-UNNAMED"
+                    "--add-opens=java.base/jdk.internal.access=ALL-UNNAMED",
+                    "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED",
+                    "--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED"
                 )
             }
         }
@@ -121,4 +131,10 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation("androidx.test.ext:junit:1.3.0")
+    // The screens' pictures, as SMS's, Frontr's and Contacts' dependencies.
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

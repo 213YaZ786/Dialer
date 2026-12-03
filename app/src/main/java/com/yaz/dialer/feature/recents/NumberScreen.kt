@@ -86,18 +86,21 @@ import org.koin.compose.koinInject
  * newest first. Reached from a line of Recents.
  */
 @Composable
-fun NumberScreen(number: String, onBack: () -> Unit) {
+fun NumberScreen(
+    number: String, onBack: () -> Unit,
+    // The call log and the phone's contacts as the stores read them; a screenshot test gives fixed ones here, the
+    // phone's stores being empty on the JVM, as Contacts' ContactScreen takes `shown`.
+    everyCall: List<com.yaz.dialer.core.calllog.CallEntry> = koinInject<CallHistory>().entries.collectAsState().value,
+    contacts: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value
+) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val history: CallHistory = koinInject()
-    val book: PhoneBook = koinInject()
     val dial: DialRequests = koinInject()
     LaunchedEffect(Unit) { history.refresh() }
-    val everyCall by history.entries.collectAsState()
     // One call deleted waits a few seconds for "Undo" before the log is touched (UndoDelete).
     val undo = rememberUndoDelete(history)
     val entries = remember(everyCall, undo.hidden) { if (undo.hidden.isEmpty()) everyCall else everyCall.filter { it.id !in undo.hidden } }
-    val contacts by book.entries.collectAsState()
     val key = remember(number) { T9.clean(number) }
     val hidden = key.isEmpty()
     val calls = remember(entries, key) {

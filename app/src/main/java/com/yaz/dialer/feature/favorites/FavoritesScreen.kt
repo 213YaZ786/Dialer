@@ -76,7 +76,13 @@ import org.koin.compose.koinInject
  * draws under the header by [padding], as Contacts' Page(...).
  */
 @Composable
-fun FavoritesScreen(query: String, padding: PaddingValues, onOpenNumber: (String) -> Unit) {
+fun FavoritesScreen(
+    query: String, padding: PaddingValues, onOpenNumber: (String) -> Unit,
+    // The phone's contacts and call log as the stores read them; a screenshot test gives fixed ones here, the phone's
+    // stores being empty on the JVM, as Contacts' ListScreen takes `all`.
+    entries: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value,
+    calls: List<com.yaz.dialer.core.calllog.CallEntry> = koinInject<CallHistory>().entries.collectAsState().value
+) {
     val book: PhoneBook = koinInject()
     val history: CallHistory = koinInject()
     val settings: SettingsStore = koinInject()
@@ -84,8 +90,6 @@ fun FavoritesScreen(query: String, padding: PaddingValues, onOpenNumber: (String
         book.refresh()
         history.refresh()
     }
-    val entries by book.entries.collectAsState()
-    val calls by history.entries.collectAsState()
     val prefs by settings.settings.collectAsState()
     val people = remember(entries) { People.of(entries) }
     val favorites = remember(people) { people.filter { it.starred } }
@@ -173,7 +177,8 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
     val dial: DialRequests = koinInject()
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val sink by animateFloatAsState(if (pressed) 0.94f else 1f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "sink")
+    // The press sinks the tile, a scale: the theme's fast spatial spring (Suite U19).
+    val sink by animateFloatAsState(if (pressed) 0.94f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "sink")
     val menu = rememberPillMenu()
     fun call() {
         haptics.firm()
@@ -234,7 +239,8 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit) {
     val menu = rememberPillMenu()
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val sink by animateFloatAsState(if (pressed) 0.94f else 1f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "sink")
+    // The press sinks the tile, a scale: the theme's fast spatial spring (Suite U19).
+    val sink by animateFloatAsState(if (pressed) 0.94f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "sink")
     var choosing by remember { mutableStateOf(false) }
     fun call() {
         if (person.numbers.size > 1) {

@@ -73,12 +73,16 @@ import org.koin.compose.koinInject
  * draws under the header by [padding], as our Contacts' Page(...).
  */
 @Composable
-fun ContactsScreen(query: String, padding: PaddingValues, onOpenNumber: (String) -> Unit) {
+fun ContactsScreen(
+    query: String, padding: PaddingValues, onOpenNumber: (String) -> Unit,
+    // The phone's contacts as the store reads them; a screenshot test gives fixed ones here, the phone's store being
+    // empty on the JVM, as Contacts' ListScreen takes `all`.
+    entries: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value
+) {
     val book: PhoneBook = koinInject()
     var allowed by remember { mutableStateOf(book.canRead()) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     LaunchedEffect(allowed) { if (allowed) book.refresh() }
-    val entries by book.entries.collectAsState()
     val people = remember(entries) { People.of(entries) }
     val shown = remember(people, query) { People.search(people, query) }
     val context = LocalContext.current
