@@ -5,7 +5,8 @@ A phone app for Android. No account, no tracking, no ads.
 - Calls, dialpad with contact search, recents, contacts, favorites and
   speed dial.
 - Silence unknown callers, block hidden or faked numbers and sales
-  calls (official ranges of France, Spain and India).
+  calls (official ranges of France, Spain, India, Chile and Peru);
+  block or silence numbers starting like one you choose.
 - SOS on the dialpad: hold it to call your country's emergency number.
 - People still waiting for a call back, and the rhythm of your calls
   with each person.
@@ -13,8 +14,8 @@ A phone app for Android. No account, no tracking, no ads.
   phone; at night there, the time says so.
 - Shows how well the network protects each call (5G, 4G, 2G), and
   warns you when a call goes onto 2G.
-- The call stays in sight at the top of the screen over other apps:
-  answer, mute, speaker or hang up from there.
+- Over other apps, Android's call chip at the top of the screen takes
+  you back to the call.
 - End-to-end encrypted voice and video calls with people who use SMS,
   on the same call screen and in Recents (with SMS installed). In a video
   call the person fills the screen, a tap swaps the two pictures, the

@@ -1,0 +1,11 @@
+New
+Material 3 Expressive look, no glass edges.
+Updates through Store.
+The call screen never shows in screenshots, recordings or casting.
+Its menus open above their button, never over Hang up.
+
+Fixes
+Names and dates are never cut.
+No text too small to read.
+Allow opens Android's settings once Android stops asking.
+Settings in short words, each in one place.
