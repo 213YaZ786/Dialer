@@ -3,9 +3,12 @@ package com.yaz.dialer.feature.recents
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,12 +92,18 @@ internal fun CallFaceMark(icon: ImageVector, description: String, modifier: Modi
 }
 
 /**
- * The cards of a day in rows of equal cells, the last row that is not full centred: SMS's CardRow
- * (ConversationsScreen.kt), after its SettingsScreen TileGrid.
+ * The cards of a day (Recents) or the tiles of a row (Favorites) laid out in cells of equal width, each row as tall as
+ * its tallest card (a name wrapped whole makes a card taller, its neighbours follow), the last row that is not full
+ * centred: SMS's CardRow, after its SettingsScreen TileGrid (equal cells, a row of IntrinsicSize.Min whose cells fill
+ * its height). [id] keys each card, as SMS's keys each conversation by its thread.
+ * https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#CardRow
  */
 @Composable
-internal fun CardRow(cards: List<CallGroup>, cell: Dp, gap: Dp, card: @Composable (CallGroup, Modifier) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)) {
-        cards.forEach { group -> key(group.first.id) { card(group, Modifier.width(cell)) } }
+internal fun <T> CardRow(cards: List<T>, cell: Dp, gap: Dp, id: (T) -> Any, modifier: Modifier = Modifier, card: @Composable (T, Modifier) -> Unit) {
+    Row(
+        modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)
+    ) {
+        cards.forEach { c -> key(id(c)) { card(c, Modifier.width(cell).fillMaxHeight()) } }
     }
 }

@@ -15,13 +15,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import com.yaz.dialer.feature.recents.CardRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +36,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.platform.LocalDensity
@@ -62,6 +60,7 @@ import com.yaz.dialer.ui.component.EmptyZone
 import com.yaz.dialer.ui.component.PillItem
 import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
+import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPillMenu
@@ -108,10 +107,10 @@ fun FavoritesScreen(
         }
     }
 
-    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // The scroll state goes up to MainTabs: the header's drag and the dock's drag scroll this list.
     val handUp = LocalTabScroll.current
-    LaunchedEffect(grid) { handUp?.invoke(grid) }
+    LaunchedEffect(listState) { handUp?.invoke(listState) }
     if (favorites.isEmpty() && frequents.isEmpty()) {
         // Each empty state one line, on the kit's EmptyZone (an empty message draws nothing), as Frontr's views say only
         // their state (requests.md point 42; Suite U2). No action: a favourite is starred in Contacts.
@@ -132,21 +131,29 @@ fun FavoritesScreen(
         )
         return
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyVerticalGrid(
-            state = grid,
-            columns = GridCells.Adaptive(150.dp),
+    // As many columns as fit, each tile at least 150 dp, a row per chunk whose tiles are as tall as the tallest (a name
+    // wrapped whole makes its tile taller, its neighbours follow, the faces in one line): SMS's conversation grid,
+    // columns from the width and rows of CardRow (Recents' CardRow, ported from it)
+    // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#CardRow
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val gap = 12.dp
+        val inner = minOf(maxWidth, 672.dp) - 32.dp
+        val columns = ((inner + gap) / (150.dp + gap)).toInt().coerceAtLeast(1)
+        val cell = (inner - gap * (columns - 1)) / columns
+        LazyColumn(
+            state = listState,
             modifier = Modifier.widthIn(max = 672.dp).fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding()),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(gap)
         ) {
-            items(shownFavorites, key = { "fav/${it.id}" }) { person ->
-                val digit = prefs.speedDial.entries.firstOrNull { (_, n) -> person.numbers.any { T9.clean(n) == it.digits } }?.key
-                FavoriteTile(person, digit, onOpen = { onOpenNumber(person.number) })
+            items(shownFavorites.chunked(columns), key = { row -> "fav/${row.first().id}" }) { row ->
+                CardRow(row, cell, gap, id = { it.id }) { person, m ->
+                    val digit = prefs.speedDial.entries.firstOrNull { (_, n) -> person.numbers.any { T9.clean(n) == it.digits } }?.key
+                    FavoriteTile(person, digit, onOpen = { onOpenNumber(person.number) }, modifier = m)
+                }
             }
             if (shownFrequents.isNotEmpty()) {
-                item(key = "frequent-heading", span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "frequent-heading") {
                     Text(
                         "Frequently called",
                         style = MaterialTheme.typography.titleSmall,
@@ -154,16 +161,19 @@ fun FavoritesScreen(
                         modifier = Modifier.padding(start = 8.dp, top = 12.dp)
                     )
                 }
-                // Tiles in the same grid as the favourites, smaller: never cut, never off screen.
-                items(shownFrequents, key = { "frequent/${it.number}" }) { frequent ->
-                    FrequentTile(
-                        name = frequent.person?.name ?: Numbers.format(context, frequent.number),
-                        photo = frequent.person?.photo,
-                        known = frequent.person != null,
-                        calls = frequent.calls,
-                        number = frequent.number,
-                        onOpen = { onOpenNumber(frequent.number) }
-                    )
+                // Tiles in the same columns as the favourites, smaller: never cut, never off screen.
+                items(shownFrequents.chunked(columns), key = { row -> "frequent/${row.first().number}" }) { row ->
+                    CardRow(row, cell, gap, id = { it.number }) { frequent, m ->
+                        FrequentTile(
+                            name = frequent.person?.name ?: Numbers.format(context, frequent.number),
+                            photo = frequent.person?.photo,
+                            known = frequent.person != null,
+                            calls = frequent.calls,
+                            number = frequent.number,
+                            onOpen = { onOpenNumber(frequent.number) },
+                            modifier = m
+                        )
+                    }
                 }
             }
         }
@@ -173,7 +183,7 @@ fun FavoritesScreen(
 /** Someone called often: a smaller tile of glass; a tap calls, a long press offers the rest (no swipe: it would fight the tabs' pager). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: Int, number: String, onOpen: () -> Unit) {
+private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: Int, number: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val dial: DialRequests = koinInject()
@@ -186,14 +196,15 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
         haptics.firm()
         if (!Dialing.call(context, number)) dial.open(number)
     }
-    Box(menu.tracker) {
+    // The tile fills its cell, as tall as its row (CardRow), its face and name from the top.
+    Box(modifier.then(menu.tracker)) {
     // A tile on the page: Material 3's extra large corner (ShapeDefaults,
     // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
     val shape = ShapeDefaults.ExtraLarge
     ZoneSurface(
         shape = shape,
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .graphicsLayer {
                 scaleX = sink
                 scaleY = sink
@@ -208,10 +219,13 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
                 onLongClick = menu::open
             )
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 12.dp, horizontal = 10.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize().padding(vertical = 12.dp, horizontal = 10.dp)) {
             ContactAvatar(if (known) name else null, photo, 48.dp, look = com.yaz.dialer.ui.component.rememberLook(number).value)
             Spacer(Modifier.height(8.dp))
-            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            // The name wraps whole, never cut nor ellipsised, the tile growing in height: the kit's WholeText, as
+            // Frontr's folder rows let their name wrap.
+            // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen
+            WholeText(name, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             Text(
                 if (calls == 1) "1 call" else "$calls calls",
                 style = MaterialTheme.typography.labelMedium,
@@ -234,7 +248,7 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
 /** A favourite: their face large on a pane of glass. A tap calls them, a long press offers the rest. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit) {
+private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val dial: DialRequests = koinInject()
@@ -260,12 +274,13 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit) {
             if (!Dialing.call(context, number)) dial.open(number)
         }
     }
-    Box(Modifier.then(menu.tracker)) {
+    // The tile fills its cell, as tall as its row (CardRow), its face and name from the top.
+    Box(modifier.then(menu.tracker)) {
         val shape = ShapeDefaults.ExtraLarge
         ZoneSurface(
             shape = shape,
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .graphicsLayer {
                     scaleX = sink
                     scaleY = sink
@@ -280,7 +295,7 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit) {
                     onLongClick = menu::open
                 )
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 22.dp, horizontal = 10.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize().padding(vertical = 22.dp, horizontal = 10.dp)) {
                 Box {
                     ContactAvatar(person.name, person.photo, 88.dp, look = person.look)
                     if (speedDigit != null) {
@@ -301,7 +316,8 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                // The name wraps whole, never cut nor ellipsised (WholeText, as FrequentTile's above).
+                WholeText(person.name, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             }
         }
         PillMenu(

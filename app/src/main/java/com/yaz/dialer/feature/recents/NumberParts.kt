@@ -32,7 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.core.calllog.Rhythm
 import com.yaz.dialer.feature.call.HangUpRed
+import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneSurface
+import androidx.compose.ui.text.style.TextAlign
 
 /**
  * The calls with this person over twelve weeks, one bar a week: spoken
@@ -101,9 +103,12 @@ fun RhythmCard(rhythm: Rhythm, hourLabel: (Int) -> String) {
                 }
             }
             Spacer(Modifier.height(6.dp))
+            // The two ends of the weeks, each wrapping whole (the kit's WholeText, as Frontr's folder rows let their
+            // name wrap), never cut inside a word at 200 %.
+            // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen
             Row {
-                Text("12 weeks ago", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text("This week", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                WholeText("12 weeks ago", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                WholeText("This week", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
             }
         }
     }

@@ -1,6 +1,8 @@
 package com.yaz.dialer.screenshot
 
 import android.Manifest
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.feature.recents.NumberScreen
 import com.yaz.dialer.navigation.ReadableScroll
@@ -31,12 +33,23 @@ class NumberScreenshotTest : ScreenshotBase() {
         )
     }
 
-    private fun page(name: String, number: String, plain: Boolean = false, edge: Boolean = false) {
+    private fun page(name: String, number: String, plain: Boolean = false, edge: Boolean = false, interact: () -> Unit = {}) {
         val log = Calls.log(compose.activity.packageName)
         val body: @androidx.compose.runtime.Composable () -> Unit = {
             ReadableScroll { NumberScreen(number = number, onBack = {}, everyCall = log, contacts = Calls.people) }
         }
-        if (edge) captureEdge(name, held = true, body = body) else capture(name, plain = plain, held = true, body = body)
+        if (edge) captureEdge(name, interact = interact, held = true, body = body) else capture(name, plain = plain, held = true, body = body)
+    }
+
+    // The page scrolled to its end, so the history's rows show: Compose's performScrollTo brings a node of a scrolling
+    // column into view, its animation running on the test clock, which it requires to advance by itself (it throws with
+    // autoAdvance off); the clock is held again once the page rests (these two pages have no missed call ringing).
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-test/src/commonMain/kotlin/androidx/compose/ui/test/Actions.kt#performScrollTo
+    private fun toHistory() {
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Delete this history").performScrollTo()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
     }
 
     @Test
@@ -48,8 +61,19 @@ class NumberScreenshotTest : ScreenshotBase() {
     @Test
     fun longestEdge() = page("number_long", Calls.LONG_NUMBER, edge = true)
 
+    // The longest name's history at 200 % and on a 360 dp phone: each kind and date whole, the dates in one column.
+    @Test
+    fun longestHistoryEdge() = page("number_long_history", Calls.LONG_NUMBER, edge = true, interact = ::toHistory)
+
     @Test
     fun arabic() = page("number_arabic", Calls.ARABIC_NUMBER)
+
+    // The Arabic name at 200 % and on a 360 dp phone, its page and its history.
+    @Test
+    fun arabicEdge() = page("number_arabic", Calls.ARABIC_NUMBER, edge = true)
+
+    @Test
+    fun arabicHistoryEdge() = page("number_arabic_history", Calls.ARABIC_NUMBER, edge = true, interact = ::toHistory)
 
     @Test
     fun hidden() = page("number_hidden", "")

@@ -15,6 +15,8 @@ import com.yaz.dialer.ui.component.rememberPillMenu
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -73,7 +75,9 @@ import com.yaz.dialer.ui.component.PersonActions
 import com.yaz.dialer.ui.component.PersonBadge
 import com.yaz.dialer.ui.component.PersonHeader
 import com.yaz.dialer.ui.component.QuietButton
+import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneAlertDialog
+import androidx.compose.ui.text.style.TextAlign
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
@@ -305,6 +309,7 @@ fun NumberScreen(
  * press through detectTapGestures and a long-click semantic, as Compose's tap-and-press docs show
  * (https://developer.android.com/develop/ui/compose/touch-input/pointer-input/tap-and-press).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?, onDelete: () -> Unit) {
     val context = LocalContext.current
@@ -323,21 +328,37 @@ private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 KindBadge(call.kind, size = 32.dp)
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text(
-                        kindLabel(call.kind) + (why?.let { ", $it" }.orEmpty()),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    if (call.duration > 0) {
-                        Text(durationLabel(call.duration), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The kind and the date each wrap whole on the lines they need (the kit's WholeText, as Frontr's
+                // folder rows let their name wrap), never cut inside a word.
+                // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen
+                // The date is Frontr's end item (its post page's actions, point 59): a FlowRow whose weighted end item
+                // takes the rest of the line and, when the line is full (200 %), drops under the kind, still at the
+                // end. The dates end the rows, one column under another.
+                // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/post/PostDetailScreen.kt#PostBody
+                val day = Instant.ofEpochMilli(call.date).atZone(ZoneId.systemDefault()).toLocalDate()
+                FlowRow(
+                    Modifier.weight(1f).padding(start = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        WholeText(
+                            kindLabel(call.kind) + (why?.let { ", $it" }.orEmpty()),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        if (call.duration > 0) {
+                            WholeText(durationLabel(call.duration), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                        WholeText(
+                            "${dayLabel(day)}, ${timeLabel(context, call.date)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End
+                        )
                     }
                 }
-                val day = Instant.ofEpochMilli(call.date).atZone(ZoneId.systemDefault()).toLocalDate()
-                Text(
-                    "${dayLabel(day)}, ${timeLabel(context, call.date)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
             PillMenu(menu, listOf(PillItem(AppIcons.Delete, "Delete from history", PillMotion.DROP, danger = true) { onDelete() }))
         }

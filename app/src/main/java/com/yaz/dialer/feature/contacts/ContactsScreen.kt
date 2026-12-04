@@ -4,8 +4,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.core.call.Dialing
 import com.yaz.dialer.core.dial.DialRequests
@@ -57,10 +54,13 @@ import com.yaz.dialer.ui.component.EmptyZone
 import com.yaz.dialer.ui.component.PillItem
 import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
+import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
+import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.component.rememberPillMenu
 import com.yaz.dialer.ui.icon.AppIcons
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.koin.compose.koinInject
 
 /**
@@ -80,8 +80,24 @@ fun ContactsScreen(
     entries: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value
 ) {
     val book: PhoneBook = koinInject()
+    val haptics = rememberHaptics()
     var allowed by remember { mutableStateOf(book.canRead()) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    // Read again on each return, as SMS's conversations read the role again: the contacts allowed in Android's page
+    // for the app show at once.
+    // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationsScreen
+    LifecycleResumeEffect(Unit) {
+        allowed = book.canRead()
+        onPauseOrDispose { }
+    }
+    // Asked while Android still asks; refused for good, the dialog says so and opens Android's page for the app, as
+    // SMS's place and microphone (ui/component/PermissionHelp.kt).
+    // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/ui/component/PermissionHelp.kt#rememberPermissionAsk
+    val ask = rememberPermissionAsk(
+        arrayOf(Manifest.permission.READ_CONTACTS),
+        title = "Contacts are off",
+        message = "Allow Contacts for Dialer in Android's settings",
+        onRefused = { haptics.reject() }
+    ) { allowed = book.canRead() }
     LaunchedEffect(allowed) { if (allowed) book.refresh() }
     val people = remember(entries) { People.of(entries) }
     val shown = remember(people, query) { People.search(people, query) }
@@ -101,7 +117,7 @@ fun ContactsScreen(
                 message = "",
                 icon = AppIcons.Person,
                 actionLabel = "Allow",
-                onAction = { ask.launch(Manifest.permission.READ_CONTACTS) },
+                onAction = ask,
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
             return
@@ -217,8 +233,11 @@ fun PersonLine(person: Person, onOpen: () -> Unit, subtitle: String? = null, sav
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)) {
                 ContactAvatar(person.name, person.photo, 44.dp, look = person.look)
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    // The name wraps whole on the lines it needs, never cut nor ellipsised, the card growing in height:
+                    // the kit's WholeText, as Frontr's folder rows let their name wrap.
+                    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        WholeText(person.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
                         if (person.starred) {
                             Spacer(Modifier.width(6.dp))
                             Icon(AppIcons.Star, contentDescription = "Favorite", tint = StarGold, modifier = Modifier.size(16.dp))

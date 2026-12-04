@@ -56,6 +56,11 @@ class TabsScreenshotTest : ScreenshotBase() {
     @Test
     fun favoritesEmpty() = tabs("tabs_favorites_empty", TopDestination.FAVORITES, emptyList(), emptyList())
 
+    // The favourites' and the frequently called names whole at 200 % and on a 360 dp phone, by Frontr's captureEdge
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/ScreenshotBase.kt#captureEdge
+    @Test
+    fun favoritesEdge() = tabs("tabs_favorites", TopDestination.FAVORITES, log, Calls.people, edge = true)
+
     @Test
     fun recents() = tabs("tabs_recents", TopDestination.RECENTS, log, Calls.people)
 

@@ -1,13 +1,14 @@
 package com.yaz.dialer.feature.recents
 
 import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -68,12 +68,15 @@ import com.yaz.dialer.ui.component.NewDot
 import com.yaz.dialer.ui.component.PillItem
 import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
+import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
+import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.component.rememberPillMenu
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.navigation.LocalReadableInset
 import com.yaz.dialer.ui.component.SideDockClearance
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 
@@ -98,10 +101,24 @@ fun RecentsScreen(
 ) {
     val history: CallHistory = koinInject()
     val book: PhoneBook = koinInject()
+    val haptics = rememberHaptics()
     var allowed by remember { mutableStateOf(history.canRead()) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        allowed = result[Manifest.permission.READ_CALL_LOG] == true
+    // Read again on each return, as SMS's conversations read the role again: the call log allowed in Android's page
+    // for the app shows at once.
+    // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationsScreen
+    LifecycleResumeEffect(Unit) {
+        allowed = history.canRead()
+        onPauseOrDispose { }
     }
+    // Asked while Android still asks; refused for good, the dialog says so and opens Android's page for the app, as
+    // SMS's place and microphone (ui/component/PermissionHelp.kt).
+    // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/ui/component/PermissionHelp.kt#rememberPermissionAsk
+    val ask = rememberPermissionAsk(
+        arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG),
+        title = "Call history is off",
+        message = "Allow Call logs for Dialer in Android's settings",
+        onRefused = { haptics.reject() }
+    ) { allowed = history.canRead() }
     LaunchedEffect(allowed) {
         if (allowed) {
             history.refresh()
@@ -156,7 +173,7 @@ fun RecentsScreen(
                 message = "",
                 icon = AppIcons.Recents,
                 actionLabel = "Allow",
-                onAction = { ask.launch(arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG)) },
+                onAction = ask,
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
             !loaded -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { LoadingMark(size = 72.dp) }
@@ -227,7 +244,7 @@ fun RecentsScreen(
                                     items(section.groups, key = { "call/${it.first.id}" }) { group -> line(group, wide) }
                                 } else {
                                     items(section.groups.chunked(columns), key = { row -> "call/${row.first().first.id}" }) { row ->
-                                        CardRow(row, cell, gap, line)
+                                        CardRow(row, cell, gap, id = { it.first.id }, card = line)
                                     }
                                 }
                             }
@@ -263,7 +280,7 @@ private fun Filters(missedOnly: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CallLine(
     group: CallGroup, index: PhoneIndex, salesAllowed: Set<String>,
@@ -299,14 +316,17 @@ private fun CallLine(
 
     // No swipe on a row (Google's Phone: a row is tapped or held, the pager swipes between tabs); its actions
     // stay in the long press menu below.
+    // In a grid row the card fills the cell's height (CardRow makes the row as tall as its tallest card) and its row
+    // stays centred in it, as SMS's ConversationLine; in one column the height is the card's own.
+    // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationLine
     Box(modifier) {
-    Box(Modifier.fillMaxWidth().then(menu.tracker)) {
+    Box(Modifier.fillMaxSize().then(menu.tracker)) {
         // The list card of every app: Material 3's extraLarge corner (ShapeTokens.CornerExtraLarge, 28 dp,
         // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ShapeTokens.kt).
         val shape = MaterialTheme.shapes.extraLarge
         ZoneSurface(
             shape = shape,
-            modifier = Modifier.fillMaxWidth().clip(shape).combinedClickable(
+            modifier = Modifier.fillMaxSize().clip(shape).combinedClickable(
                 onClickLabel = "Details",
                 onLongClickLabel = "More",
                 onClick = {
@@ -319,6 +339,7 @@ private fun CallLine(
             // The person card, as SMS's conversation card (ConversationsScreen.kt ConversationLine): a fixed column
             // for the face with its name under it on one line, the last call as a bubble beside it, the call button
             // at the end. Every card has the same least height so a grid row stays even.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.heightIn(min = if (even) CARD_HEIGHT else 0.dp).padding(start = 6.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
@@ -334,34 +355,42 @@ private fun CallLine(
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     // First line: the name, then the time at its end (iOS Phone's recents put the time on the name's
-                    // line). The name takes what the time leaves and is cut with an ellipsis; the time is never cut
-                    // and never wraps. Baselines aligned as the two sizes differ.
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
+                    // line). The name wraps whole on the lines it needs, never cut nor ellipsised, the card growing in
+                    // height: the kit's WholeText, as Frontr's folder rows let their name wrap.
+                    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen
+                    // The time is never cut and never wraps: Frontr's post page puts its actions so (point 59), a
+                    // FlowRow whose end item takes the rest of its line and, when the line is full, drops under the
+                    // start item, still at the end. So the time ends the name's line while both fit, else it stands
+                    // under the name; either way at the card's end, the times of every card in one column, and no
+                    // word of the name is broken to make room (200 %, a 360 dp phone). First baselines aligned.
+                    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/post/PostDetailScreen.kt#PostBody
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WholeText(
                             name ?: shown,
                             // The name starts at the face's side whatever its script: an Arabic name in a
                             // left-to-right app would otherwise end up against the time (Compose's TextDirection,
                             // https://cs.android.com/androidx/platform/frameworks/support/+/androidx-main:compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/style/TextDirection.kt).
                             style = MaterialTheme.typography.titleMedium.copy(
-                                textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr
+                                textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr,
+                                fontWeight = if (group.unseen) FontWeight.Bold else FontWeight.Normal
                             ),
-                            fontWeight = if (group.unseen) FontWeight.Bold else FontWeight.Normal,
                             color = if (call.kind == CallKind.MISSED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            // A number is cut in its middle, so its last digits, the ones that tell it apart, stay
-                            // (Compose's TextOverflow.MiddleEllipsis, single line).
-                            overflow = if (name == null) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).alignByBaseline()
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            timeLabel(context, call.date),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
                             modifier = Modifier.alignByBaseline()
                         )
+                        // The weighted end item, as Frontr's actions row. A FlowRow places a weighted item by its least
+                        // width, so the time reports its one line width as its least (IntrinsicSize.Max) and is never
+                        // squeezed (androidx FlowLayout.kt: weighted items are measured by their intrinsic widths).
+                        // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/FlowLayout.kt#measureAndCache
+                        Row(Modifier.weight(1f).alignByBaseline(), horizontalArrangement = Arrangement.End) {
+                            Text(
+                                timeLabel(context, call.date),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.width(IntrinsicSize.Max)
+                            )
+                        }
                     }
                     LastCallBubble(group, why, allowedNow, Modifier.fillMaxWidth())
                 }
@@ -383,6 +412,7 @@ private fun CallLine(
                         }
                     }
                 }
+            }
             }
         }
         PillMenu(
