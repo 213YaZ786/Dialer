@@ -13,6 +13,10 @@
         android:protectionLevel="signature" />
     <uses-permission android:name="com.yaz.contacts.permission.PRIVATE" />
     <uses-permission android:name="com.yaz.contacts.debug.permission.PRIVATE" />
+    <!-- Store's door (update kit, core/update/StoreLink.kt): Dialer tells Store when it opens and when the user leaves it,
+         and Store updates it. Store's own permission, held by apps signed with our keys:
+         https://github.com/213YaZ786/Store/blob/main/app/src/main/AndroidManifest.xml#DOOR -->
+    <uses-permission android:name="com.yaz.store.permission.DOOR" />
 
     <queries>
         <!-- The Contacts app's private names (signature level). -->
@@ -39,6 +43,9 @@
             <action android:name="android.intent.action.INSERT_OR_EDIT" />
             <data android:mimeType="vnd.android.cursor.item/contact" />
         </intent>
+        <!-- Store, our installer (StoreLink's header), seen without QUERY_ALL_PACKAGES
+             (https://developer.android.com/training/package-visibility). -->
+        <package android:name="com.yaz.store" />
     </queries>
     <!-- Only used when the user chooses to install updates from the app; Android asks them then. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -75,8 +82,14 @@
     <!-- Turns the screen off against the ear during a call. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- intentMatchingFlags as Store's application (https://github.com/213YaZ786/Store/blob/main/app/src/main/AndroidManifest.xml#DOOR):
+         another app's explicit intent must match the component's filter, and one without an action matches none
+         (Android 16's Safer Intents). The app's own intents and PendingIntents, the system's, and a component with no
+         filter are not checked (AOSP's SaferIntentUtils.enforceIntentFilterMatching); each one of ours carries its
+         filter's action, or targets a component without a filter. -->
     <application
         android:memtagMode="sync"
+        android:intentMatchingFlags="enforceIntentFilter"
         android:name=".DialerApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

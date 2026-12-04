@@ -21,6 +21,7 @@ import com.yaz.dialer.MainActivity
 import com.yaz.dialer.core.call.AudioRoute
 import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallStore
+import com.yaz.dialer.core.system.setSecureScreen
 import com.yaz.dialer.ui.theme.DialerSurface
 import org.koin.android.ext.android.inject
 
@@ -42,6 +43,10 @@ class CallActivity : ComponentActivity() {
         // No other app's floating window over the call: nothing can lay a
         // false button over Answer or Hang up.
         window.setHideOverlayWindows(true)
+        // No screenshot, recording or casting of the call screen, for the whole call (requests.md point 5):
+        // Mihon's setSecureScreen, ported into core/system/AdvancedProtection.kt
+        // https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/util/view/WindowExtensions.kt#setSecureScreen
+        window.setSecureScreen(true)
         answerFrom(intent)
 
         proximity = getSystemService(PowerManager::class.java)

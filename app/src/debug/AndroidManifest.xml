@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug builds only: a way for tests to put a call on another network. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The debug Store is a separate package, invisible without its own line, and its door stands behind its own
+         permission, ${applicationId}.permission.DOOR in Store's manifest (core/update/StoreLink.kt's header):
+         https://github.com/213YaZ786/Store/blob/main/app/src/main/AndroidManifest.xml#DOOR -->
+    <uses-permission android:name="com.yaz.store.debug.permission.DOOR" />
+    <queries>
+        <package android:name="com.yaz.store.debug" />
+    </queries>
     <application>
         <receiver android:name="com.yaz.dialer.DebugNetworkReceiver" android:exported="true" />
         <receiver android:name="com.yaz.dialer.DebugLookReceiver" android:exported="true" />

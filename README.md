@@ -32,11 +32,16 @@ Android 12 or newer.
 
 Your calls and contacts stay on your phone. The only connection is a
 check for a new version on GitHub, which you can turn off in Settings.
+With [Store](https://github.com/213YaZ786/Store), our installer, on the
+phone, one permission lets Dialer tell Store when it opens and when you
+leave it, and Store keeps it up to date. The call screen never shows in
+screenshots, recordings or casting.
 
 ## Licence
 
 MIT. The keypad's grouping and the numbers' formatting use
 libphonenumber (Apache License 2.0); the spam prefixes follow SpamBlocker's
-rules (MIT). Icons from Google's Material Icons, Apache License 2.0. Video call
+rules (MIT). Screens kept out of screenshots: Mihon (Apache License 2.0).
+Icons from Google's Material Icons, Apache License 2.0. Video call
 effects move with Google's Noto Animated Emoji, CC BY 4.0, played by
 Lottie (Airbnb), Apache License 2.0.
