@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -65,11 +66,15 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.yaz.dialer.BuildConfig
 import com.yaz.dialer.core.dial.SalesCalls
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.core.system.AdvancedProtection
+import com.yaz.dialer.core.update.StoreLink
 import com.yaz.dialer.core.update.UpdateMode
 import com.yaz.dialer.core.update.Updates
 import com.yaz.dialer.data.settings.AnnounceMode
@@ -85,6 +90,7 @@ import com.yaz.dialer.ui.component.FloatingFrame
 import com.yaz.dialer.ui.component.FloatingTop
 import com.yaz.dialer.ui.component.ChoiceDialog
 import com.yaz.dialer.ui.component.GlassSwitch
+import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.SettingsActionTile
 import com.yaz.dialer.ui.component.SettingsFoldedSections
@@ -115,6 +121,33 @@ private val APPEARANCE = SettingsSection("appearance", "Appearance", AppIcons.Pa
 private val ABOUT = SettingsSection("about", "About", AppIcons.Info)
 private val SECTIONS = listOf(CALLS, NETWORK, PHONE, APPEARANCE, ABOUT)
 
+/**
+ * A section's tiles: the switches first, then what opens something. About alone starts with what opens something, so
+ * that Guide stays its first tile ahead of the update source switch. Ported from Frontr's sectionTiles
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#sectionTiles
+ */
+private fun sectionTiles(
+    which: SettingsSection,
+    tiles: Map<SettingsSection, List<SettingsSwitchTile>>,
+    actions: Map<SettingsSection, List<SettingsActionTile>>
+): List<SettingsTile> =
+    if (which == ABOUT) actions[which].orEmpty() + tiles[which].orEmpty()
+    else tiles[which].orEmpty() + actions[which].orEmpty()
+
+/**
+ * Settings as tiles. One name per setting, the same on its tile, in its title (TalkBack) and in its dialog (requests.md
+ * point 6). Updates as Frontr's SettingsScreen places them: the "Update by itself" tile is the logic of the update kit's
+ * UpdateSourceRow (Store present, both read again when the app comes back), the Updates choice only while the app
+ * updates itself, as Contacts' Settings (requests.md point 10 there).
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
+ * not ported: UpdateSourceRow (the kit's ListItem row does not fit a grid of tiles: its logic lives in the "self" tile,
+ * as Frontr's), haptics.toggle in the self tile's onChange (the kit's SwitchTileView already gives the toggle's haptic),
+ * storageBytes, imageCacheBytes, offlineBytes, offlineCount, measureStorage, exporter, importer, notifier,
+ * notificationPermission, downloadNotificationPermission, askForDownloadNotifications, onNotifyChange, redditLinksOn,
+ * mutedStore, message (Frontr's media, storage, subreddits, notifications and links: Dialer has none of them),
+ * setup.leftText (no count on the guide's tile, the user 2026-11-08), tileId and SettingsTileDialogs (a tile's long
+ * press does its tap, no pane of text), dockRoom and dockPadding (Settings is no tab of a dock here).
+ */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewModel()) {
     val settings by viewModel.settings.collectAsState()
@@ -144,26 +177,41 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
     // Only where the country keeps ranges for sales calls.
     val country = remember { SalesCalls.country(context) }
     val salesHere = country in SalesCalls.countries
+    // Store can be installed while the app is away, so both are read again when the app comes back.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
+    var present by remember { mutableStateOf(StoreLink.present(context)) }
+    var own by remember { mutableStateOf(StoreLink.selfUpdates(context)) }
+    DisposableEffect(Unit) {
+        val lifecycle = ProcessLifecycleOwner.get().lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                present = StoreLink.present(context)
+                own = StoreLink.selfUpdates(context)
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     val tiles: Map<SettingsSection, List<SettingsSwitchTile>> = mapOf(
         CALLS to listOfNotNull(
             SettingsSwitchTile(
-                id = "silence", name = "Silence unknown", title = "Silence unknown callers", icon = AppIcons.VolumeOff,
+                id = "silence", name = "Silence unknown", title = "Silence unknown", icon = AppIcons.VolumeOff,
                 summary = "Numbers not in your contacts ring without sound.",
                 checked = settings.silenceUnknown, onChange = viewModel::setSilenceUnknown
             ),
             SettingsSwitchTile(
-                id = "spoofed", name = "Faked numbers", title = "Block faked numbers", icon = AppIcons.Report,
+                id = "spoofed", name = "Faked numbers", title = "Faked numbers", icon = AppIcons.Report,
                 summary = if (strict) byAndroid else "Calls your carrier finds faked are rejected.",
                 checked = settings.blockSpoofed || strict, enabled = !strict, onChange = viewModel::setBlockSpoofed
             ),
             SettingsSwitchTile(
-                id = "hidden", name = "Hidden numbers", title = "Block hidden numbers", icon = AppIcons.VisibilityOff,
+                id = "hidden", name = "Hidden numbers", title = "Hidden numbers", icon = AppIcons.VisibilityOff,
                 summary = if (strict) byAndroid else "Calls without a number are rejected.",
                 checked = settings.blockHidden || strict, enabled = !strict, onChange = viewModel::setBlockHidden
             ),
             if (salesHere) SettingsSwitchTile(
-                id = "sales", name = "Sales calls", title = "Block sales calls", icon = AppIcons.NotificationsOff,
+                id = "sales", name = "Sales calls", title = "Sales calls", icon = AppIcons.NotificationsOff,
                 summary = "Numbers reserved for cold calls are rejected, unless saved in your contacts.",
                 checked = settings.blockSalesCalls, onChange = viewModel::setBlockSalesCalls
             ) else null,
@@ -173,7 +221,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 checked = settings.flipToSilence, onChange = viewModel::setFlipToSilence
             ),
             SettingsSwitchTile(
-                id = "vibrate", name = "Vibrate on answer", title = "Vibrate when answered", icon = AppIcons.Vibration,
+                id = "vibrate", name = "Vibrate on answer", title = "Vibrate on answer", icon = AppIcons.Vibration,
                 summary = "One buzz when the other person answers.",
                 checked = settings.vibrateOnAnswer, onChange = viewModel::setVibrateOnAnswer
             )
@@ -188,7 +236,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 onChange = viewModel::setPureBlack
             ),
             SettingsSwitchTile(
-                id = "recents", name = "Hide in recents", title = "Hide in recent apps", icon = AppIcons.VisibilityOff,
+                id = "recents", name = "Hide in recents", title = "Hide in recents", icon = AppIcons.VisibilityOff,
                 summary = "Dialer's preview stays blank in recent apps.",
                 checked = settings.hideInRecents, onChange = viewModel::setHideInRecents
             ),
@@ -196,6 +244,24 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 id = "glass", name = "Glass effects", title = "Glass effects", icon = AppIcons.Sparkles,
                 summary = "Buttons and panes in liquid glass.",
                 checked = settings.glass, onChange = viewModel::setGlass
+            )
+        ),
+        ABOUT to listOf(
+            // Without Store the app always updates itself: the tile is not drawn (enabled false hides it, the kit's
+            // isVisible), the Updates choice says how. Frontr's "self" tile:
+            // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
+            SettingsSwitchTile(
+                id = "self", name = "Update by itself", title = "Update by itself", icon = AppIcons.Update,
+                summary = when {
+                    !present -> "Store is not installed"
+                    !own -> "Store updates this app"
+                    else -> "Turn off to let Store update Dialer"
+                },
+                checked = !present || own, enabled = present,
+                onChange = { on ->
+                    StoreLink.setSelfUpdates(context, on)
+                    own = on
+                }
             )
         )
     )
@@ -222,7 +288,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 onClick = { dialog = OpenDialog.PREFIXES }
             ),
             SettingsActionTile(
-                id = "announce", name = "Announce caller", title = "Announce the caller", icon = AppIcons.Speaker,
+                id = "announce", name = "Announce caller", title = "Announce caller", icon = AppIcons.Speaker,
                 value = announceLabel(settings.announce), summary = announceLabel(settings.announce),
                 onClick = { dialog = OpenDialog.ANNOUNCE }
             ),
@@ -263,12 +329,12 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
         },
         PHONE to listOf(
             SettingsActionTile(
-                id = "forwarding", name = "Call settings", title = "Call forwarding, call waiting, caller ID", icon = AppIcons.Call,
+                id = "forwarding", name = "Call settings", title = "Call settings", icon = AppIcons.Call,
                 value = "Your carrier's", summary = "Call forwarding, call waiting, caller ID: your carrier's settings",
                 onClick = { open(context, Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS)) }
             ),
             SettingsActionTile(
-                id = "accounts", name = "SIMs and accounts", title = "SIMs and calling accounts", icon = AppIcons.Smartphone,
+                id = "accounts", name = "SIMs and accounts", title = "SIMs and accounts", icon = AppIcons.Smartphone,
                 value = "Which SIM calls", summary = "Which SIM calls, Wi-Fi calling",
                 onClick = { open(context, Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS)) }
             ),
@@ -278,7 +344,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 onClick = { open(context, Intent(TelephonyManager.ACTION_CONFIGURE_VOICEMAIL)) }
             ),
             SettingsActionTile(
-                id = "ringtone", name = "Ringtone", title = "Ringtone and vibration", icon = AppIcons.Vibration,
+                id = "ringtone", name = "Ringtone", title = "Ringtone", icon = AppIcons.Vibration,
                 value = "Android's sound settings", summary = "Ringtone and vibration: Android's sound settings",
                 onClick = { open(context, Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
             ),
@@ -301,7 +367,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 onClick = { dialog = OpenDialog.TEXT_SIZE }
             )
         ),
-        ABOUT to listOf(
+        ABOUT to listOfNotNull(
             // No count of steps left: each tile of the guide says its own state (Frontr, the user 2026-11-08).
             SettingsActionTile(
                 id = "guide", name = "Guide", title = "Guide", icon = AppIcons.Play,
@@ -311,11 +377,12 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                     onBack()
                 }
             ),
-            SettingsActionTile(
+            // Only while the app updates itself (no Store, or "Update by itself" on): with Store it does nothing.
+            if (!present || own) SettingsActionTile(
                 id = "updates", name = "Updates", title = "Updates", icon = AppIcons.Update,
                 value = updatesLabel(settings.updates), summary = updatesLabel(settings.updates),
                 onClick = { dialog = OpenDialog.UPDATES }
-            ),
+            ) else null,
             // The source code is a tile that opens it; its value names the place, never a host.
             SettingsActionTile(
                 id = "source", name = "Source code", title = "Source code", icon = AppIcons.Code,
@@ -336,11 +403,11 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
         )
     )
 
-    // A section's body: its tiles, the switches first, then what opens something. Another app being the caller
+    // A section's body: its tiles in sectionTiles' order (About's Guide first). Another app being the caller
     // ID and spam app means Telecom never asks Dialer to screen: the warning stays on top of Calls.
     val body: @Composable (SettingsSection) -> Unit = { which ->
         if (which == CALLS && setup.screeningMissing) ScreeningWarning(setup)
-        val list: List<SettingsTile> = tiles[which].orEmpty() + actions[which].orEmpty()
+        val list: List<SettingsTile> = sectionTiles(which, tiles, actions)
         // A tile's long press does its tap (the kit's TileFace, Modules 255bb15): no pane that only shows text.
         if (list.isNotEmpty()) SettingsTileGrid(list)
     }
@@ -423,7 +490,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
             onDismiss = { dialog = OpenDialog.NONE }
         )
         OpenDialog.ANNOUNCE -> ChoiceDialog(
-            title = "Announce the caller",
+            title = "Announce caller",
             options = AnnounceMode.entries.map { it to announceLabel(it) },
             selected = settings.announce,
             onPick = viewModel::setAnnounce,
@@ -496,7 +563,8 @@ private fun ScreeningWarning(setup: Setup) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 16.dp)
+        // Laid on the page, so its words start at the page's one gutter.
+        modifier = Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter, bottom = 16.dp)
     ) {
         Text("Spam calls can ring", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
         BoldButton(filled = true, onClick = { setup.run(SetupStep.SCREENING) }) { Text(setup.action(SetupStep.SCREENING)) }
@@ -527,8 +595,10 @@ private fun themeLabel(mode: ThemeMode): String = when (mode) {
     ThemeMode.DARK -> "Dark"
 }
 
+// The tile's value and the dialog's choices, Frontr's words: "Install" fits a tile.
+// https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#updatesLabel
 private fun updatesLabel(mode: UpdateMode): String = when (mode) {
     UpdateMode.OFF -> "Off"
     UpdateMode.NOTIFY -> "Notify me"
-    UpdateMode.INSTALL -> "Install automatically"
+    UpdateMode.INSTALL -> "Install"
 }

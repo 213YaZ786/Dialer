@@ -51,6 +51,7 @@ import com.yaz.dialer.feature.call.AnswerGreen
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.EmptyZone
+import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.PillItem
 import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
@@ -143,7 +144,7 @@ fun ContactsScreen(
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = if (rail) 40.dp else 16.dp, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding()),
+                    contentPadding = PaddingValues(start = PageGutter, end = if (rail) 40.dp else PageGutter, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {

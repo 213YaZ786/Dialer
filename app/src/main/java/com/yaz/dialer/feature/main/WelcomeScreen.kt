@@ -60,6 +60,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.yaz.dialer.ui.component.LoadingMark
+import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.SetupTile
 import com.yaz.dialer.ui.component.SetupTileGrid
 import com.yaz.dialer.ui.component.StartCookie
@@ -254,7 +255,7 @@ internal fun WelcomeContent(tiles: List<SetupTile>, reopened: Boolean, onStart: 
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                    modifier = Modifier.padding(horizontal = PageGutter)
                 )
                 Spacer(Modifier.height(24.dp))
                 SetupTileGrid(steps)

@@ -35,15 +35,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             DialerSurface { DialerApp() }
         }
-        // The recent apps screen keeps a picture of the app: blank if the
-        // user prefers, so calls and contacts are not seen there.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            lifecycleScope.launch {
-                settings.settings.map { it.hideInRecents }.distinctUntilChanged().collect { hide ->
-                    setRecentsScreenshotEnabled(!hide)
-                }
-            }
-        }
+        hideWhenAsked(this, settings)
     }
 
     /** singleTask: a dial intent while the app runs arrives here. */
@@ -69,6 +61,23 @@ class MainActivity : ComponentActivity() {
                     DialRequests.fromLink(intent.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart),
                     outside = referrer?.host != packageName
                 )
+            }
+        }
+    }
+}
+
+/**
+ * The recent apps screen keeps a picture of the app: blank if the user
+ * prefers (the default), so calls and contacts are not seen there. The
+ * block MainActivity ran in onCreate, as SMS's MainActivity runs it, moved
+ * into a function of its own so a test reads what it asks of the activity.
+ * https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/MainActivity.kt#L71-L79
+ */
+internal fun hideWhenAsked(activity: ComponentActivity, settings: SettingsStore) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        activity.lifecycleScope.launch {
+            settings.settings.map { it.hideInRecents }.distinctUntilChanged().collect { hide ->
+                activity.setRecentsScreenshotEnabled(!hide)
             }
         }
     }

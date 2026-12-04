@@ -67,6 +67,7 @@ import com.yaz.dialer.core.network.CellProtection
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.ui.component.NetworkChip
+import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.core.dial.Numbers
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.PhoneEntry
@@ -243,7 +244,7 @@ fun DialpadScreen(
             // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/search/SearchScreen.kt#SearchScreen
             // not ported: its search field, Clear and results list (the dialpad's number and matches are its own)
             Row(
-                Modifier.fillMaxWidth().heightIn(min = TopActionSize + 16.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().heightIn(min = TopActionSize + 16.dp).padding(horizontal = PageGutter, vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -261,13 +262,13 @@ fun DialpadScreen(
             // What scrolls up under the top fades out, never a hard clip (FloatingFrame's soft edge, the user 2026-11-01).
             val soft = Modifier.softTopEdge(height = { 0.dp }, strength = { 1f })
             if (wide) {
-                Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter), verticalAlignment = Alignment.CenterVertically) {
                     suggestions(Modifier.weight(1f).fillMaxSize().then(soft))
                     Spacer(Modifier.width(32.dp))
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { keys() }
                 }
             } else {
-                suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).then(soft))
+                suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter).then(soft))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { keys() }
             }
             Spacer(Modifier.height(16.dp))
@@ -349,7 +350,7 @@ private fun Keys(
                     maxLines = 1,
                     overflow = TextOverflow.StartEllipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter)
                 )
                 // Emergency numbers say so, in red, before they are dialled.
                 val emergency = remember(number) { isEmergency(context, number) }

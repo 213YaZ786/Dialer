@@ -3,6 +3,7 @@ package com.yaz.dialer.feature.recents
 import com.yaz.dialer.ui.component.FloatingAction
 import com.yaz.dialer.ui.component.FloatingFrame
 import com.yaz.dialer.ui.component.FloatingTop
+import com.yaz.dialer.ui.component.PageGutter
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.ui.draw.clipToBounds
@@ -148,7 +149,7 @@ fun NumberScreen(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(top = padding.calculateTopPadding()).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 16.dp)
+                modifier = Modifier.padding(top = padding.calculateTopPadding()).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = PageGutter)
             ) {
                 Spacer(Modifier.height(8.dp))
                 val settingsStore: com.yaz.dialer.data.settings.SettingsStore = koinInject()

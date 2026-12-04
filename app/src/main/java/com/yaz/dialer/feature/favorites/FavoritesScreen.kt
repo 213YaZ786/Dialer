@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.EmptyZone
+import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.PillItem
 import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
@@ -137,13 +138,13 @@ fun FavoritesScreen(
     // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#CardRow
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val gap = 12.dp
-        val inner = minOf(maxWidth, 672.dp) - 32.dp
+        val inner = minOf(maxWidth, 672.dp) - PageGutter * 2
         val columns = ((inner + gap) / (150.dp + gap)).toInt().coerceAtLeast(1)
         val cell = (inner - gap * (columns - 1)) / columns
         LazyColumn(
             state = listState,
             modifier = Modifier.widthIn(max = 672.dp).fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding()),
+            contentPadding = PaddingValues(start = PageGutter, end = PageGutter, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
             items(shownFavorites.chunked(columns), key = { row -> "fav/${row.first().id}" }) { row ->

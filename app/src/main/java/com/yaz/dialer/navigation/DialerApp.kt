@@ -106,6 +106,7 @@ import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.feature.main.TabFrame
 import com.yaz.dialer.ui.component.SearchPill
+import com.yaz.dialer.ui.component.PageGutter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -468,7 +469,7 @@ internal fun MainTabs(
                             searchHint?.let { hint ->
                                 Row(
                                     horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter, vertical = 6.dp)
                                 ) {
                                     SearchPill(
                                         query, { query = it },
@@ -546,7 +547,7 @@ internal fun MainTabs(
                             position = position,
                             onSelect = ::go,
                             vertical = true,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp)
+                            modifier = Modifier.align(Alignment.CenterStart).padding(start = PageGutter)
                         )
                     }
                     HintDim(hint)
@@ -576,7 +577,7 @@ internal fun MainTabs(
 
         if (hint) {
             // Up top, out of the button's way: what the show means.
-            HintCard(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 96.dp, start = 24.dp, end = 24.dp))
+            HintCard(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 96.dp, start = PageGutter, end = PageGutter))
             // Over everything while it plays: any tap ends it.
             Box(
                 Modifier.fillMaxSize().pointerInput(Unit) {

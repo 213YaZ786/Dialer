@@ -55,6 +55,7 @@ import com.yaz.dialer.core.dial.NumberActions
 import com.yaz.dialer.core.dial.Numbers
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.ui.component.SearchPill
+import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.data.calllog.CallHistory
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.data.contacts.PhoneIndex
@@ -197,14 +198,14 @@ fun RecentsScreen(
                         // content beside the rail, never under it
                         // (https://m3.material.io/components/navigation-rail/guidelines).
                         val rail = if (LocalReadableInset.current >= SideDockClearance) SideDockClearance else 0.dp
-                        val inner = maxWidth - 32.dp - rail * 2
+                        val inner = maxWidth - PageGutter * 2 - rail * 2
                         val columns = ((inner + gap) / (CARD_MIN_WIDTH + gap)).toInt().coerceIn(1, 4)
                         val cell = (inner - gap * (columns - 1)) / columns
                         val wide = if (columns == 1) Modifier.widthIn(max = LINE_WIDTH).fillMaxWidth() else Modifier.fillMaxWidth()
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp + rail, end = 16.dp + rail, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding()),
+                            contentPadding = PaddingValues(start = PageGutter + rail, end = PageGutter + rail, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding()),
                             verticalArrangement = Arrangement.spacedBy(gap),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {

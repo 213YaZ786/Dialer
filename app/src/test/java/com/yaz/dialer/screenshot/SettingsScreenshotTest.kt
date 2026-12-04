@@ -71,6 +71,18 @@ class SettingsScreenshotTest : ScreenshotBase() {
         ReadableScroll { SettingsScreen(onBack = {}) }
     }
 
+    // About with Store installed (ours, holding its door), as SettingsBothWaysTest.updateByItself sets it up: "Update by
+    // itself" off, Store updating the app, so no Updates choice. Opened as Frontr's about() opens its section:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest
+    @Test
+    @Config(shadows = [SettingsBothWaysTest.SignedStore::class])
+    fun aboutWithStore() {
+        org.robolectric.Shadows.shadowOf(compose.activity.packageManager)
+            .installPackage(android.content.pm.PackageInfo().apply { packageName = "com.yaz.store" })
+        org.robolectric.Shadows.shadowOf(compose.activity.application).grantPermissions("com.yaz.store.permission.DOOR")
+        screen("settings_about_store", open = "About")
+    }
+
     // Pure black is hidden under a light theme (Frontr's dependent setting); the default theme follows the system.
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest
     @Test

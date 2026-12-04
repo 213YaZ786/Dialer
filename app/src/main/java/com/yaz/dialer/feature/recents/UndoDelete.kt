@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.data.calllog.CallHistory
 import com.yaz.dialer.ui.component.FloatingPane
+import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.rememberHaptics
 import kotlinx.coroutines.CoroutineScope
@@ -115,7 +116,7 @@ fun BoxScope.UndoBar(undo: UndoDelete, bottom: androidx.compose.ui.unit.Dp, modi
         visible = undo.waiting != null,
         enter = slideInVertically { it } + fadeIn(),
         exit = slideOutVertically { it } + fadeOut(),
-        modifier = modifier.align(Alignment.BottomCenter).padding(bottom = bottom)
+        modifier = modifier.align(Alignment.BottomCenter).padding(bottom = bottom, start = PageGutter, end = PageGutter)
     ) {
         FloatingPane(shape = CircleShape) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)) {
