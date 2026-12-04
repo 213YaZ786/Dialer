@@ -5,8 +5,6 @@ import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -121,15 +119,19 @@ fun NetworkAlertBanner(call: CallInfo, protocol: Protocol?) {
             null -> Unit
         }
     }
+    // It drops in and goes on DialerTheme's expressive scheme: the move, the scale and the height on its default spatial
+    // spring, the fades on its effects specs.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    val motionScheme = MaterialTheme.motionScheme
     AnimatedVisibility(
         visible = shown != null,
-        enter = slideInVertically(spring(dampingRatio = 0.6f, stiffness = 500f)) { -it / 3 } + scaleIn(spring(dampingRatio = 0.6f, stiffness = 500f), initialScale = 0.9f) +
-            fadeIn(tween(160)) + expandVertically(spring(dampingRatio = 0.9f, stiffness = 600f), expandFrom = Alignment.Top),
-        exit = fadeOut(tween(160)) + shrinkVertically(tween(220))
+        enter = slideInVertically(motionScheme.defaultSpatialSpec()) { -it / 3 } + scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.9f) +
+            fadeIn(motionScheme.defaultEffectsSpec()) + expandVertically(motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Top),
+        exit = fadeOut(motionScheme.fastEffectsSpec()) + shrinkVertically(motionScheme.defaultSpatialSpec())
     ) {
         var last by remember { mutableStateOf(NetworkAlert.Change.DOWN) }
         shown?.let { last = it }
-        AnimatedContent(last, transitionSpec = { fadeIn(tween(200, delayMillis = 60)) togetherWith fadeOut(tween(120)) }, label = "alert") { change ->
+        AnimatedContent(last, transitionSpec = { fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) }, label = "alert") { change ->
             Alert(change, protocol, onClose = {
                 haptics.tick()
                 shown = null
@@ -144,12 +146,13 @@ private fun Alert(change: NetworkAlert.Change, protocol: Protocol?, onClose: () 
     val down = change == NetworkAlert.Change.DOWN
     val color = if (down) MaterialTheme.colorScheme.error else protectionColor(Protection.PROTECTED)
     val onColor = if (down) MaterialTheme.colorScheme.onError else Color.White
-    // The warning beats twice as it lands, like a heart that skipped.
+    // The warning beats twice as it lands, like a heart that skipped: each beat a pop, the scheme's fast spatial spring.
     val beat = remember { Animatable(1f) }
+    val fastSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     LaunchedEffect(change) {
         repeat(if (down) 2 else 1) {
-            beat.animateTo(1.18f, tween(110))
-            beat.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 600f))
+            beat.animateTo(1.18f, fastSpatialSpec)
+            beat.animateTo(1f, fastSpatialSpec)
         }
     }
     // A zone floating over the call: Material 3's extra large corner (ShapeDefaults,

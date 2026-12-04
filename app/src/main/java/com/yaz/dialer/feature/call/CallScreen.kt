@@ -12,7 +12,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.produceState
@@ -25,7 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,7 +64,6 @@ import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -184,10 +184,14 @@ fun CallScreen(
     var wave by remember(call.id) { mutableStateOf<GlassWave?>(null) }
     val waveProgress = remember(call.id) { Animatable(0f) }
     val waveAlpha = remember(call.id) { Animatable(1f) }
+    // Material's motion (the theme's expressive scheme): the wave spreads on the default spatial spring and fades on
+    // the default effects one.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    val motionScheme = MaterialTheme.motionScheme
     LaunchedEffect(wave) {
         val w = wave ?: return@LaunchedEffect
-        waveProgress.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
-        if (w.color == AnswerGreen) waveAlpha.animateTo(0f, tween(520))
+        waveProgress.animateTo(1f, motionScheme.defaultSpatialSpec())
+        if (w.color == AnswerGreen) waveAlpha.animateTo(0f, motionScheme.defaultEffectsSpec())
     }
     // At least the screen's height, so the buttons sit at the bottom, and
     // scrolling when two calls and the keypad need more: Hang up is never
@@ -209,7 +213,7 @@ fun CallScreen(
     }
     // A video call: the pictures behind the glass; otherwise the photo, blurred.
     // With the keypad open the screen behind blurs and dims, as under the long press menu: the keys read over it.
-    val behind by animateFloatAsState(if (compact) 1f else 0f, tween(320), label = "behind")
+    val behind by animateFloatAsState(if (compact) 1f else 0f, motionScheme.defaultEffectsSpec(), label = "behind")
     Box(
         Modifier.fillMaxSize()
             .then(if (behind > 0f) Modifier.blur((28 * behind).dp) else Modifier)
@@ -324,14 +328,18 @@ fun CallScreen(
         Box(Modifier.padding(horizontal = if (controls) 12.dp else 24.dp).widthIn(max = 440.dp).fillMaxWidth()) {
             AnimatedContent(
                 targetState = sheetPanel,
-                // Fade through, never both at once: the old panel is gone (90 ms) before the new one shows,
-                // so the controls never sit as ghosts behind the keys; the size follows unclipped, so no
-                // half buttons and the glass keeps its shadow. Compose's AnimatedContent sample,
+                // Fade through, never both at once: the old panel fades out on the theme's fast effects spring, gone
+                // within the 90 ms the new one waits; the new one then fades in and grows, each over the time the
+                // scheme's own spring takes (the default effects one for the fade, the default spatial one for the
+                // scale), so the controls never sit as ghosts behind the keys; the size follows unclipped, so no half
+                // buttons. Compose's AnimatedContent sample, its lengths from the theme's motion scheme:
                 // https://developer.android.com/develop/ui/compose/animation/composables-modifiers#animatedcontent
                 // (fadeIn(tween(220, delayMillis = 90)) + scaleIn(0.92) togetherWith fadeOut(tween(90)), SizeTransform(clip = false)).
+                // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
                 transitionSpec = {
-                    (fadeIn(tween(220, delayMillis = 90)) + scaleIn(initialScale = 0.92f, animationSpec = tween(220, delayMillis = 90)))
-                        .togetherWith(fadeOut(tween(90)))
+                    (fadeIn(tween(motionScheme.defaultEffectsSpec<Float>().getDurationMillis(), delayMillis = PanelFadeThroughDelayMillis)) +
+                        scaleIn(initialScale = 0.92f, animationSpec = tween(motionScheme.defaultSpatialSpec<Float>().getDurationMillis(), delayMillis = PanelFadeThroughDelayMillis)))
+                        .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
                         .using(androidx.compose.animation.SizeTransform(clip = false))
                 },
                 label = "call panel"
@@ -407,8 +415,10 @@ private fun CallStatus(call: CallInfo, large: Boolean = false) {
         CallPhase.ACTIVE -> elapsed(call.connectedAt)
     }
     // On hold, the text breathes, so a call left waiting is not forgotten.
+    // A loop, kept on its own clock: the scheme's specs are finite springs, a breath never ends.
     val breathing = rememberInfiniteTransition(label = "hold")
     val breath by breathing.animateFloat(1f, 0.55f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "breath")
+    val motionScheme = MaterialTheme.motionScheme
     // In the contact grid: Dialer.Incall.TextAppearance, 18sp in textColorSecondary (styles.xml).
     val style = if (large) MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     else MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface)
@@ -419,12 +429,12 @@ private fun CallStatus(call: CallInfo, large: Boolean = false) {
             .heightIn(min = 48.dp)
             .padding(horizontal = 12.dp)
             .graphicsLayer { alpha = if (call.phase == CallPhase.HOLDING) breath else 1f }
-            .animateContentSize()
+            .animateContentSize(motionScheme.defaultSpatialSpec())
     ) {
         if (call.phase == CallPhase.ACTIVE) {
             RollingText(text, style)
         } else {
-            AnimatedContent(targetState = text, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "status") {
+            AnimatedContent(targetState = text, transitionSpec = { fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) }, label = "status") {
                 Text(it, style = style, textAlign = TextAlign.Center)
             }
         }
@@ -434,6 +444,8 @@ private fun CallStatus(call: CallInfo, large: Boolean = false) {
 /** Each character on its own wheel: a digit that changes rolls up into the next one. */
 @Composable
 internal fun RollingText(text: String, style: androidx.compose.ui.text.TextStyle) {
+    // Each digit moves on the scheme's default spatial spring and fades on its effects springs.
+    val motionScheme = MaterialTheme.motionScheme
     Row(Modifier.clipToBounds()) {
         text.forEachIndexed { index, char ->
             // Keyed from the right, so the seconds stay the seconds when a minute digit is added.
@@ -441,7 +453,8 @@ internal fun RollingText(text: String, style: androidx.compose.ui.text.TextStyle
                 AnimatedContent(
                     targetState = char,
                     transitionSpec = {
-                        (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
+                        (slideInVertically(motionScheme.defaultSpatialSpec()) { it } + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
+                            (slideOutVertically(motionScheme.defaultSpatialSpec()) { -it } + fadeOut(motionScheme.fastEffectsSpec()))
                     },
                     label = "digit"
                 ) { c -> Text(c.toString(), style = style) }
@@ -479,10 +492,12 @@ private val CallFaceSize = 168.dp
 private fun rememberCallerPop(call: CallInfo): Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
     val pop = remember(call.id) { Animatable(1f) }
     var wasDialing by remember(call.id) { mutableStateOf(call.phase == CallPhase.DIALING) }
+    // A pop: the scheme's fast spatial spring, out and back.
+    val motionScheme = MaterialTheme.motionScheme
     LaunchedEffect(call.phase) {
         if (call.phase == CallPhase.ACTIVE && wasDialing) {
-            pop.animateTo(1.12f, spring(dampingRatio = 0.4f, stiffness = 900f))
-            pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 300f))
+            pop.animateTo(1.12f, motionScheme.fastSpatialSpec())
+            pop.animateTo(1f, motionScheme.fastSpatialSpec())
         }
         wasDialing = call.phase == CallPhase.DIALING
     }
@@ -498,7 +513,7 @@ private fun rememberCallerPop(call: CallInfo): Animatable<Float, androidx.compos
 private fun CallerFace(call: CallInfo, photo: String?, size: Dp) {
     val accent = MaterialTheme.colorScheme.primary
     val pop = rememberCallerPop(call)
-    val dim by animateFloatAsState(if (call.phase == CallPhase.HOLDING) 0.45f else 1f, tween(500), label = "dim")
+    val dim by animateFloatAsState(if (call.phase == CallPhase.HOLDING) 0.45f else 1f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "dim")
     val dialing = call.phase == CallPhase.DIALING
     Box(
         contentAlignment = Alignment.Center,
@@ -513,15 +528,15 @@ private fun CallerFace(call: CallInfo, photo: String?, size: Dp) {
             .then(if (dialing) Modifier.soundWaves(accent) else Modifier)
     ) {
         if (call.isConference) {
-            // Not a tap, so flat like the face below (ContactAvatar's flat circle): no glass.
+            // Not a tap, so flat like the face below (ContactAvatar's flat circle): no glass, no shadow of our own.
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(size).shadow(2.dp, CircleShape).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                modifier = Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
                 Icon(AppIcons.Group, contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.47f))
             }
         } else {
-            ContactAvatar(call.name, photo, size, modifier = Modifier.shadow(2.dp, CircleShape), look = com.yaz.dialer.ui.component.rememberLook(call.number).value, flat = true)
+            ContactAvatar(call.name, photo, size, look = com.yaz.dialer.ui.component.rememberLook(call.number).value, flat = true)
         }
     }
 }
@@ -547,7 +562,7 @@ private fun Caller(call: CallInfo, photo: String?, compact: Boolean, poster: Str
     }
     // The pop and the hold dim reach the poster's name (the round photo has them in CallerFace).
     val pop = rememberCallerPop(call)
-    val dim by animateFloatAsState(if (call.phase == CallPhase.HOLDING) 0.45f else 1f, tween(500), label = "dim")
+    val dim by animateFloatAsState(if (call.phase == CallPhase.HOLDING) 0.45f else 1f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "dim")
 
     // Over a poster the photo is the screen itself: the name alone, large, white, in its style.
     if (poster != null) {
@@ -642,7 +657,9 @@ private fun CallingCard(photo: String?, tone: Color? = null) {
         }
     }
     val show = remember { Animatable(0f) }
-    LaunchedEffect(image) { if (image != null) show.animateTo(1f, tween(700)) }
+    // The photo fades in on the scheme's default effects spring.
+    val motionScheme = MaterialTheme.motionScheme
+    LaunchedEffect(image) { if (image != null) show.animateTo(1f, motionScheme.defaultEffectsSpec()) }
     // A saved contact: its ground, and over it the photo blurred 36 dp at 0.85, under a scrim of black 0.25 to 0.55
     // so the white words read (moved from the drawing below, CallingCard):
     // https://github.com/213YaZ786/Dialer/blob/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallingCard
@@ -809,10 +826,10 @@ private fun InCallKeypad(onTone: (Char?) -> Unit, onHide: () -> Unit, onHangUp: 
     }
 }
 
-/** Hang up and cancel: the same deep glass as the incoming call's buttons. */
+/** Hang up and cancel: the same deep glass as the incoming call's buttons, no halo around it. */
 @Composable
 private fun BigButton(icon: ImageVector, label: String, fill: Color, size: Dp = 80.dp, onClick: () -> Unit) {
-    GlassCallButton(icon = icon, label = label, color = fill, size = size, glow = 0.35f, onClick = onClick)
+    GlassCallButton(icon = icon, label = label, color = fill, size = size, onClick = onClick)
 }
 
 /**
@@ -871,3 +888,20 @@ private fun EncryptedChip() {
         Text("End-to-end encrypted", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false))
     }
 }
+
+/** How long the new panel of the call's sheet waits for the old one to fade out: the fade through's 90 ms. */
+internal const val PanelFadeThroughDelayMillis = 90
+
+/**
+ * How long a finite spec takes from 0 to 1 at rest, in milliseconds: animation-core's getDurationMillis (internal there)
+ * on the spec vectorized for a Float, getDurationNanos over MillisToNanos.
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/animation/animation-core/src/commonMain/kotlin/androidx/compose/animation/core/VectorizedAnimationSpec.kt#L132-L136
+ */
+internal fun FiniteAnimationSpec<Float>.getDurationMillis(): Int =
+    (vectorize(Float.VectorConverter).getDurationNanos(
+        initialValue = AnimationVector1D(0f),
+        targetValue = AnimationVector1D(1f),
+        initialVelocity = AnimationVector1D(0f)
+    ) / MillisToNanos).toInt()
+
+private const val MillisToNanos: Long = 1_000_000L

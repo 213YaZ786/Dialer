@@ -1,0 +1,377 @@
+package com.yaz.dialer.screenshot
+
+import android.Manifest
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.res.AssetFileDescriptor
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.net.Uri
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.provider.ContactsContract
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.yaz.dialer.feature.call.PanelFadeThroughDelayMillis
+import com.yaz.dialer.feature.call.getDurationMillis
+import com.yaz.dialer.ui.glass.LocalGlass
+import com.yaz.dialer.ui.glass.glassGround
+import com.yaz.dialer.ui.glass.rememberGlassLook
+import com.yaz.dialer.ui.theme.DialerTheme
+import org.robolectric.RuntimeEnvironment
+import com.yaz.dialer.core.call.AudioRoute
+import com.yaz.dialer.core.call.CallInfo
+import com.yaz.dialer.core.call.CallPhase
+import com.yaz.dialer.core.call.CallStore
+import com.yaz.dialer.core.call.CallsState
+import com.yaz.dialer.core.dial.ContactLook
+import com.yaz.dialer.data.contacts.PhoneBook
+import com.yaz.dialer.feature.call.CallScreen
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileNotFoundException
+
+/**
+ * The call screen, drawn by the app's own CallScreen (CallActivity's content) over fixed calls, as
+ * NumberScreenshotTest draws the number page: the real CallStore and PhoneBook from the app's Koin module, the
+ * calls handed in as CallActivity hands in CallStore's state. The phone's contacts are a provider of the test on
+ * Android's contacts authority, so PhoneBook, ContactLook and the poster read them through their own queries:
+ * Calls' people, and one person whose poster was chosen in Contacts (a gradient photo, no face).
+ * Written as Frontr's SettingsScreenshotTest draws the real screen
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest
+ * The clock is held: the ringing, the dialing waves and the hold's breath never rest. Each picture waits a second of
+ * real time before it is taken, so the work done off the main thread (the caller's place, the poster's photo) lands.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = android.app.Application::class, sdk = [36])
+class CallScreenshotTest : ScreenshotBase() {
+
+    // The contacts' provider set up on its authority, as ShadowContentResolver's registerProviderInternal asks
+    // (Robolectric.buildContentProvider(...).create(authority)); the shadow hands it the queries and the file opens
+    // (acquireUnstableProvider), so ContactsContract's photo stream reaches it too.
+    // https://github.com/robolectric/robolectric/blob/master/shadows/framework/src/main/java/org/robolectric/shadows/ShadowContentResolver.java#registerProviderInternal
+    @Before
+    fun contacts() {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA)
+        Robolectric.buildContentProvider(TestContacts::class.java).create(ContactsContract.AUTHORITY)
+        // The book read once before any picture: PhoneBook loads on Dispatchers.IO and sets its list on the main
+        // looper, which Robolectric runs when it is idled.
+        val book: PhoneBook = GlobalContext.get().get()
+        book.refresh()
+        var tries = 0
+        while (book.entries.value.isEmpty() && tries++ < 500) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    private val routes = listOf(AudioRoute(AudioRoute.Kind.EARPIECE, "Phone"), AudioRoute(AudioRoute.Kind.SPEAKER, "Speaker"))
+
+    private fun call(
+        id: Int,
+        phase: CallPhase,
+        name: String?,
+        number: String,
+        connectedAgo: Long? = null,
+        canReplyByText: Boolean = false,
+        canMerge: Boolean = false,
+        outgoing: Boolean = false,
+        video: Boolean = false,
+        encrypted: Boolean = false
+    ) = CallInfo(
+        id = id,
+        phase = phase,
+        name = name,
+        number = number,
+        connectedAt = connectedAgo?.let { FIXED_NOW - it } ?: 0L,
+        isConference = false,
+        canHold = true,
+        canMute = true,
+        canMerge = canMerge,
+        canSwap = false,
+        endedReason = null,
+        sims = emptyList(),
+        canReplyByText = canReplyByText,
+        replies = if (canReplyByText) listOf("Can't talk now. What's up?", "I'll call you right back.", "I'll call you later.") else emptyList(),
+        outgoing = outgoing,
+        video = video,
+        encrypted = encrypted
+    )
+
+    private fun calls(vararg calls: CallInfo) = CallsState(calls = calls.toList(), route = routes.first(), routes = routes)
+
+    // Every variant of ScreenshotBase (phone and tablet, by day and by night, 200 % and 360 dp), the clock held.
+    private fun screen(name: String, state: CallsState, keypad: Boolean = false, window: Boolean = false, wait: Long = 1000, tap: () -> Unit = {}) {
+        val actions: CallStore = GlobalContext.get().get()
+        val body: @Composable () -> Unit = {
+            CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = actions)
+        }
+        // The work off the main thread first (the caller's place, the poster's photo), then the tap, then frames laid
+        // out one by one, so what arrived and what opened are drawn.
+        val interact = {
+            Thread.sleep(wait)
+            frames()
+            tap()
+            frames()
+        }
+        capture(name, interact = interact, window = window, held = true, body = body)
+        captureEdge(name, interact = interact, window = window, held = true, body = body)
+    }
+
+    private fun tap(label: String) = compose.onNodeWithContentDescription(label).performClick()
+
+    // A window of its own (a menu's popup) lays out between frames: with the clock held, waitForIdle lets it measure
+    // without moving the clock, as Frontr's FoldersScreenshotTest#menuTravel gives its menu's window frames.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/FoldersScreenshotTest.kt#menuTravel
+    private fun frames(count: Int = 30) = repeat(count) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun incoming() = screen("call_incoming", calls(call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER, canReplyByText = true)))
+
+    @Test
+    fun incomingNumber() = screen("call_incoming_number", calls(call(1, CallPhase.RINGING, null, STRANGER, canReplyByText = true)))
+
+    @Test
+    fun dialing() = screen("call_dialing", calls(call(1, CallPhase.DIALING, LONGEST, Calls.LONG_NUMBER, outgoing = true)))
+
+    @Test
+    fun active() = screen("call_active", calls(call(1, CallPhase.ACTIVE, ARABIC, Calls.ARABIC_NUMBER, connectedAgo = OVER_AN_HOUR)))
+
+    @Test
+    fun onHold() = screen("call_hold", calls(call(1, CallPhase.HOLDING, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)))
+
+    @Test
+    fun keypad() = screen("call_keypad", calls(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)), keypad = true)
+
+    // More opened by a tap on its pill: its menu lives in a window of its own, so the whole screen is taken.
+    @Test
+    fun more() = screen("call_more", calls(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)), window = true) {
+        tap("More")
+    }
+
+    @Test
+    fun twoCalls() = screen(
+        "call_two",
+        calls(
+            call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES, canMerge = true),
+            call(2, CallPhase.HOLDING, LONGEST, Calls.LONG_NUMBER, connectedAgo = OVER_AN_HOUR)
+        )
+    )
+
+    // The poster's photo is decoded off the main thread at each picture: two seconds for it.
+    @Test
+    fun poster() = screen("call_poster", calls(call(1, CallPhase.RINGING, POSTER, POSTER_NUMBER, canReplyByText = true)), wait = 2000)
+
+    @Test
+    fun video() = screen("call_video", calls(call(1, CallPhase.ACTIVE, KENJI, KENJI_NUMBER, connectedAgo = MINUTES, video = true)))
+
+    // The video controls unfolded, over the messaging app's encrypted line (Effects first).
+    @Test
+    fun videoOpen() = screen("call_video_open", calls(call(1, CallPhase.ACTIVE, SOFIA, SOFIA_NUMBER, connectedAgo = MINUTES, video = true, encrypted = true))) {
+        tap("Controls")
+    }
+
+    // The effects' menu, opened from the unfolded controls: a window of its own.
+    @Test
+    fun videoEffects() = screen(
+        "call_video_effects",
+        calls(call(1, CallPhase.ACTIVE, SOFIA, SOFIA_NUMBER, connectedAgo = MINUTES, video = true, encrypted = true)),
+        window = true
+    ) {
+        tap("Controls")
+        frames()
+        tap("Effects")
+    }
+
+    // The swap from the controls to the keypad, at its midpoint (half of the 90 ms wait and the scheme's effects fade):
+    // a fade through has one panel only there, the keys, the pills gone. A frame of its own, the clock held and moved by
+    // hand to that time (Compose's mainClock.autoAdvance and advanceTimeBy, as Frontr's FoldersScreenshotTest#menuTravel
+    // steps its menu), pictured on a phone by day in DialerSurface's frame, the base's Frame.
+    // https://developer.android.com/develop/ui/compose/testing/synchronization
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/FoldersScreenshotTest.kt#menuTravel
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun swapMidpoint() {
+        val actions: CallStore = GlobalContext.get().get()
+        val state = calls(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES))
+        val midpoint = (PanelFadeThroughDelayMillis + MotionScheme.expressive().defaultEffectsSpec<Float>().getDurationMillis()) / 2L
+        var keypad by mutableStateOf(false)
+        RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                DialerTheme(darkTheme = false, dynamicColor = false) {
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
+                    CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
+                            CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = actions)
+                        }
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(500L)
+        Thread.sleep(1000)
+        frames()
+        compose.onNodeWithContentDescription("More").assertExists()
+        keypad = true
+        // The frame that composes the keys (AnimatedContent composes the new panel at once), then the next one, where
+        // the transition takes its start time: from there the clock is the swap's own.
+        while (compose.onAllNodesWithContentDescription("Hide").fetchSemanticsNodes().isEmpty()) compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(midpoint)
+        compose.onRoot().captureRoboImage(
+            "src/test/screenshots/call_swap_midpoint_phone_light.png",
+            roborazziOptions = RoborazziOptions(
+                compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f),
+                recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5)
+            )
+        )
+        compose.onNodeWithContentDescription("Hide").assertExists()
+        compose.onAllNodesWithContentDescription("More").assertCountEquals(0)
+    }
+
+    /**
+     * Android's contacts as a provider of the test: Calls' people, and Valentina with a poster chosen in Contacts
+     * (her look row: a colour, the bold style, a little zoom) and her photo, a gradient. It answers the queries
+     * PhoneBook, ContactLook and ContactsContract's photo stream make.
+     */
+    class TestContacts : ContentProvider() {
+        override fun onCreate() = true
+
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
+            val columns = projection ?: arrayOf(ContactsContract.Data.CONTACT_ID)
+            val cursor = MatrixCursor(columns)
+            val path = uri.pathSegments
+            fun add(person: Person, data1: Any?) = cursor.addRow(columns.map { column ->
+                when (column) {
+                    ContactsContract.Data.CONTACT_ID, ContactsContract.PhoneLookup._ID -> person.id
+                    ContactsContract.Data.DISPLAY_NAME_PRIMARY -> person.name
+                    ContactsContract.Data.DATA1 -> data1
+                    ContactsContract.Data.PHOTO_URI -> person.photo
+                    ContactsContract.Data.STARRED -> 0
+                    ContactsContract.Contacts.Photo.PHOTO -> if (person.photo != null) gradient else null
+                    else -> null
+                }
+            })
+            when {
+                path == listOf("data", "phones") -> {
+                    val tail = selectionArgs?.firstOrNull()?.trimStart('%')
+                    people.filter { tail == null || it.digits.endsWith(tail) }.forEach { add(it, it.number) }
+                }
+                path == listOf("data") -> {
+                    val id = if (selection?.contains(ContactsContract.Data.CONTACT_ID) == true) selectionArgs?.firstOrNull()?.toLongOrNull() else null
+                    people.filter { it.look != null && (id == null || it.id == id) }.forEach { add(it, it.look) }
+                }
+                path.firstOrNull() == "phone_lookup" -> {
+                    val digits = uri.lastPathSegment.orEmpty().filter(Char::isDigit).takeLast(9)
+                    people.filter { digits.isNotEmpty() && it.digits.endsWith(digits) }.forEach { add(it, it.number) }
+                }
+                path.size == 3 && path[0] == "contacts" && path[2] == ContactsContract.Contacts.Photo.CONTENT_DIRECTORY -> {
+                    people.filter { it.id.toString() == path[1] && it.photo != null }.forEach { add(it, null) }
+                }
+            }
+            return cursor
+        }
+
+        override fun openAssetFile(uri: Uri, mode: String): AssetFileDescriptor {
+            val path = uri.pathSegments
+            val person = people.firstOrNull { path.size == 3 && path[0] == "contacts" && it.id.toString() == path[1] && it.photo != null }
+                ?: throw FileNotFoundException(uri.toString())
+            val file = File.createTempFile("poster${person.id}", ".png").apply { deleteOnExit(); writeBytes(gradient) }
+            return AssetFileDescriptor(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+        }
+
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+    }
+
+    class Person(val id: Long, val name: String, val number: String, val photo: String? = null, val look: String? = null) {
+        val digits = number.filter(Char::isDigit)
+    }
+
+    companion object {
+        private const val MINUTES = 4 * 60_000L + 7_000L
+        private const val OVER_AN_HOUR = 3_725_000L
+
+        private const val JOELLE = "Joëlle Martin"
+        private const val JOELLE_NUMBER = "+33698765432"
+        private const val LONGEST = "Marie-Christine Delacroix-Beaumont de la Tour-d'Auvergne"
+        private const val ARABIC = "يوسف بن علي"
+        private const val KENJI = "Kenji Watanabe"
+        private const val KENJI_NUMBER = "+819012345678"
+        private const val SOFIA = "Sofia Rossi"
+        private const val SOFIA_NUMBER = "+393331234567"
+        private const val POSTER = "Valentina Ivanova"
+        private const val POSTER_NUMBER = "+79161234567"
+        private const val STRANGER = "+33611223344"
+
+        // Contacts' look row (ContactLook.parse, version 1): a teal, the bold style, the photo zoomed a little.
+        private val posterLook = """{"color":${0xFF00897B.toInt()},"zoom":1.15,"x":0.5,"y":0.45,"style":"bold"}"""
+
+        val people: List<Person> = Calls.people.map { entry ->
+            if (entry.number == POSTER_NUMBER) {
+                Person(entry.contactId, entry.name, entry.number, photo = "content://com.android.contacts/contacts/${entry.contactId}/display_photo", look = posterLook)
+            } else {
+                Person(entry.contactId, entry.name, entry.number)
+            }
+        }
+
+        // The poster's photo: a gradient with a soft light, no face, larger than half of every screen pictured.
+        val gradient: ByteArray by lazy {
+            val bitmap = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawRect(0f, 0f, 1200f, 1600f, Paint().apply {
+                shader = LinearGradient(0f, 0f, 1200f, 1600f, intArrayOf(0xFF0B3D5C.toInt(), 0xFF00897B.toInt(), 0xFFF4B860.toInt()), null, Shader.TileMode.CLAMP)
+            })
+            canvas.drawCircle(820f, 520f, 640f, Paint().apply {
+                shader = RadialGradient(820f, 520f, 640f, 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+            })
+            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        }
+
+        init {
+            check(ContactLook.parse(posterLook)?.style == "bold")
+        }
+    }
+}

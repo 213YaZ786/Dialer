@@ -2,30 +2,24 @@ package com.yaz.dialer.feature.call
 
 import android.telephony.TelephonyManager
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.expandVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
-import com.yaz.dialer.ui.component.ZoneSurface
+import com.yaz.dialer.ui.component.BalancedFlow
+import com.yaz.dialer.ui.component.DropdownMenuGroup
+import com.yaz.dialer.ui.component.DropdownMenuItemContent
+import com.yaz.dialer.ui.component.GlassMenu
+import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
+import com.yaz.dialer.ui.component.TileLabel
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,13 +31,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,7 +42,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
@@ -76,28 +67,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.isSpecified
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import com.yaz.dialer.core.call.AudioRoute
 import com.yaz.dialer.core.call.CallInfo
 import com.yaz.dialer.core.call.CallPhase
@@ -196,12 +179,10 @@ fun CallControls(
         motion = if (route?.kind == AudioRoute.Kind.SPEAKER) ControlMotion.WAVES else ControlMotion.NONE,
         onLongPress = { routes = true },
         extra = {
-            if (routes) {
-                RoutePopover(state, onPick = {
-                    actions.route(it)
-                    routes = false
-                }, onDismiss = { routes = false })
-            }
+            RouteMenu(expanded = routes, state = state, onPick = {
+                actions.route(it)
+                routes = false
+            }, onDismissRequest = { routes = false })
         }
     ) {
         if (choice) {
@@ -252,13 +233,15 @@ fun CallControls(
     val visualOrder = listOf(InCallButtonIds.BUTTON_DIALPAD, InCallButtonIds.BUTTON_MUTE, InCallButtonIds.BUTTON_AUDIO)
     val pills = placed.sortedBy { id -> visualOrder.indexOf(id).let { if (it < 0) visualOrder.size else it } }
     val all = chooser.getButtonPlacement(allowedButtons.size, allowedButtons, disabledButtons)
-    val rest = ((all + allowedButtons).distinct() - pills.toSet()).mapNotNull { buttons[it] } + videoButtons
+    val chosenRest = ((all + allowedButtons).distinct() - pills.toSet()).mapNotNull { buttons[it] }
+    val rest = chosenRest + videoButtons
     val moreButton = CallButton(
         icon = AppIcons.MoreVert,
         label = "More",
         on = false,
         enabled = true,
-        extra = { if (more) MorePopover(rest, onDismiss = { more = false }) }
+        // Two groups in the callers' order: what ButtonChooser left, then a video call's camera.
+        extra = { MoreMenu(expanded = more, groups = listOf(chosenRest, videoButtons), onDismissRequest = { more = false }) }
     ) { more = true }
     val slots = pills.mapNotNull { buttons[it] } + if (rest.isNotEmpty()) listOf(moreButton) else emptyList()
 
@@ -269,10 +252,17 @@ fun CallControls(
         val wide = MediumIconButtonTokens.WideLeadingSpace + MediumIconButtonTokens.IconSize + MediumIconButtonTokens.WideTrailingSpace
         val width = minOf(wide, (maxWidth - gap * (slots.size - 1)) / slots.size)
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
-                slots.forEachIndexed { index, button ->
-                    CallPill(button, width = width, labelWidth = width + gap, order = index)
-                }
+            // The labels at 14 sp, never smaller: a pill is never narrower than [width] and grows to its widest word, the
+            // labels wrapping between words; four that no longer fit one line (a large font) go two by two. The kit's
+            // BalancedFlow (ui/component/BalancedFlow.kt) measures them in the bold of a pill that is on, the widest.
+            BalancedFlow(
+                labels = slots.map { it.label },
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                floor = width,
+                gap = gap,
+                maxPerRow = slots.size
+            ) { index, tileModifier ->
+                CallPill(slots[index], modifier = tileModifier, order = index)
             }
             // Hang up apart under the row: its top 28 dp below the labels (the row 140 dp, Hang up 40 dp above the bottom).
             Spacer(Modifier.height(28.dp))
@@ -284,25 +274,29 @@ fun CallControls(
 }
 
 /**
- * Google Phone 2025's pill in our glass: the medium wide icon toggle button (56 dp high, [width] wide), round at
- * rest, a rounded rectangle when on, the pressed shape in between (IconToggleButton with its three shapes), the
- * label 12 sp under it as CheckableLabeledButton gives it (the words wrap, two lines at most, a long one shrinks):
+ * Google Phone 2025's pill in our glass: the medium wide icon toggle button (56 dp high, as wide as its tile in the
+ * row), round at rest, a rounded rectangle when on, the pressed shape in between (IconToggleButton with its three
+ * shapes), the label under it as CheckableLabeledButton gives it, at 14 sp (the words wrap, the pill grows):
  * https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#init
  * Turned on, light spreads from the centre as CallControl's drop does (iOS's chosen control): nearly white by night,
- * the accent by day.
+ * the accent by day. Its motion is DialerTheme's expressive scheme: the press a fast spatial spring, the light, the
+ * turn and the icon's growth the default spatial one, the fades the effects ones.
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
  */
 @Composable
-private fun CallPill(button: CallButton, width: Dp, labelWidth: Dp, order: Int) {
+private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
     val haptics = rememberHaptics()
     val glass = LocalGlass.current
     val accent = MaterialTheme.colorScheme.primary
+    val motionScheme = MaterialTheme.motionScheme
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val sink by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.45f, stiffness = 700f), label = "sink")
-    val fill by animateFloatAsState(if (button.on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 260f), label = "fill")
+    val sink by animateFloatAsState(if (pressed) 0.92f else 1f, motionScheme.fastSpatialSpec(), label = "sink")
+    val fill by animateFloatAsState(if (button.on) 1f else 0f, motionScheme.defaultSpatialSpec(), label = "fill")
     val turn = remember { Animatable(0f) }
     var turns by remember { mutableStateOf(0) }
-    LaunchedEffect(turns) { if (turns > 0) turn.animateTo(turns * 90f, spring(dampingRatio = 0.5f, stiffness = 300f)) }
+    val turnSpec = motionScheme.defaultSpatialSpec<Float>()
+    LaunchedEffect(turns) { if (turns > 0) turn.animateTo(turns * 90f, turnSpec) }
     val alpha = if (button.enabled) 1f else 0.38f
     val shapes = remember {
         IconToggleButtonShapes(
@@ -314,11 +308,12 @@ private fun CallPill(button: CallButton, width: Dp, labelWidth: Dp, order: Int) 
     val night = glass?.dark ?: androidx.compose.foundation.isSystemInDarkTheme()
     val wash = if (night) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.primary
 
-    Appear(order) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(width)) {
+    Appear(order, modifier) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
-                    .size(width, MediumIconButtonTokens.ContainerHeight)
+                    .fillMaxWidth()
+                    .height(MediumIconButtonTokens.ContainerHeight)
                     .graphicsLayer {
                         scaleX = sink
                         scaleY = sink
@@ -337,7 +332,7 @@ private fun CallPill(button: CallButton, width: Dp, labelWidth: Dp, order: Int) 
                         button.onClick()
                     },
                     shapes = shapes,
-                    modifier = Modifier.size(width, MediumIconButtonTokens.ContainerHeight),
+                    modifier = Modifier.fillMaxWidth().height(MediumIconButtonTokens.ContainerHeight),
                     enabled = button.enabled,
                     interactionSource = press,
                     onLongClick = button.onLongPress?.let { long ->
@@ -356,8 +351,8 @@ private fun CallPill(button: CallButton, width: Dp, labelWidth: Dp, order: Int) 
                     AnimatedContent(
                         targetState = button.icon,
                         transitionSpec = {
-                            (scaleIn(spring(dampingRatio = 0.5f, stiffness = 500f), initialScale = 0.4f) + fadeIn()) togetherWith
-                                (scaleOut(targetScale = 0.4f) + fadeOut())
+                            (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
+                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motionScheme.fastEffectsSpec()))
                         },
                         label = "icon"
                     ) { shown ->
@@ -372,22 +367,20 @@ private fun CallPill(button: CallButton, width: Dp, labelWidth: Dp, order: Int) 
                 button.extra()
             }
             Spacer(Modifier.height(8.dp))
-            AnimatedContent(targetState = button.label, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "label") { text ->
-                // Lines break between words, centred, two at most; a single word still too wide shrinks as the last
-                // resort: Compose's TextAutoSize.StepBased, as CallControl's label.
-                val style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.sp, // Dialer_Incall_TextAppearance_Label: 12sp
-                    fontWeight = if (button.on) FontWeight.SemiBold else FontWeight.Normal,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
-                    textAlign = TextAlign.Center
-                )
-                BasicText(
+            AnimatedContent(
+                targetState = button.label,
+                transitionSpec = { fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) },
+                contentAlignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxWidth(),
+                label = "label"
+            ) { text ->
+                // The row's one size (14 sp, labelMedium) and line count, wrapping between words, centred: the kit's
+                // TileLabel in its BalancedFlow.
+                TileLabel(
                     text,
-                    style = style,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
-                    modifier = Modifier.wrapContentWidth(unbounded = true).widthIn(max = labelWidth)
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (button.on) FontWeight.SemiBold else FontWeight.Normal),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -550,8 +543,9 @@ private fun shapeForInteraction(
     if (shapes.isStatic) {
         return shapes.shape
     }
-    // The expressive scheme's default effects spring (damping 1, stiffness 1600): no bounce in this component.
-    val defaultAnimationSpec = spring<Float>(dampingRatio = 1f, stiffness = 1600f)
+    // The theme's default effects spec, as IconButton.kt reads MotionSchemeKeyTokens.DefaultEffects: no bounce in this
+    // component.
+    val defaultAnimationSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val pressed by interactionSource.collectIsPressedAsState()
 
     return shapeByInteraction(shapes, pressed, checked, defaultAnimationSpec)
@@ -696,9 +690,13 @@ private fun rememberAnimatedShape(
 /**
  * Hang up apart under the pills: the visual's wide red pill (200 x 72 dp, the icon 32 dp, the visual validated
  * 2026-11-06), round at rest (CornerFull) and the medium corner pressed (MediumIconButtonTokens), in GlassCallButton's
- * red glass (its tint, glow and onCenter, so the wave of glass starts at its centre). A sibling of GlassCallButton,
- * which is kept for the incoming call's buttons (not ported: GlassCallButton, it stays in IncomingChoice):
+ * red glass (its tint and onCenter, so the wave of glass starts at its centre). No halo nor shadow of its own: the
+ * glass lives inside its shape. A sibling of GlassCallButton, which is kept for the incoming call's buttons (not ported:
+ * GlassCallButton, it stays in IncomingChoice):
  * https://github.com/213YaZ786/Dialer/blob/main/app/src/main/java/com/yaz/dialer/feature/call/IncomingChoice.kt#GlassCallButton
+ * Its press is the expressive scheme's fast spatial spring, the corner's change its default effects spec, as
+ * IconButton.kt morphs its shapes.
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
  */
 @Composable
 internal fun EndCallButton(
@@ -706,12 +704,12 @@ internal fun EndCallButton(
     onClick: () -> Unit
 ) {
     val color = HangUpRed
-    val glow = 0.35f
     val glass = LocalGlass.current
     val tinted = rememberTinted(glass, color.copy(alpha = 0.66f))
+    val motionScheme = MaterialTheme.motionScheme
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val sink by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 800f), label = "sink")
+    val sink by animateFloatAsState(if (pressed) 0.92f else 1f, motionScheme.fastSpatialSpec(), label = "sink")
     val density = androidx.compose.ui.platform.LocalDensity.current
     val width = 200.dp
     val height = 72.dp
@@ -719,7 +717,7 @@ internal fun EndCallButton(
     val container = with(density) { Size(width.toPx(), height.toPx()) }
     val corner by animateFloatAsState(
         if (pressed) MediumIconButtonTokens.PressedContainerShape.topStart.toPx(container, density) else container.height / 2f,
-        spring(dampingRatio = 0.6f, stiffness = 500f),
+        motionScheme.defaultEffectsSpec(),
         label = "corner"
     )
     val shape = if (corner >= container.height / 2f - 0.5f) MediumIconButtonTokens.ContainerShapeRound else RoundedCornerShape(with(density) { corner.toDp() })
@@ -732,20 +730,6 @@ internal fun EndCallButton(
                 scaleY = sink
             }
             .then(if (onCenter != null) Modifier.onGloballyPositioned { onCenter(it.boundsInRoot().center) } else Modifier)
-            // The halo is drawn around the button, unclipped, stretched along the pill.
-            .drawBehind {
-                val r = this.size.height / 2f
-                withTransform({ scale(this@drawBehind.size.width / this@drawBehind.size.height, 1f, pivot = center) }) {
-                    drawCircle(
-                        Brush.radialGradient(
-                            listOf(color.copy(alpha = 0.55f * glow), color.copy(alpha = 0f)),
-                            center = center,
-                            radius = r * 1.9f
-                        ),
-                        radius = r * 1.9f
-                    )
-                }
-            }
     ) {
         val base = Modifier.size(width, height).clip(shape)
         Box(
@@ -758,16 +742,21 @@ internal fun EndCallButton(
     }
 }
 
-/** Rises into place, a little after the controls before it. */
+/**
+ * Rises into place, a little after the controls before it: a move and a scale, the expressive scheme's default spatial
+ * spring ([modifier] is the place its parent gives it, a tile's in the pills' row).
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+ */
 @Composable
-fun Appear(order: Int, content: @Composable () -> Unit) {
+fun Appear(order: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val rise = remember { Animatable(0f) }
+    val defaultSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(Unit) {
         delay(order * STAGGER_MS)
-        rise.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 420f))
+        rise.animateTo(1f, defaultSpatialSpec)
     }
     Box(
-        Modifier.graphicsLayer {
+        modifier.graphicsLayer {
             val p = rise.value
             alpha = p.coerceIn(0f, 1f)
             val s = 0.7f + 0.3f * p
@@ -796,33 +785,31 @@ fun CallControl(
     extra: @Composable () -> Unit = {},
     diameter: androidx.compose.ui.unit.Dp = ControlSize,
     labelShown: Boolean = true,
-    maxWidth: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
-    incall: Boolean = false,
     onClick: () -> Unit
 ) {
-    // CheckableLabeledButton.init, for the call screen's grid (incall): paddingSize 4 dp around, the round iconSize
-    // (incall_labeled_button_size: 48 dp, 64 dp from w260dp-h580dp, read from the window's size in dp as the resource
-    // qualifiers are) holding the icon imageSize (36 dp); the label labelParams.topMargin 8 dp under it.
+    // The round drop [diameter] wide, its icon a little over a third of it; the label 8 dp under it, as
+    // CheckableLabeledButton.init's labelParams.topMargin (the grid's own sizes left with the pills, CallPill).
     // https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#init
-    val paddingSize = if (incall) 4.dp else 0.dp
-    val windowSize = androidx.compose.ui.platform.LocalConfiguration.current
-    val iconSize = if (!incall) diameter else if (windowSize.screenWidthDp >= 260 && windowSize.screenHeightDp >= 580) 64.dp else 48.dp
-    val imageSize = if (incall) 36.dp else iconSize * 0.36f
+    val iconSize = diameter
+    val imageSize = iconSize * 0.36f
     val haptics = rememberHaptics()
     val glass = LocalGlass.current
     val accent = MaterialTheme.colorScheme.primary
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val sink by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.45f, stiffness = 700f), label = "sink")
-    val fill by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 260f), label = "fill")
+    // DialerTheme's expressive scheme, as CallPill: the press fast spatial, the light and the turn default spatial.
+    val motionScheme = MaterialTheme.motionScheme
+    val sink by animateFloatAsState(if (pressed) 0.88f else 1f, motionScheme.fastSpatialSpec(), label = "sink")
+    val fill by animateFloatAsState(if (on) 1f else 0f, motionScheme.defaultSpatialSpec(), label = "fill")
     val turn = remember { Animatable(0f) }
     var turns by remember { mutableStateOf(0) }
-    LaunchedEffect(turns) { if (turns > 0) turn.animateTo(turns * 90f, spring(dampingRatio = 0.5f, stiffness = 300f)) }
+    val turnSpec = motionScheme.defaultSpatialSpec<Float>()
+    LaunchedEffect(turns) { if (turns > 0) turn.animateTo(turns * 90f, turnSpec) }
     val alpha = if (enabled) 1f else 0.38f
 
     Appear(order) {
-        // At least the drop and a margin wide, never a fixed width around words: the label wraps inside [maxWidth].
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = iconSize + if (labelShown) 16.dp else 0.dp, max = maxWidth).padding(paddingSize)) {
+        // At least the drop and a margin wide, never a fixed width around words: the label wraps in the room it is given.
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = iconSize + if (labelShown) 16.dp else 0.dp)) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -872,8 +859,8 @@ fun CallControl(
                     AnimatedContent(
                         targetState = icon,
                         transitionSpec = {
-                            (scaleIn(spring(dampingRatio = 0.5f, stiffness = 500f), initialScale = 0.4f) + fadeIn()) togetherWith
-                                (scaleOut(targetScale = 0.4f) + fadeOut())
+                            (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
+                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motionScheme.fastEffectsSpec()))
                         },
                         label = "icon"
                     ) { shown ->
@@ -889,21 +876,18 @@ fun CallControl(
             }
             if (labelShown) {
                 Spacer(Modifier.height(8.dp))
-                AnimatedContent(targetState = label, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "label") { text ->
-                    // Lines break between words, centred, two at most; a single word still too wide shrinks as
-                    // the last resort: Compose's TextAutoSize.StepBased, as in PersonActionTile. The width is
-                    // bounded only in the grid (maxWidth).
-                    val style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
-                        textAlign = TextAlign.Center
-                    ).let { if (incall) it.copy(fontSize = 12.sp) else it } // Dialer_Incall_TextAppearance_Label: 12sp
-                    BasicText(
+                AnimatedContent(
+                    targetState = label,
+                    transitionSpec = { fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) },
+                    contentAlignment = Alignment.TopCenter,
+                    label = "label"
+                ) { text ->
+                    // labelMedium (14 sp) in every case, never smaller, never cut: lines break between words, centred,
+                    // as many as the words need (the kit's TileLabel, in the width its row gives it).
+                    TileLabel(
                         text,
-                        style = style,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        autoSize = if (maxWidth.isSpecified) TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp) else null
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
                     )
                 }
             }
@@ -914,6 +898,7 @@ fun CallControl(
 /** Arcs of sound leaving the button on both sides, one after the other, while the speaker is on (and the face while dialing). */
 @Composable
 internal fun Modifier.soundWaves(color: Color): Modifier {
+    // A loop, kept on its own linear clock: the scheme's specs are finite springs, the sound goes on while the speaker is.
     val waves = rememberInfiniteTransition(label = "waves")
     val t by waves.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "t")
     return drawBehind {
@@ -940,108 +925,127 @@ fun routeIcon(kind: AudioRoute.Kind?): ImageVector = when (kind) {
 }
 
 /**
- * A pane of glass rising above the button that opened it: Material 3's extra large corner, centred above its
- * anchor, kept on screen, dismissed by a tap outside. The pane of Where the sound goes and of More.
+ * A call's menus open above their button, as Material's MenuAnchorPosition.Above places a menu: its first candidate
+ * puts the menu's bottom on the anchor's top. The kit's GlassMenu keeps MenuAnchorPosition.Below's order (below first,
+ * above when there is no room below); the anchor it is given here is the button with everything under it, down past
+ * the window's bottom (its label, Hang up), so there is never room below and the menu goes above. The calls' controls
+ * sit in the lower half of the window, always: nothing under them is ever covered.
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#MenuAnchorPosition
+ * not ported: MenuAnchorPosition (the kit's GlassMenu keeps its own candidates; only Above's order is obtained, through
+ * the anchor; Below, Start, End, Left, Right and Custom are not needed)
  */
 @Composable
-private fun PanePopover(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.roundToPx() }
-    Popup(
-        popupPositionProvider = remember { Above(margin) },
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
-    ) {
-        val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
-        AnimatedVisibility(
-            visibleState = appear,
-            enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 500f), initialScale = 0.6f, transformOrigin = TransformOrigin(0.5f, 1f)) +
-                expandVertically(tween(200), expandFrom = Alignment.Bottom)
-        ) {
-            // A pane over the call: Material 3's extra large corner, its rows the large one (ShapeDefaults,
-            // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
-            ZoneSurface(shape = ShapeDefaults.ExtraLarge, shadowElevation = 6.dp, modifier = Modifier.widthIn(min = 220.dp, max = 320.dp)) {
-                Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
+internal fun MenuAbove(content: @Composable () -> Unit) {
+    val windowHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(windowHeight)) { content() }
+}
+
+/**
+ * DropdownMenu's offset, added to every candidate of the position (Material's DropdownMenuPositionProvider): 8 dp
+ * upward keeps the kit's 8 dp gap between a menu opened above and its button.
+ */
+internal val MenuAboveOffset = DpOffset(0.dp, (-8).dp)
+
+/**
+ * Where the sound goes, as Frontr opens a choice: the kit's GlassMenu anchored on the button that opened it (its own
+ * window, the screen dimmed, a tap outside or Back closes it), one DropdownMenuGroup of SelectableDropdownMenuItems, the
+ * phone at the ear, the speaker, each Bluetooth device by its name, a wired headset; the one in use selected, with the
+ * check. Above the button, 8 dp from it ([MenuAbove]).
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/GlassMenu.kt#GlassMenu
+ * not ported: GlassMenu (the kit's copy in ui/component, called as it is)
+ */
+@Composable
+internal fun RouteMenu(expanded: Boolean, state: CallsState, onPick: (AudioRoute) -> Unit, onDismissRequest: () -> Unit) {
+    if (!expanded) return
+    MenuAbove {
+        GlassMenu(expanded = true, onDismissRequest = onDismissRequest, contentOffset = MenuAboveOffset) {
+            DropdownMenuGroup(index = 0, count = 1) {
+                state.routes.forEach { option ->
+                    SelectableDropdownMenuItem(
+                        selected = option == state.route,
+                        onClick = { onPick(option) },
+                        text = option.label
+                    )
+                }
             }
         }
     }
 }
 
-/** One row of a pane: its icon, its words, and a check when it is the one in use. */
+/**
+ * The buttons that did not get a pill, as Frontr's menus: the kit's GlassMenu over More, a DropdownMenuGroup per
+ * group given (an empty one left out), in the callers' order; a button that cannot be used now stays, greyed, the one
+ * that is on (a call held) in the selected container. No dangerous action among them, so no row in the error colour.
+ * Above More, 8 dp from it ([MenuAbove]): Hang up and the pills' labels stay in sight.
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/GlassMenu.kt#GlassMenu
+ * not ported: GlassMenu (the kit's copy in ui/component, called as it is)
+ */
 @Composable
-private fun PaneRow(icon: ImageVector, label: String, chosen: Boolean, enabled: Boolean = true, check: Boolean = chosen, onClick: () -> Unit) {
+private fun MoreMenu(expanded: Boolean, groups: List<List<CallButton>>, onDismissRequest: () -> Unit) {
+    if (!expanded) return
+    MenuAbove {
+        GlassMenu(expanded = true, onDismissRequest = onDismissRequest, contentOffset = MenuAboveOffset) {
+            val shown = groups.filter { it.isNotEmpty() }
+            shown.forEachIndexed { index, group ->
+                DropdownMenuGroup(index = index, count = shown.size) {
+                    group.forEach { button ->
+                        CallMenuItem(button) {
+                            button.onClick()
+                            onDismissRequest()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One button of the call as a menu row: the kit's DropdownMenuItemContent (its centred row, the selected container)
+ * with what Material's DropdownMenuItemContent adds and the kit's DropdownMenuItem leaves out: clickable(enabled), and
+ * the colours by enabled, the leading icon onSurfaceVariant, the label onSurface, both onSurface at 38 % when disabled
+ * (StandardMenuTokens' ItemLeadingIconColor, ItemLabelTextColor, ItemDisabledLabelTextOpacity); on, both
+ * onPrimaryContainer as the kit's selected rows.
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuItemContent
+ * not ported: DropdownMenuItemContent (its Row is the kit's copy, called as it is; only enabled and the colours by
+ * enabled come over), the ripple and the interactionSource (the kit's rows draw none), sizeIn's min and max widths
+ * (the menu's width is GlassMenu's), contentPadding (the kit's row keeps its own), ProvideTextStyle labelLarge
+ * (bodyLarge, as every row of the kit), the trailing icon (none here)
+ */
+@Composable
+private fun CallMenuItem(button: CallButton, onClick: () -> Unit) {
     val haptics = rememberHaptics()
-    val wash = LocalGlass.current?.accentTint ?: MaterialTheme.colorScheme.secondaryContainer
-    val alpha = if (enabled) 1f else 0.38f
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(ShapeDefaults.Large)
-            .background(if (chosen) wash else Color.Transparent)
-            .clickable(enabled = enabled) {
+    val enabled = button.enabled
+    val selected = button.on && enabled
+    val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val leadingIconColor = when {
+        !enabled -> disabledColor
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val textColor = when {
+        !enabled -> disabledColor
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    DropdownMenuItemContent(
+        selected = selected,
+        interaction = Modifier.clickable(
+            enabled = enabled,
+            role = Role.Button,
+            onClick = {
                 haptics.tick()
                 onClick()
             }
+        )
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary.copy(alpha = alpha))
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
-                fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
-                // A device name: two lines, then an ellipsis.
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 14.dp)
-            )
-            if (check) Icon(AppIcons.CheckCircle, contentDescription = "In use", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-/**
- * Where the sound goes, offered on a pane of glass rising above the
- * button: the phone at the ear, the speaker, each Bluetooth device by its
- * name, a wired headset. The one in use carries the accent.
- */
-@Composable
-internal fun RoutePopover(state: CallsState, onPick: (AudioRoute) -> Unit, onDismiss: () -> Unit) {
-    PanePopover(onDismiss) {
-        state.routes.forEach { option ->
-            PaneRow(
-                icon = if (option.kind == AudioRoute.Kind.EARPIECE) AppIcons.Smartphone else routeIcon(option.kind),
-                label = option.label,
-                chosen = option == state.route
-            ) { onPick(option) }
-        }
-    }
-}
-
-/**
- * The buttons that did not get a pill, on the same pane as the routes, each a row with its icon and its word, in
- * the order ButtonChooser gives them; a button that cannot be used now stays, greyed. The one that is on (a call
- * held) carries the accent.
- */
-@Composable
-private fun MorePopover(buttons: List<CallButton>, onDismiss: () -> Unit) {
-    PanePopover(onDismiss) {
-        buttons.forEach { button ->
-            PaneRow(icon = button.icon, label = button.label, chosen = button.on, enabled = button.enabled, check = false) {
-                button.onClick()
-                onDismiss()
-            }
-        }
-    }
-}
-
-/** Centres a popup above its anchor, kept on screen. */
-private class Above(val margin: Int) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val x = anchorBounds.center.x - popupContentSize.width / 2
-        val y = anchorBounds.top - popupContentSize.height - margin
-        return IntOffset(
-            x.coerceIn(margin, (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)),
-            y.coerceAtLeast(margin)
+        Icon(button.icon, contentDescription = null, tint = leadingIconColor, modifier = Modifier.size(24.dp))
+        Text(
+            button.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = textColor,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }

@@ -77,15 +77,19 @@ class CallActivity : ComponentActivity() {
             val fold = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
             val scope = androidx.compose.runtime.rememberCoroutineScope()
             val folding = primary != null && (primary.phase == CallPhase.ACTIVE || primary.phase == CallPhase.DIALING || primary.phase == CallPhase.HOLDING)
-            androidx.activity.compose.BackHandler(folding && fold.value == 0f) {
-                scope.launch {
-                    fold.animateTo(1f, androidx.compose.animation.core.tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                    finish()
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-                    else @Suppress("DEPRECATION") overridePendingTransition(0, 0)
-                }
-            }
             DialerSurface {
+                // The fold is a move and a scale: the default spatial spring of DialerTheme's expressive motion scheme,
+                // read inside the theme.
+                // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                val foldSpec = androidx.compose.material3.MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+                androidx.activity.compose.BackHandler(folding && fold.value == 0f) {
+                    scope.launch {
+                        fold.animateTo(1f, foldSpec)
+                        finish()
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+                        else @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+                    }
+                }
                 androidx.compose.foundation.layout.BoxWithConstraints(androidx.compose.ui.Modifier.fillMaxSize()) {
                     val density = androidx.compose.ui.platform.LocalDensity.current
                     val statusBars = androidx.compose.foundation.layout.WindowInsets.statusBars

@@ -5,13 +5,11 @@ import com.yaz.dialer.ui.component.drawGlassWave
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,12 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
@@ -69,10 +64,12 @@ internal val HangUpRed = Color(0xFFC5221F)
  * Answer or decline an incoming call: two deep panes of glass, tapped like
  * any button, so nothing has to be learnt.
  *
- * While the phone rings, Answer breathes and sends rings of glass out
- * around it, like ripples on water. Tapped, a button swells and lets a wave
- * of its colour go, which the call screen spreads over the whole window
- * (see [GlassWave] and [drawGlassWave]); the other button melts away.
+ * While the phone rings, Answer breathes. Tapped, a button swells and lets a
+ * wave of its colour go, which the call screen spreads over the whole window
+ * (see [GlassWave] and [drawGlassWave]); the other button melts away. The
+ * swell, its return and the melt are DialerTheme's expressive scheme (fast
+ * spatial, default spatial, fast effects).
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
  */
 @Composable
 fun IncomingChoice(
@@ -94,6 +91,7 @@ fun IncomingChoice(
     var answerAt by remember { mutableStateOf(Offset.Zero) }
     var declineAt by remember { mutableStateOf(Offset.Zero) }
 
+    // A loop, kept on its own clock: the scheme's specs are finite springs, the breath lasts as long as the ringing.
     val ringing = rememberInfiniteTransition(label = "ringing")
     val breath by ringing.animateFloat(
         initialValue = 0f,
@@ -101,12 +99,7 @@ fun IncomingChoice(
         animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "breath"
     )
-    val ripple by ringing.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
-        label = "ripple"
-    )
+    val motionScheme = MaterialTheme.motionScheme
 
     fun choose(answer: Boolean) {
         if (chosen != null) return
@@ -116,11 +109,11 @@ fun IncomingChoice(
         scope.launch {
             // The other one melts away while the chosen one swells.
             val other = if (answer) declineFade else answerFade
-            launch { other.animateTo(0f, tween(260)) }
+            launch { other.animateTo(0f, motionScheme.fastEffectsSpec()) }
             val swell = if (answer) answerSwell else declineSwell
-            swell.animateTo(1.16f, spring(dampingRatio = 0.45f, stiffness = 650f))
+            swell.animateTo(1.16f, motionScheme.fastSpatialSpec())
             if (answer) onAnswer() else onDecline()
-            swell.animateTo(1f, spring(dampingRatio = 0.6f))
+            swell.animateTo(1f, motionScheme.defaultSpatialSpec())
         }
     }
 
@@ -170,7 +163,6 @@ fun IncomingChoice(
             size = 88.dp,
             swell = declineSwell.value,
             fade = declineFade.value,
-            glow = 0.3f,
             onCenter = { declineAt = it },
             onClick = { choose(false) }
         )
@@ -181,8 +173,6 @@ fun IncomingChoice(
             size = 88.dp,
             swell = answerSwell.value * (1f + 0.04f * breath),
             fade = answerFade.value,
-            glow = 0.35f + 0.25f * breath,
-            ripple = ripple.takeIf { chosen == null },
             onCenter = { answerAt = it },
             onClick = { choose(true) }
         )
@@ -192,10 +182,11 @@ fun IncomingChoice(
 
 /**
  * A call button in deep glass: a pane tinted in [color] with a strong lens,
- * a soft halo of the same colour around it whose strength is [glow], [swell]
- * for the scale and [fade] for melting away. With [ripple] set (0 to 1,
- * running), rings of glass leave it one after the other. It sinks a little
- * under the finger, and reports its centre in the window to [onCenter].
+ * [swell] for the scale and [fade] for melting away; no halo, ring nor rim
+ * around it, the glass lives inside its shape. It sinks a little under the
+ * finger (the expressive scheme's fast spatial spring), and reports its
+ * centre in the window to [onCenter].
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
  */
 @Composable
 fun GlassCallButton(
@@ -206,8 +197,6 @@ fun GlassCallButton(
     size: Dp = 80.dp,
     swell: Float = 1f,
     fade: Float = 1f,
-    glow: Float = 0.3f,
-    ripple: Float? = null,
     onCenter: ((Offset) -> Unit)? = null,
     labelShown: Boolean = true,
     onClick: () -> Unit
@@ -216,7 +205,7 @@ fun GlassCallButton(
     val tinted = rememberTinted(glass, color.copy(alpha = 0.66f))
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val sink by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 800f), label = "sink")
+    val sink by animateFloatAsState(if (pressed) 0.92f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "sink")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.graphicsLayer {
@@ -235,27 +224,6 @@ fun GlassCallButton(
                     scaleY = swell * sink
                 }
                 .then(if (onCenter != null) Modifier.onGloballyPositioned { onCenter(it.boundsInRoot().center) } else Modifier)
-                // Halo and rings are drawn around the button, unclipped.
-                .drawBehind {
-                    val r = this.size.minDimension / 2f
-                    drawCircle(
-                        Brush.radialGradient(
-                            listOf(color.copy(alpha = 0.55f * glow), color.copy(alpha = 0f)),
-                            center = center,
-                            radius = r * 1.9f
-                        ),
-                        radius = r * 1.9f
-                    )
-                    if (ripple != null) {
-                        for (k in 0 until 3) {
-                            val t = (ripple + k / 3f) % 1f
-                            val ring = r * (1f + 0.85f * t)
-                            val fadeOut = (1f - t) * (1f - t)
-                            drawCircle(color.copy(alpha = 0.45f * fadeOut), ring, style = Stroke(width = (3f - 2f * t).dp.toPx()))
-                            drawCircle(Color.White.copy(alpha = 0.5f * fadeOut), ring - 1.5.dp.toPx(), style = Stroke(width = 1.dp.toPx()))
-                        }
-                    }
-                }
         ) {
             val base = Modifier.size(size).clip(CircleShape)
             Box(

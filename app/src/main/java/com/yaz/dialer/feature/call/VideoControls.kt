@@ -1,7 +1,6 @@
 package com.yaz.dialer.feature.call
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,20 +40,10 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.ShapeDefaults
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
+import com.yaz.dialer.ui.component.DropdownMenuGroup
+import com.yaz.dialer.ui.component.DropdownMenuItem
+import com.yaz.dialer.ui.component.GlassMenu
 import com.yaz.dialer.core.call.EFFECTS
 import com.yaz.dialer.ui.effects.ScreenEffect
 import com.yaz.dialer.ui.effects.ScreenKind
@@ -63,7 +52,6 @@ import com.yaz.dialer.core.call.CallInfo
 import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallStore
 import com.yaz.dialer.core.call.CallsState
-import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
 
@@ -114,17 +102,20 @@ fun VideoCallLayer(
                     label = "Hang up",
                     color = HangUpRed,
                     size = VideoButton,
-                    glow = 0.35f,
                     labelShown = false,
                     onCenter = { hangUpAt = it },
                     onClick = { onHangUp(hangUpAt) }
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // The controls unfold upwards: the height on DialerTheme's default spatial spring, the fades on its effects
+                // specs (the expressive scheme).
+                // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                val motionScheme = MaterialTheme.motionScheme
                 AnimatedVisibility(
                     visible = open,
-                    enter = fadeIn() + expandVertically(spring(dampingRatio = 0.75f, stiffness = 500f), expandFrom = Alignment.Bottom),
-                    exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
+                    enter = fadeIn(motionScheme.defaultEffectsSpec()) + expandVertically(motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Bottom),
+                    exit = fadeOut(motionScheme.fastEffectsSpec()) + shrinkVertically(motionScheme.defaultSpatialSpec(), shrinkTowards = Alignment.Bottom)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -160,10 +151,10 @@ private fun Unfolded(state: CallsState, call: CallInfo, actions: CallStore, onAd
         CallControl(
             AppIcons.Sparkles, "Effects", on = choosing, order = 5, diameter = SmallButton, labelShown = false,
             extra = {
-                if (choosing) EffectChoices(onPick = { kind ->
+                EffectChoices(expanded = choosing, onPick = { kind ->
                     choosing = false
                     actions.effect(call.id, kind)
-                }, onDismiss = { choosing = false })
+                }, onDismissRequest = { choosing = false })
             }
         ) { choosing = !choosing }
     }
@@ -185,10 +176,10 @@ private fun Unfolded(state: CallsState, call: CallInfo, actions: CallStore, onAd
         labelShown = false,
         onLongPress = { routes = true },
         extra = {
-            if (routes) RoutePopover(state, onPick = {
+            RouteMenu(expanded = routes, state = state, onPick = {
                 actions.route(it)
                 routes = false
-            }, onDismiss = { routes = false })
+            }, onDismissRequest = { routes = false })
         }
     ) {
         if (choice) {
@@ -252,42 +243,26 @@ private fun TopLine(call: CallInfo) {
 private val VideoButton = 60.dp
 private val SmallButton = 52.dp
 
-/** The effects offered, on a pane of glass beside the button: each a glyph and its name. */
+/**
+ * The effects offered, as Frontr's menus: the kit's GlassMenu on the Effects button (its own window, the screen dimmed,
+ * a tap outside or Back closes it), one DropdownMenuGroup, each effect a DropdownMenuItem, its glyph leading and its
+ * name, the row centred; the pick ticks (the kit's item). Above the button, 8 dp from it, as every menu of the call
+ * ([MenuAbove]).
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/GlassMenu.kt#GlassMenu
+ * not ported: GlassMenu (the kit's copy in ui/component, called as it is)
+ */
 @Composable
-private fun EffectChoices(onPick: (ScreenKind) -> Unit, onDismiss: () -> Unit) {
-    val haptics = rememberHaptics()
-    val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.roundToPx() }
-    Popup(
-        popupPositionProvider = remember { Beside(margin) },
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
-    ) {
-        val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
-        AnimatedVisibility(
-            visibleState = appear,
-            enter = fadeIn() + scaleIn(spring(dampingRatio = 0.6f, stiffness = 500f), initialScale = 0.6f, transformOrigin = TransformOrigin(1f, 0.5f))
-        ) {
-            // A pane over the call: Material 3's extra large corner, its rows the large one (ShapeDefaults,
-            // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
-            ZoneSurface(shape = ShapeDefaults.ExtraLarge, shadowElevation = 6.dp, modifier = Modifier.widthIn(min = 200.dp)) {
-                Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    EFFECTS.forEach { kind ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(ShapeDefaults.Large)
-                                .clickable {
-                                    haptics.done()
-                                    onPick(kind)
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Text(glyphOf(kind), style = MaterialTheme.typography.titleLarge)
-                            // The name wraps between words when the pane is narrow or the font large.
-                            Text(nameOf(kind), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false).padding(start = 14.dp))
-                        }
-                    }
+private fun EffectChoices(expanded: Boolean, onPick: (ScreenKind) -> Unit, onDismissRequest: () -> Unit) {
+    if (!expanded) return
+    MenuAbove {
+        GlassMenu(expanded = true, onDismissRequest = onDismissRequest, contentOffset = MenuAboveOffset) {
+            DropdownMenuGroup(index = 0, count = 1) {
+                EFFECTS.forEach { kind ->
+                    DropdownMenuItem(
+                        text = nameOf(kind),
+                        onClick = { onPick(kind) },
+                        leadingIcon = { Text(glyphOf(kind), style = MaterialTheme.typography.titleLarge) }
+                    )
                 }
             }
         }
@@ -314,16 +289,4 @@ private fun nameOf(kind: ScreenKind) = when (kind) {
     ScreenKind.CELEBRATION -> "Celebration"
     ScreenKind.LASERS -> "Lasers"
     else -> ""
-}
-
-/** A popup to the left of its anchor, its bottom at the anchor's bottom, kept on screen. */
-private class Beside(val margin: Int) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val x = anchorBounds.left - popupContentSize.width - margin
-        val y = anchorBounds.bottom - popupContentSize.height
-        return IntOffset(
-            x.coerceIn(margin, (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)),
-            y.coerceIn(margin, (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin))
-        )
-    }
 }

@@ -4,8 +4,6 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,13 +64,17 @@ internal fun PosterStage(entry: PhoneEntry) {
             }.getOrNull()
         }
     }
+    // The poster settles as a scale, the expressive scheme's default spatial spring; its fade rides on it, held within 0
+    // and 1 when the spring overshoots.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
     val settle = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { settle.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
+    val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    LaunchedEffect(Unit) { settle.animateTo(1f, settleSpec) }
     val accent = MaterialTheme.colorScheme.primary
     val tone = look?.color?.let { Color(it) } ?: accent
     Box(
         Modifier.fillMaxSize().graphicsLayer {
-            alpha = settle.value
+            alpha = settle.value.coerceIn(0f, 1f)
             val s = 1.06f - 0.06f * settle.value
             scaleX = s
             scaleY = s

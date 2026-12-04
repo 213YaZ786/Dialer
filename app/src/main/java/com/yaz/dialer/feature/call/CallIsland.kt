@@ -13,8 +13,6 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.requiredSize
@@ -25,7 +23,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,7 +30,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -91,13 +87,10 @@ import kotlin.math.cos
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 
@@ -203,19 +196,23 @@ fun CallIsland(
     var wave by remember(call.id) { mutableStateOf<IslandWave?>(null) }
     val waveProgress = remember(call.id) { Animatable(0f) }
     val waveAlpha = remember(call.id) { Animatable(1f) }
+    // Every move of the island is DialerTheme's expressive scheme: what spreads, moves or changes size its default
+    // spatial spring, a pop or a press its fast spatial one, a fade, a colour or the frost its effects specs.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    val motionScheme = MaterialTheme.motionScheme
     LaunchedEffect(wave) {
         val w = wave ?: return@LaunchedEffect
         waveProgress.snapTo(0f)
         waveAlpha.snapTo(1f)
         when (w.kind) {
-            WaveKind.STAY -> waveProgress.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+            WaveKind.STAY -> waveProgress.animateTo(1f, motionScheme.defaultSpatialSpec())
             WaveKind.SETTLE -> {
-                waveProgress.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
-                waveAlpha.animateTo(0f, tween(300))
+                waveProgress.animateTo(1f, motionScheme.defaultSpatialSpec())
+                waveAlpha.animateTo(0f, motionScheme.defaultEffectsSpec())
             }
             WaveKind.RIPPLE -> {
-                launch { waveAlpha.animateTo(0f, tween(520, easing = LinearOutSlowInEasing)) }
-                waveProgress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+                launch { waveAlpha.animateTo(0f, motionScheme.defaultEffectsSpec()) }
+                waveProgress.animateTo(1f, motionScheme.defaultSpatialSpec())
             }
         }
     }
@@ -230,10 +227,10 @@ fun CallIsland(
     val pinch = remember { Animatable(0.92f) }
     val shown = remember { Animatable(0f) }
     val frost = remember { Animatable(0f) }
-    val motion = spring<Float>(dampingRatio = 0.9f, stiffness = 700f)
+    val motion = motionScheme.defaultSpatialSpec<Float>()
     suspend fun pop(to: Float) {
-        height.animateTo(to + 9f, tween(120, easing = LinearOutSlowInEasing))
-        height.animateTo(to, spring(dampingRatio = 0.5f, stiffness = 520f))
+        height.animateTo(to + 9f, motionScheme.fastSpatialSpec())
+        height.animateTo(to, motionScheme.fastSpatialSpec())
     }
     LaunchedEffect(target, leaving, active) {
         when {
@@ -242,8 +239,8 @@ fun CallIsland(
                 // Declined or hung up from here: the red wave first fills the glass.
                 if (wave?.kind == WaveKind.STAY) withTimeoutOrNull(600) { snapshotFlow { waveProgress.value }.first { it >= 0.9f } }
                 launch { height.animateTo(60f, motion) }
-                launch { pinch.animateTo(0.94f, tween(170)) }
-                shown.animateTo(0f, tween(170, easing = FastOutLinearInEasing))
+                launch { pinch.animateTo(0.94f, motionScheme.defaultSpatialSpec()) }
+                shown.animateTo(0f, motionScheme.fastEffectsSpec())
                 onGone()
             }
             // Resting out of sight, at the pill's size, ready to take the island over.
@@ -263,25 +260,25 @@ fun CallIsland(
                 if (role == IslandRole.PILL) {
                     height.snapTo(target.height.value)
                     delay(48)
-                    frost.animateTo(0f, tween(200))
+                    frost.animateTo(0f, motionScheme.defaultEffectsSpec())
                 } else {
                     launch { pop(target.height.value) }
-                    width.animateTo(target.width.value, spring(dampingRatio = 0.86f, stiffness = 650f))
-                    frost.animateTo(0f, tween(200))
+                    width.animateTo(target.width.value, motionScheme.defaultSpatialSpec())
+                    frost.animateTo(0f, motionScheme.defaultEffectsSpec())
                 }
             }
             else -> {
-                launch { shown.animateTo(1f, tween(170, easing = LinearOutSlowInEasing)) }
-                launch { pinch.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 520f)) }
+                launch { shown.animateTo(1f, motionScheme.defaultEffectsSpec()) }
+                launch { pinch.animateTo(1f, motionScheme.defaultSpatialSpec()) }
                 launch { pop(target.height.value) }
                 val narrowing = role == IslandRole.WIDE && width.value != target.width.value
-                if (narrowing) frost.animateTo(1f, tween(90)) else if (role == IslandRole.PILL) frost.snapTo(0f)
-                width.animateTo(target.width.value, if (role == IslandRole.IN_APP) spring(dampingRatio = 0.55f, stiffness = 380f) else spring(dampingRatio = 0.86f, stiffness = 650f))
+                if (narrowing) frost.animateTo(1f, motionScheme.fastEffectsSpec()) else if (role == IslandRole.PILL) frost.snapTo(0f)
+                width.animateTo(target.width.value, motionScheme.defaultSpatialSpec())
                 if (role == IslandRole.WIDE && shape == Shape.SMALL) {
                     // Folded to the pill's place: once the answer's wave has settled, the pill takes over.
                     withTimeoutOrNull(700) { snapshotFlow { wave == null || waveAlpha.value <= 0.05f }.first { it } }
                     onFolded()
-                } else if (frost.value > 0f) frost.animateTo(0f, tween(200))
+                } else if (frost.value > 0f) frost.animateTo(0f, motionScheme.defaultEffectsSpec())
             }
         }
     }
@@ -333,15 +330,14 @@ fun CallIsland(
                 if (!overlay && look != null && backdrop != null) Modifier.glassFloating(backdrop, corner, look, tint = look.zoneTint, lens = 1.2f)
                 else Modifier.islandGlass(scheme, clear = overlay && blurred, frost = { frost.value })
             )
-            .islandRim(scheme)
             // A tap: back to the call. Held: its quick controls, without leaving the app in front.
             .combinedClickable(
                 enabled = active,
                 onClick = {
                     haptics.tick()
                     scope.launch {
-                        press.animateTo(0.96f, tween(70))
-                        press.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 900f))
+                        press.animateTo(0.96f, motionScheme.fastSpatialSpec())
+                        press.animateTo(1f, motionScheme.fastSpatialSpec())
                     }
                     onOpenScreen(IslandSpot(view, spot))
                 },
@@ -350,7 +346,7 @@ fun CallIsland(
                         haptics.firm()
                         // The pill frosts first, so the wide island takes over unseen.
                         if (role == IslandRole.PILL) scope.launch {
-                            frost.animateTo(1f, tween(80))
+                            frost.animateTo(1f, motionScheme.fastEffectsSpec())
                             onOpened(true)
                         } else onOpened(!opened)
                     }
@@ -366,7 +362,7 @@ fun CallIsland(
         AnimatedContent(
             shape,
             transitionSpec = {
-                (fadeIn(tween(150, delayMillis = 70)) + scaleIn(tween(220, delayMillis = 40), initialScale = 0.96f)) togetherWith fadeOut(tween(70)) using
+                (fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.96f)) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
                     androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() }
             },
             modifier = Modifier.wrapContentSize(unbounded = true),
@@ -407,14 +403,14 @@ fun CallIsland(
  * The glass's body: the wallpaper's surface tone touched by its accent,
  * clear when Android blurs what lies behind, nearly solid when it cannot
  * (battery saver, or blur off) and while it changes width ([frost]); a
- * soft light from above and a glow of the accent from below.
+ * glow of the accent from below. No light on its top nor rim around it:
+ * the glass lives inside its shape.
  */
 private fun Modifier.islandGlass(scheme: androidx.compose.material3.ColorScheme, clear: Boolean, frost: () -> Float = { 0f }) = drawBehind {
     val dark = scheme.surface.luminance() < 0.5f
     val body = androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, scheme.primary, if (dark) 0.16f else 0.14f)
     val see = if (clear) (if (dark) 0.50f else 0.42f) else 0.95f
     drawRect(body.copy(alpha = see + (0.97f - see).coerceAtLeast(0f) * frost()))
-    drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.06f else 0.16f), 0.45f to Color.Transparent))
     drawRect(
         Brush.radialGradient(
             listOf(scheme.primary.copy(alpha = if (dark) 0.24f else 0.16f), Color.Transparent),
@@ -422,32 +418,6 @@ private fun Modifier.islandGlass(scheme: androidx.compose.material3.ColorScheme,
             radius = size.width * 0.55f
         )
     )
-}
-
-/**
- * The rim, all around: light that fades in over a few pixels from the
- * edge, a little more on top, the accent below; never a line of white.
- */
-private fun Modifier.islandRim(scheme: androidx.compose.material3.ColorScheme) = drawWithContent {
-    drawContent()
-    val dark = scheme.surface.luminance() < 0.5f
-    val r = IslandCorner.toPx().coerceAtMost(size.height / 2)
-    val light = if (dark) 0.10f else 0.20f
-    // Three widening strokes, fainter outward in: the edge's light falls off softly.
-    listOf(1f to 1f, 3f to 0.45f, 6f to 0.18f).forEach { (dp, k) ->
-        val w = dp.dp.toPx()
-        drawRoundRect(
-            Brush.verticalGradient(
-                0f to Color.White.copy(alpha = light * k),
-                0.4f to Color.White.copy(alpha = light * k * 0.25f),
-                1f to scheme.primary.copy(alpha = (if (dark) 0.22f else 0.14f) * k)
-            ),
-            topLeft = Offset(w / 2, w / 2),
-            size = Size(size.width - w, size.height - w),
-            cornerRadius = CornerRadius((r - w / 2).coerceAtLeast(0f)),
-            style = Stroke(w)
-        )
-    }
 }
 
 @Composable
@@ -471,7 +441,8 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
                     Icon(AppIcons.Night, contentDescription = "Night there", tint = com.yaz.dialer.ui.component.NightAmber, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(3.dp))
                 }
-                // A status, never cut by an ellipsis: it shrinks to the room left, as the last resort
+                // A status on one line at labelMedium, 14 sp, never smaller (ReadableMinSize, the floor of every
+                // autosize ladder); past the room left it ends in an ellipsis
                 // (TextAutoSize.StepBased, https://developer.android.com/develop/ui/compose/text/autosize).
                 val status = MaterialTheme.typography.labelMedium
                 BasicText(
@@ -480,7 +451,7 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
                     style = status.copy(color = if (from?.night == true) com.yaz.dialer.ui.component.NightAmber else MaterialTheme.colorScheme.onSurfaceVariant),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = status.fontSize, stepSize = 0.5.sp)
+                    autoSize = TextAutoSize.StepBased(minFontSize = com.yaz.dialer.ui.component.ReadableMinSize, maxFontSize = status.fontSize, stepSize = 0.5.sp)
                 )
                 if (twoG) TwoG()
             }
@@ -572,9 +543,12 @@ private fun Round(
     modifier: Modifier = Modifier.size(size),
     onClick: (at: Offset) -> Unit
 ) {
+    // Its colour on the expressive scheme's default effects spec, its swell a pop on the fast spatial spring, its icon's
+    // cross fade on the effects spec.
+    val motionScheme = MaterialTheme.motionScheme
     val fill by androidx.compose.animation.animateColorAsState(
         color ?: if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-        tween(220),
+        motionScheme.defaultEffectsSpec(),
         label = "fill"
     )
     val tint = when {
@@ -597,15 +571,15 @@ private fun Round(
             .background(fill)
             .clickable(onClickLabel = label) {
                 scope.launch {
-                    swell.animateTo(1.07f, tween(90, easing = LinearOutSlowInEasing))
-                    swell.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 700f))
+                    swell.animateTo(1.07f, motionScheme.fastSpatialSpec())
+                    swell.animateTo(1f, motionScheme.fastSpatialSpec())
                 }
                 onClick(center)
             },
         contentAlignment = Alignment.Center
     ) {
         // The icon turns into its other self when the button switches.
-        androidx.compose.animation.Crossfade(icon, animationSpec = tween(180), label = "icon") {
+        androidx.compose.animation.Crossfade(icon, animationSpec = motionScheme.defaultEffectsSpec(), label = "icon") {
             Icon(it, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
         }
     }
@@ -635,8 +609,10 @@ private class IslandWave(val glass: GlassWave, val kind: WaveKind)
  */
 @Composable
 private fun Waves(live: Boolean) {
+    // A loop, kept on its own linear clock: the scheme's specs are finite springs, the voice goes on while the call does.
     val t by rememberInfiniteTransition(label = "waves").animateFloat(0f, 1000f, infiniteRepeatable(tween(1_000_000, easing = androidx.compose.animation.core.LinearEasing)), label = "t")
-    val calm by animateFloatAsState(if (live) 1f else 0f, tween(400), label = "calm")
+    // Calming down or waking up is an effect: the expressive scheme's default effects spec.
+    val calm by animateFloatAsState(if (live) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "calm")
     Canvas(Modifier.width(52.dp).height(22.dp)) {
         val bar = 3.dp.toPx()
         val gap = (size.width - Beats.size * bar) / (Beats.size - 1)
