@@ -1,6 +1,9 @@
 package com.yaz.dialer.screenshot
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.view.textclassifier.TextClassifier
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.feature.dialpad.DialpadScreen
 import org.junit.Before
@@ -9,6 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * The dialpad, drawn by the app's own DialpadScreen over Calls' fixed people and calls (its `entries` and `calls`):
@@ -61,4 +65,31 @@ class DialpadScreenshotTest : ScreenshotBase() {
     // An emergency number: "Emergency call" in red in the line the place holds otherwise, the number where it was.
     @Test
     fun emergency() = pad("dialpad_emergency", "112")
+
+    // A phone number on the clipboard: Paste between Voicemail and SOS. The text classifier's verdict is set on the
+    // clip's description as ClipboardService's applyClassificationAndSendBroadcastLocked sets it (setConfidenceScores,
+    // hidden, called through Robolectric's ReflectionHelpers); Robolectric's clipboard keeps that description.
+    // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/services/core/java/com/android/server/clipboard/ClipboardService.java#L1157-L1167
+    // not ported: applyClassificationAndSendBroadcastLocked (the system's; its setConfidenceScores call is phoneClip's)
+    private fun phoneClip() {
+        val clip = ClipData.newPlainText("", "+33 6 12 34 56 78")
+        ReflectionHelpers.callInstanceMethod<Any?>(
+            clip.description,
+            "setConfidenceScores",
+            ReflectionHelpers.ClassParameter.from(Map::class.java, mapOf(TextClassifier.TYPE_PHONE to 1f))
+        )
+        compose.activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    }
+
+    @Test
+    fun paste() {
+        phoneClip()
+        pad("dialpad_paste", "")
+    }
+
+    @Test
+    fun pasteEdge() {
+        phoneClip()
+        pad("dialpad_paste", "", edge = true)
+    }
 }
