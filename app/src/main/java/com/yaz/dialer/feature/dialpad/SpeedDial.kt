@@ -1,12 +1,12 @@
 package com.yaz.dialer.feature.dialpad
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,7 +55,18 @@ fun SpeedDialDialog(digit: Int, people: List<Person>, onPick: (String) -> Unit, 
                 Spacer(Modifier.height(12.dp))
                 SearchPill(query, { query = it }, hint = "Search", modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                // The list keeps its 360 dp whatever matches, so the dialog, centred on its content's size as Material's
+                // AlertDialogContent lays it out, never moves under typing; its text slot takes weight(1f, fill = false),
+                // so a short window still gives the list only the room left. No match says so inside that room.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AlertDialog.kt#AlertDialogContent
+                // not ported: AlertDialogContent (the kit's ZoneAlertDialog is its port; only its sizing is read here)
+                // fixed size: the dialog's height never follows the matches
+                LazyColumn(Modifier.fillMaxWidth().height(360.dp)) {
+                    if (shown.isEmpty()) item(key = "none") {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("No one found", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     items(shown, key = { it.id }) { person ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

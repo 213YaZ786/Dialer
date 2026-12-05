@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -183,11 +185,12 @@ fun CallIsland(
     fun lineOf(style: androidx.compose.ui.text.TextStyle) = with(scaled) { style.lineHeight.toDp() }
     val ringHeight = maxOf(84.dp, lineOf(typo.labelMedium) + lineOf(typo.titleLarge) + 24.dp)
     val openHeight = maxOf(140.dp, maxOf(36.dp, lineOf(typo.titleMedium)) + 56.dp + 24.dp + 8.dp)
-    val smallHeight = maxOf(60.dp, lineOf(typo.titleSmall) + lineOf(typo.labelLarge) + 16.dp)
+    // The small shape is islandSmall's: the same size TabFrame keeps for the name's place and the call screen folds onto.
+    val small = islandSmall(room)
     fun sizeOf(s: Shape) = when (s) {
         Shape.RING -> DpSize(wide, ringHeight)
         Shape.OPEN -> DpSize(wide, openHeight)
-        Shape.SMALL -> DpSize(min(room * 0.66f, 300.dp).coerceAtLeast(min(room, 240.dp)), smallHeight)
+        Shape.SMALL -> DpSize(small.width, small.height)
     }
     val target = sizeOf(shape)
     // The wave a button lets go: answering, it settles away into the call;
@@ -647,6 +650,50 @@ private fun clockOf(call: CallInfo): String {
         CallPhase.ENDED -> "Ended"
         else -> if (call.connecting) "Connecting" else "Calling"
     }
+}
+
+/** The island folded while a call goes on (its small shape): its [width], its [height], and its [top] below the window's. */
+class IslandSmall(val width: Dp, val height: Dp, val top: Dp)
+
+/**
+ * The island's small size and place, one answer for CallIsland's small shape, TabFrame's top row (the name's place keeps
+ * this height) and the call screen's Back (CallActivity folds onto these bounds). Two thirds of the [room] it is given,
+ * up to 300 dp, never under 240 dp where the room has it; 60 dp tall at least, grown by the line heights of what it holds
+ * in the current scale (the 200 % font), as heightIn(min) would; its top under the status bar and the top row's own 8 dp
+ * (FloatingTop's vertical padding: the island, taller than the row's 48 dp actions, sets the row's height).
+ * Taken out of CallIsland's own sizes (lineOf, smallHeight, sizeOf's Shape.SMALL):
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallIsland.kt#L175-L191
+ * and FloatingTop's row (heightIn(min = TopActionSize + 16.dp), padding(horizontal = PageGutter, vertical = 8.dp)):
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingTop
+ * not ported: sizeOf (stays in CallIsland for its three shapes; its Shape.SMALL reads this), FloatingTop (the kit's row, read for its padding)
+ */
+@Composable
+fun islandSmall(room: Dp): IslandSmall {
+    val typo = MaterialTheme.typography
+    val scaled = androidx.compose.ui.platform.LocalDensity.current
+    fun lineOf(style: androidx.compose.ui.text.TextStyle) = with(scaled) { style.lineHeight.toDp() }
+    val smallHeight = maxOf(60.dp, lineOf(typo.titleSmall) + lineOf(typo.labelLarge) + 16.dp)
+    val top = with(scaled) { WindowInsets.statusBars.getTop(scaled).toDp() } + 8.dp
+    return IslandSmall(min(room * 0.66f, 300.dp).coerceAtLeast(min(room, 240.dp)), smallHeight, top)
+}
+
+/**
+ * Where the main screen's top row holds the island in a window [window] wide: the room it gives it (first) and how far
+ * the island's middle sits from the window's left (second). From MainTabs: beside the side dock the tabs keep its
+ * clearance at their start unless the margins around the readable column hold the dock; ReadableScroll keeps them to
+ * a column of ReadableWidth at most; FloatingTop takes its gutters, a round action and a 12 dp gap at each end.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#L533-L545
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/navigation/WindowWidth.kt#L62-L76
+ * not ported: ReadableScroll (its inset on each side read here as the column's width, min(tabs, ReadableWidth))
+ */
+fun tabsIslandRoom(window: Dp): Pair<Dp, Dp> {
+    val side = com.yaz.dialer.navigation.WidthClass.of(window).usesSideDock
+    val clearsPill = window - com.yaz.dialer.navigation.ReadableWidth >= com.yaz.dialer.ui.component.SideDockClearance * 2
+    val start = if (side && !clearsPill) com.yaz.dialer.ui.component.SideDockClearance else 0.dp
+    val tabs = window - start
+    val column = min(tabs, com.yaz.dialer.navigation.ReadableWidth)
+    val room = (column - com.yaz.dialer.ui.component.PageGutter * 2 - com.yaz.dialer.ui.component.TopActionSize * 2 - 24.dp).coerceAtLeast(0.dp)
+    return room to start + tabs / 2
 }
 
 /** The island's place in its window, the view drawing it. */

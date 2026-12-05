@@ -8,8 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.statusBars
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -92,19 +90,24 @@ class CallActivity : ComponentActivity() {
                 }
                 androidx.compose.foundation.layout.BoxWithConstraints(androidx.compose.ui.Modifier.fillMaxSize()) {
                     val density = androidx.compose.ui.platform.LocalDensity.current
-                    val statusBars = androidx.compose.foundation.layout.WindowInsets.statusBars
-                    val top = statusBars.getTop(density) + with(density) { 12.dp.toPx() }
+                    // The island's own bounds in the main screen's top row (CallIsland.kt's islandSmall, in the room
+                    // tabsIslandRoom gives it): its top, its size and its middle, so the fold ends on the island itself.
+                    val (room, middleX) = tabsIslandRoom(maxWidth)
+                    val island = islandSmall(room)
+                    val top = with(density) { island.top.toPx() }
                     val w = constraints.maxWidth.toFloat()
                     val h = constraints.maxHeight.toFloat()
-                    // The island's size while a call goes on: two thirds of the width up to 300 dp, 60 dp tall.
-                    val pillW = minOf(w * 0.66f, with(density) { 300.dp.toPx() })
-                    val pillH = with(density) { 60.dp.toPx() }
+                    val pillW = with(density) { island.width.toPx() }
+                    val pillH = with(density) { island.height.toPx() }
+                    val shiftX = with(density) { middleX.toPx() } - w / 2f
+                    val corner = with(density) { IslandCorner.toPx() }
                     androidx.compose.foundation.layout.Box(
                         androidx.compose.ui.Modifier.fillMaxSize().graphicsLayer {
                             val t = fold.value
                             if (t > 0f) {
                                 // One scale for both sides (nothing is squashed), down to the island's width;
-                                // the top and the bottom close in on the island's line meanwhile.
+                                // the top and the bottom close in on the island's line meanwhile, and the middle
+                                // moves onto the island's (beside a tablet's side dock); its corners end as the island's.
                                 val middle = top + pillH / 2f
                                 val sc = 1f + (pillW / w - 1f) * t
                                 val tall = h + (pillH / sc - h) * t
@@ -112,8 +115,9 @@ class CallActivity : ComponentActivity() {
                                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, (middle / h).coerceIn(0f, 1f))
                                 scaleX = sc
                                 scaleY = sc
+                                translationX = shiftX * t
                                 shape = androidx.compose.foundation.shape.GenericShape { size, _ ->
-                                    val r = (tall / 2f) * t
+                                    val r = minOf(tall / 2f, corner / sc) * t
                                     addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, from, size.width, from + tall, androidx.compose.ui.geometry.CornerRadius(r, r)))
                                 }
                                 clip = true

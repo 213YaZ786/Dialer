@@ -3,24 +3,26 @@ package com.yaz.dialer.feature.main
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,7 +34,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -48,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.feature.call.ReturnToCallPill
+import com.yaz.dialer.feature.call.islandSmall
 import com.yaz.dialer.feature.call.ongoingCall
 import com.yaz.dialer.navigation.LocalReadableInset
 import com.yaz.dialer.ui.component.FloatingAction
@@ -96,28 +101,53 @@ fun TabFrame(
         top = {
             // While a call goes on, the way back to it takes the name's place.
             val call = ongoingCall()
+            // The row keeps one height whether it shows the name or the island: the name's place is measured at the
+            // island's small height in both states (islandSmall, CallIsland.kt), and the swap is a fade on the theme's
+            // default effects spec, nothing scaled. The island opened (held, 140 dp) draws below the row without moving
+            // it or the lists: laid out inside the row's measured height, unbounded and aligned at the top, so it
+            // overflows downward over the search and the content, drawn above both (zIndex here, and TabFrameLayout
+            // places the header over the content).
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/Size.kt#wrapContentHeight
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+            // not ported: wrapContentHeight (foundation-layout's own, called as it is), expressive (the theme's MotionScheme.expressive(), Theme.kt)
+            val motionScheme = MaterialTheme.motionScheme
             FloatingTop(
                 title = title,
+                modifier = Modifier.zIndex(1f),
                 trailing = { FloatingAction(AppIcons.Settings, "Settings", onOpenSettings) },
                 center = {
-                    AnimatedContent(
-                        targetState = call != null,
-                        transitionSpec = { (scaleIn(initialScale = 0.8f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.8f) + fadeOut()) },
-                        label = "top"
-                    ) { inCall ->
-                        var last by remember { mutableStateOf(call) }
-                        call?.let { last = it }
-                        val shown = last
-                        // The name does nothing: plain centred text, the same as FloatingTop's own title
-                        // (ui/component/FloatingPane.kt), no zone. Only the way back to the call is a tap target.
-                        if (inCall && shown != null) ReturnToCallPill(shown) else Text(
-                            title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.semantics { heading() }
-                        )
+                    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        val small = islandSmall(maxWidth)
+                        // fixed size: the island's small height, taller than the name's one line at every font scale
+                        // (two of its lines and their room), so the row never changes height
+                        Box(Modifier.fillMaxWidth().height(small.height), contentAlignment = Alignment.Center) {
+                            AnimatedContent(
+                                targetState = call != null,
+                                transitionSpec = {
+                                    fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.defaultEffectsSpec()) using null
+                                },
+                                contentAlignment = Alignment.Center,
+                                label = "top"
+                            ) { inCall ->
+                                var last by remember { mutableStateOf(call) }
+                                call?.let { last = it }
+                                val shown = last
+                                // The name does nothing: plain centred text, the same as FloatingTop's own title
+                                // (ui/component/FloatingPane.kt), no zone. Only the way back to the call is a tap target.
+                                if (inCall && shown != null) {
+                                    Box(Modifier.fillMaxHeight().wrapContentHeight(align = Alignment.Top, unbounded = true), contentAlignment = Alignment.TopCenter) {
+                                        ReturnToCallPill(shown)
+                                    }
+                                } else Text(
+                                    title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                            }
+                        }
                     }
                 }
             )

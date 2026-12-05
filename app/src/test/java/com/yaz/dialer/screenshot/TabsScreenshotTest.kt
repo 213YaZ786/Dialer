@@ -1,9 +1,19 @@
 package com.yaz.dialer.screenshot
 
 import android.Manifest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.dialer.core.call.CallInfo
+import com.yaz.dialer.core.call.CallPhase
+import com.yaz.dialer.core.call.CallStore
+import com.yaz.dialer.core.call.CallsState
 import com.yaz.dialer.core.calllog.CallEntry
 import com.yaz.dialer.core.dial.PhoneEntry
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.koin.core.context.GlobalContext
 import com.yaz.dialer.navigation.MainTabs
 import com.yaz.dialer.navigation.TopDestination
 import org.junit.Before
@@ -38,13 +48,68 @@ class TabsScreenshotTest : ScreenshotBase() {
 
     private fun tabs(
         name: String, tab: TopDestination, calls: List<CallEntry>?, contacts: List<PhoneEntry>?, plain: Boolean = false,
-        edge: Boolean = false
+        edge: Boolean = false, interact: () -> Unit = {}
     ) {
         settings.update { it.copy(welcomeSeen = true, dialpadHintSeen = true, lastTab = tab.ordinal) }
         val body: @androidx.compose.runtime.Composable () -> Unit = {
             MainTabs(onOpenSettings = {}, onOpenNumber = {}, onShowNumber = { _, _ -> }, shownCalls = calls, contacts = contacts)
         }
-        if (edge) captureEdge(name, held = true, body = body) else capture(name, plain = plain, held = true, body = body)
+        if (edge) captureEdge(name, interact = interact, held = true, body = body)
+        else capture(name, interact = interact, plain = plain, held = true, body = body)
+    }
+
+    // A call going on, laid in CallStore's state as its publish() lays Telecom's calls (the private _state set by
+    // reflection: the JVM has no Telecom), so the header shows the island where the tab's name goes.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#publish
+    private fun callGoingOn() {
+        val store: CallStore = GlobalContext.get().get()
+        @Suppress("UNCHECKED_CAST")
+        val state = CallStore::class.java.getDeclaredField("_state").apply { isAccessible = true }.get(store) as MutableStateFlow<CallsState>
+        state.value = CallsState(
+            calls = listOf(
+                CallInfo(
+                    id = 1, phase = CallPhase.ACTIVE, name = "Joëlle Martin", number = "+33698765432",
+                    connectedAt = FIXED_NOW - 247_000L, isConference = false, canHold = true, canMute = true,
+                    canMerge = false, canSwap = false, endedReason = null, sims = emptyList()
+                )
+            )
+        )
+    }
+
+    // The island held open (requests.md point 9): its controls drawn below the header over the search and the list, the
+    // header's row and the cards where they are with the island folded. Held through its long press action
+    // ("The call's controls"), as Compose's performSemanticsAction runs a node's action; the clock is stopped before
+    // its 4.5 s fold back.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-test/src/commonMain/kotlin/androidx/compose/ui/test/Actions.kt#performSemanticsAction
+    private fun openIsland() {
+        compose.onNode(SemanticsMatcher("the island's long press") {
+            it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "The call's controls"
+        }).performSemanticsAction(SemanticsActions.OnLongClick)
+    }
+
+    // The island lays out in a subcomposition of the header: with the clock held, frames are laid out one by one so its
+    // entrance runs before the picture, as CallScreenshotTest's frames() and Frontr's FoldersScreenshotTest#menuTravel.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/FoldersScreenshotTest.kt#menuTravel
+    private fun frames(count: Int = 30) = repeat(count) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+    }
+
+    // The island folded in the header, then held open: the same row height, the same cards.
+    @Test
+    fun recentsIsland() {
+        callGoingOn()
+        tabs("tabs_recents_island", TopDestination.RECENTS, log, Calls.people, interact = { frames() })
+    }
+
+    @Test
+    fun recentsIslandOpen() {
+        callGoingOn()
+        tabs("tabs_recents_island_open", TopDestination.RECENTS, log, Calls.people, interact = {
+            frames()
+            openIsland()
+            frames()
+        })
     }
 
     @Test

@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -518,7 +519,17 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
             onDismissRequest = { dialog = OpenDialog.NONE },
             title = { Text("Blocked prefixes") },
             text = {
-                Column {
+                // The list keeps at least the tallest height it has had since the dialog opened, so a Remove never
+                // shrinks the dialog, which Material's AlertDialogContent centres on its content's size, under the finger.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AlertDialog.kt#AlertDialogContent
+                // not ported: AlertDialogContent (the kit's ZoneAlertDialog is its port; only its sizing is read here)
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                var tallest by remember { mutableStateOf(0.dp) }
+                Column(
+                    Modifier
+                        .onSizeChanged { size -> with(density) { size.height.toDp() }.let { if (it > tallest) tallest = it } }
+                        .heightIn(min = tallest)
+                ) {
                     if (prefixes.isEmpty()) {
                         Text("None yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

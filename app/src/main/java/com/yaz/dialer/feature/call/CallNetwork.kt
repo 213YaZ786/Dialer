@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,10 +94,11 @@ fun rememberNetworkChange(call: CallInfo, protocol: Protocol?, onChange: (Networ
 }
 
 /**
- * Under the network chip on the call screen: the call went onto 2G, felt
- * as a refusal since the phone is often at the ear, and said in a pane of
- * red glass that drops in with the way to turn 2G off; back on a better
- * network, it turns green to say so and goes.
+ * Over the top of the call screen: the call went onto 2G, felt as a
+ * refusal since the phone is often at the ear, and said in a pane of red
+ * glass that drops in with the way to turn 2G off; back on a better
+ * network, it turns green to say so and goes. The call screen lays it
+ * over its column, so nothing under it moves.
  */
 @Composable
 fun NetworkAlertBanner(call: CallInfo, protocol: Protocol?) {
@@ -157,9 +159,14 @@ private fun Alert(change: NetworkAlert.Change, protocol: Protocol?, onClose: () 
     }
     // A zone floating over the call: Material 3's extra large corner (ShapeDefaults,
     // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
+    // It lies over the status and the name, so its glass stands on a solid ground, Material's dialog container
+    // (AlertDialogDefaults.containerColor, surfaceContainerHigh): nothing under it reads through its words.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AlertDialog.kt#AlertDialogDefaults
+    // not ported: AlertDialogDefaults (only its container colour's role is read)
     ZoneSurface(
         shape = ShapeDefaults.ExtraLarge,
         modifier = Modifier.padding(top = 10.dp).widthIn(max = 440.dp).fillMaxWidth().padding(horizontal = 20.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, ShapeDefaults.ExtraLarge)
     ) {
         Box(Modifier.background(color.copy(alpha = 0.14f)).clickable(onClickLabel = "Close", onClick = onClose)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -183,8 +190,12 @@ private fun Alert(change: NetworkAlert.Change, protocol: Protocol?, onClose: () 
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(8.dp))
+                        // At least Material's 48 dp touch target tall, its words centred in it
+                        // (https://m3.material.io/foundations/designing/structure#dab862b1-e042-4c40-b680-b484b9f077f6).
                         Box(
-                            Modifier
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .background(color, RoundedCornerShape(50))
                                 .clickable(onClickLabel = "Turn off 2G") {
                                     onClose()

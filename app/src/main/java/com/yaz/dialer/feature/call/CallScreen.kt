@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ShapeDefaults
@@ -249,7 +250,6 @@ fun CallScreen(
                 }
             }
         }
-        if (!call.encrypted && call.phase != CallPhase.ENDED && !compact) NetworkAlertBanner(call, callProtocol(call))
     }
     Column(
         modifier = Modifier
@@ -300,18 +300,8 @@ fun CallScreen(
         }
 
         // The panels in a bottom sheet, edge to edge: Material 3's BottomSheetDefaults.ExpandedShape in our glass
-        // (ZoneSurface). Inside it the content is padded 24dp at the sides and incall_button_vertical_padding on top,
-        // 36dp under it (incall_end_call's marginBottom, 24dp while the keypad is open), the navigation bar inset
-        // below; a readable column of 440dp on a tablet, the whole width on a phone.
+        // (ZoneSurface), the navigation bar inset below; a readable column of 440dp on a tablet, the whole width on a phone.
         // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/SheetDefaults.kt#ExpandedShape
-        val windowSize = androidx.compose.ui.platform.LocalConfiguration.current
-        // incall_button_vertical_padding: values/dimens.xml 8 dp, values-w260dp-h580dp 16 dp, values-w300dp-h620dp 32 dp:
-        // https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/res/values-w300dp-h620dp/dimens.xml#incall_button_vertical_padding
-        val incallButtonVerticalPadding = when {
-            windowSize.screenWidthDp >= 300 && windowSize.screenHeightDp >= 620 -> 32.dp
-            windowSize.screenWidthDp >= 260 && windowSize.screenHeightDp >= 580 -> 16.dp
-            else -> 8.dp
-        }
         val sheetPanel = when {
             call.phase == CallPhase.ENDED -> Panel.ENDED
             call.phase == CallPhase.RINGING && replying -> Panel.REPLY
@@ -320,28 +310,32 @@ fun CallScreen(
             keypadOpen -> Panel.KEYPAD
             else -> Panel.CONTROLS
         }
-        // The controls' sheet, from the visual validated 2026-11-06: 14 dp above the pills, 12 dp at the sides (four
-        // pills of 72 dp and 14 dp gaps are 330 dp, a 360 dp phone holds them), 40 dp under Hang up.
-        val controls = sheetPanel == Panel.CONTROLS
+        // One set of paddings for every panel, the default panel's (the controls, the visual validated 2026-11-06):
+        // 14 dp above, 12 dp at the sides (four pills of 72 dp and 14 dp gaps are 330 dp, a 360 dp phone holds them;
+        // the largest of the old values, 24 dp, would not), 40 dp under it. Only the panel's own size changes, on
+        // SizeTransform's spec: the theme's default spatial spring.
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+        // not ported: SizeTransform (Compose's own, called with the scheme's spec), expressive (the theme's MotionScheme.expressive(), Theme.kt)
         ZoneSurface(shape = BottomSheetDefaults.ExpandedShape, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(if (controls) 14.dp else incallButtonVerticalPadding))
-        Box(Modifier.padding(horizontal = if (controls) 12.dp else 24.dp).widthIn(max = 440.dp).fillMaxWidth()) {
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.padding(horizontal = 12.dp).widthIn(max = 440.dp).fillMaxWidth()) {
             AnimatedContent(
                 targetState = sheetPanel,
                 // Fade through, never both at once: the old panel fades out on the theme's fast effects spring, gone
                 // within the 90 ms the new one waits; the new one then fades in and grows, each over the time the
                 // scheme's own spring takes (the default effects one for the fade, the default spatial one for the
                 // scale), so the controls never sit as ghosts behind the keys; the size follows unclipped, so no half
-                // buttons. Compose's AnimatedContent sample, its lengths from the theme's motion scheme:
+                // buttons, on the default spatial spring. Compose's AnimatedContent sample, its lengths from the
+                // theme's motion scheme:
                 // https://developer.android.com/develop/ui/compose/animation/composables-modifiers#animatedcontent
                 // (fadeIn(tween(220, delayMillis = 90)) + scaleIn(0.92) togetherWith fadeOut(tween(90)), SizeTransform(clip = false)).
-                // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
                 transitionSpec = {
                     (fadeIn(tween(motionScheme.defaultEffectsSpec<Float>().getDurationMillis(), delayMillis = PanelFadeThroughDelayMillis)) +
                         scaleIn(initialScale = 0.92f, animationSpec = tween(motionScheme.defaultSpatialSpec<Float>().getDurationMillis(), delayMillis = PanelFadeThroughDelayMillis)))
                         .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
-                        .using(androidx.compose.animation.SizeTransform(clip = false))
+                        .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> motionScheme.defaultSpatialSpec() })
                 },
                 label = "call panel"
             ) { panel ->
@@ -384,9 +378,21 @@ fun CallScreen(
                 }
             }
         }
-        Spacer(Modifier.height(if (compact) 24.dp else if (controls) 40.dp else 36.dp))
+        Spacer(Modifier.height(40.dp))
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
+        }
+    }
+    // The call gone onto 2G: its alert over the top of the screen, outside the column, so the face and the name never
+    // shrink or move for it; laid in the screen's whole size, its own height wrapped and aligned at the top.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/Size.kt#wrapContentHeight
+    // not ported: wrapContentHeight (foundation-layout's own, called as it is)
+    if (!call.encrypted && call.phase != CallPhase.ENDED && !compact) {
+        Box(
+            Modifier.matchParentSize().wrapContentHeight(align = Alignment.Top).windowInsetsPadding(WindowInsets.statusBars),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            NetworkAlertBanner(call, callProtocol(call))
         }
     }
     // Back closes the keypad, as its Hide does.

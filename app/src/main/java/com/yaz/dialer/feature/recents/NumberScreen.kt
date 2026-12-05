@@ -182,12 +182,14 @@ fun NumberScreen(
                     extra = if (hidden) null else {
                         { com.yaz.dialer.ui.component.PlaceLine(number, known = contact != null, modifier = Modifier.padding(top = 4.dp)) }
                     },
-                    // "Blocked" does nothing when touched, so it has no zone; "Not a sales call" is a capsule
-                    // (PersonBadge), shown for a number the sales call block turned away: one touch says it is not one (and back).
-                    badges = if (blocked || salesBadge) {
+                    // The model's header holds the name, the number and the network only, no state line: the block
+                    // state is the action's name (the Unblock tile, in red), so blocking never moves the header.
+                    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/calldetails/res/layout/contact_container.xml
+                    // "Not a sales call" is a capsule (PersonBadge), shown for a number the sales call block turned away:
+                    // one touch says it is not one (and back).
+                    badges = if (salesBadge) {
                         {
-                            if (blocked) Text("Blocked", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
-                            if (salesBadge) PersonBadge(
+                            PersonBadge(
                                 AppIcons.CheckCircle,
                                 "Not a sales call",
                                 modifier = Modifier.semantics { stateDescription = if (allowed) "On" else "Off" },

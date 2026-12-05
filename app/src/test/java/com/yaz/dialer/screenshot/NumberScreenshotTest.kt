@@ -1,6 +1,12 @@
 package com.yaz.dialer.screenshot
 
 import android.Manifest
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import android.net.Uri
+import android.os.Bundle
+import android.provider.BlockedNumberContract
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
@@ -10,6 +16,7 @@ import com.yaz.dialer.navigation.ReadableScroll
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -82,4 +89,31 @@ class NumberScreenshotTest : ScreenshotBase() {
 
     @Test
     fun sales() = page("number_sales", Calls.SALES_NUMBER)
+
+    // A number the user blocked (requests.md point 10): the header as the model's, name, number and network only, the
+    // block state said by the Unblock tile in red. Android answers BlockedNumberContract.canCurrentUserBlockNumbers and
+    // isBlocked through its provider's call() ("can_current_user_block_numbers" with "can_block", "is_blocked" with
+    // "blocked"); a provider of the test answers both on that authority, as CallScreenshotTest sets up its contacts.
+    // https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/provider/BlockedNumberContract.java
+    @Test
+    fun blocked() {
+        Robolectric.buildContentProvider(TestBlocked::class.java).create(BlockedNumberContract.AUTHORITY)
+        page("number_blocked", Calls.LONG_NUMBER)
+    }
+
+    /** Every number blocked, and the user allowed to block. */
+    class TestBlocked : ContentProvider() {
+        override fun onCreate() = true
+
+        override fun call(method: String, arg: String?, extras: Bundle?): Bundle = Bundle().apply {
+            putBoolean("can_block", true)
+            putBoolean("blocked", true)
+        }
+
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+    }
 }

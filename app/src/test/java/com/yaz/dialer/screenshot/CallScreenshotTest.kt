@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.ContactsContract
+import android.telephony.SubscriptionManager
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +52,8 @@ import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallStore
 import com.yaz.dialer.core.call.CallsState
 import com.yaz.dialer.core.dial.ContactLook
+import com.yaz.dialer.core.network.CellWatch
+import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.feature.call.CallScreen
 import org.junit.Before
@@ -61,6 +64,7 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSubscriptionManager
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
@@ -189,6 +193,25 @@ class CallScreenshotTest : ScreenshotBase() {
 
     @Test
     fun onHold() = screen("call_hold", calls(call(1, CallPhase.HOLDING, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)))
+
+    // The call gone onto 2G (requests.md point 10): its alert over the top of the screen, the face and the name where
+    // they are without it, its Turn off 2G pill 48 dp tall. One SIM (Robolectric's ShadowSubscriptionManager), put on 2G
+    // as the debug build's DebugNetworkReceiver does (CellWatch.forced), let go after.
+    // https://github.com/robolectric/robolectric/blob/master/shadows/framework/src/main/java/org/robolectric/shadows/ShadowSubscriptionManager.java#setActiveSubscriptionInfos
+    @Test
+    fun twoG() {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val subscriptions = compose.activity.getSystemService(SubscriptionManager::class.java)
+        shadowOf(subscriptions).setActiveSubscriptionInfos(
+            ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder().setId(1).setDisplayName("SIM").buildSubscriptionInfo()
+        )
+        CellWatch.forced.value = Protocol.G2
+        try {
+            screen("call_2g", calls(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)))
+        } finally {
+            CellWatch.forced.value = null
+        }
+    }
 
     @Test
     fun keypad() = screen("call_keypad", calls(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)), keypad = true)
