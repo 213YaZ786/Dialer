@@ -116,6 +116,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.androidx.navigation.compose)
+    // The theme's custom colours (ui/theme/CustomColors.kt) harmonized with its primary and toned by Hct: MaterialKolor, MIT.
+    // https://raw.githubusercontent.com/jordond/MaterialKolor/main/README.md#Setup
+    implementation(libs.materialkolor.utilities)
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.koin.android)

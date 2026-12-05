@@ -27,7 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.Person
-import com.yaz.dialer.feature.contacts.StarGold
+import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.SearchPill
@@ -80,7 +80,7 @@ fun SpeedDialDialog(digit: Int, people: List<Person>, onPick: (String) -> Unit, 
                         ) {
                             ContactAvatar(person.name, person.photo, 40.dp, look = person.look)
                             Text(person.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
-                            if (person.starred) Icon(AppIcons.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(18.dp))
+                            if (person.starred) Icon(AppIcons.Star, contentDescription = null, tint = customColors().star.accent, modifier = Modifier.size(18.dp))
                         }
                     }
                 }

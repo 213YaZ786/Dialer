@@ -29,13 +29,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.core.network.Protection
 import com.yaz.dialer.core.network.Protocol
+import com.yaz.dialer.ui.theme.customColors
 
-/** Each level of protection its colour: green protected, neutral standard, amber old, red not protected. */
+/**
+ * Each level of protection its colour, a tint on the surface: green protected and amber old as the theme's custom
+ * colours (their accent, CustomColors.kt), neutral standard, red not protected.
+ */
 @Composable
 fun protectionColor(protection: Protection): Color = when (protection) {
-    Protection.PROTECTED -> Color(0xFF1E8E3E)
+    Protection.PROTECTED -> customColors().protectedNetwork.accent
     Protection.STANDARD -> MaterialTheme.colorScheme.primary
-    Protection.OLD -> Color(0xFFE37400)
+    Protection.OLD -> customColors().oldNetwork.accent
     Protection.UNPROTECTED -> MaterialTheme.colorScheme.error
     Protection.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
 }

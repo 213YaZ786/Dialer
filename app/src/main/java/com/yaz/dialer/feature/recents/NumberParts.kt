@@ -31,7 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.core.calllog.Rhythm
-import com.yaz.dialer.feature.call.HangUpRed
+import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneSurface
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextAlign
 fun RhythmCard(rhythm: Rhythm, hourLabel: (Int) -> String) {
     val accent = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    // Missed calls in hang up red as the theme's custom colour, a tint on the surface (CustomColors.kt).
+    val missedTint = customColors().hangUp.accent
     val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grow.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 120f)) }
     // A card on the page: Material 3's extra large corner (ShapeDefaults,
@@ -98,7 +100,7 @@ fun RhythmCard(rhythm: Rhythm, hourLabel: (Int) -> String) {
                     drawRoundRect(empty, Offset(x, 0f), Size(w, size.height), radius)
                     val talked = size.height * week.talked / most * grow.value
                     val missed = size.height * week.missed / most * grow.value
-                    if (missed > 0f) drawRoundRect(HangUpRed.copy(alpha = 0.7f), Offset(x, size.height - talked - missed), Size(w, missed + talked), radius)
+                    if (missed > 0f) drawRoundRect(missedTint.copy(alpha = 0.7f), Offset(x, size.height - talked - missed), Size(w, missed + talked), radius)
                     if (talked > 0f) drawRoundRect(accent, Offset(x, size.height - talked), Size(w, talked), radius)
                 }
             }

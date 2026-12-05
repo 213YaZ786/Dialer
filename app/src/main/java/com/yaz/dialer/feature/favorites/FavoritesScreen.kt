@@ -51,7 +51,7 @@ import com.yaz.dialer.data.calllog.CallHistory
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.data.settings.SettingsStore
-import com.yaz.dialer.feature.call.AnswerGreen
+import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.feature.contacts.NumberChooser
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -251,7 +251,7 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
     PillMenu(
         menu,
         listOfNotNull(
-            PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, AnswerGreen) { call() },
+            PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, customColors().answer.accent) { call() },
             PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, number) },
             PillItem(AppIcons.Recents, "Calls", PillMotion.BOUNCE) { onOpen() },
             if (!known) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, number) } else null
@@ -338,7 +338,7 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit, m
         PillMenu(
             menu,
             listOf(
-                PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, AnswerGreen) { call() },
+                PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, customColors().answer.accent) { call() },
                 PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) },
                 PillItem(AppIcons.Recents, "Calls", PillMotion.BOUNCE) { onOpen() },
                 // Favourites are set in Contacts (one job each): the menu opens the person there.

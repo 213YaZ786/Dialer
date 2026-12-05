@@ -54,6 +54,7 @@ import com.yaz.dialer.core.call.CallStore
 import com.yaz.dialer.core.call.CallsState
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.customColors
 
 /**
  * A video call over its pictures, keeping out of the way of the person:
@@ -100,7 +101,8 @@ fun VideoCallLayer(
                 GlassCallButton(
                     icon = AppIcons.CallEnd,
                     label = "Hang up",
-                    color = HangUpRed,
+                    color = customColors().hangUp.accent,
+                    contentColor = customColors().hangUp.onAccent,
                     size = VideoButton,
                     labelShown = false,
                     onCenter = { hangUpAt = it },

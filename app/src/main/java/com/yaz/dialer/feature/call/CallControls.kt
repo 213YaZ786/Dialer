@@ -48,6 +48,8 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ShapeDefaults
+import androidx.compose.material3.ToggleButtonColors
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -90,6 +92,7 @@ import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.ui.theme.zone
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
@@ -278,15 +281,14 @@ fun CallControls(
  * row), round at rest, a rounded rectangle when on, the pressed shape in between (IconToggleButton with its three
  * shapes), the label under it as CheckableLabeledButton gives it, at 14 sp (the words wrap, the pill grows):
  * https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#init
- * Turned on, light spreads from the centre as CallControl's drop does (iOS's chosen control): nearly white by night,
- * the accent by day. Its motion is DialerTheme's expressive scheme: the press a fast spatial spring, the light, the
+ * Turned on, light spreads from the centre as CallControl's drop does (iOS's chosen control), in the toggle button's
+ * checked container colour. Its motion is DialerTheme's expressive scheme: the press a fast spatial spring, the light, the
  * turn and the icon's growth the default spatial one, the fades the effects ones.
  * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
  */
 @Composable
 private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
     val haptics = rememberHaptics()
-    val glass = LocalGlass.current
     val accent = MaterialTheme.colorScheme.primary
     val motionScheme = MaterialTheme.motionScheme
     val press = remember { MutableInteractionSource() }
@@ -305,8 +307,15 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
             checkedShape = MediumIconButtonTokens.SelectedContainerShapeRound
         )
     }
-    val night = glass?.dark ?: androidx.compose.foundation.isSystemInDarkTheme()
-    val wash = if (night) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.primary
+    // Material 3 Expressive's toggle roles, from the theme in place (its Theme setting, a poster's dark scheme), never
+    // the system's mode: ToggleButtonDefaults.colors(), checked its container FilledButtonTokens.SelectedContainerColor
+    // (primary) under its content SelectedPressedLabelTextColor (onPrimary); off its content
+    // UnselectedPressedLabelTextColor (onSurfaceVariant) over the glass standing for UnselectedContainerColor.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ToggleButton.kt#defaultToggleButtonColors
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledButtonTokens.kt#FilledButtonTokens
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ColorScheme.kt#fromToken
+    val colors = ToggleButtonDefaults.colors()
+    val wash = colors.containerColor(button.enabled, checked = true)
 
     Appear(order, modifier) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -359,7 +368,7 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
                         Icon(
                             shown,
                             contentDescription = button.label,
-                            tint = lerpColor(if (night) Color.White else MaterialTheme.colorScheme.primary, if (night) Color(0xFF1B1B1F) else MaterialTheme.colorScheme.onPrimary, fill).copy(alpha = alpha),
+                            tint = lerpColor(colors.contentColor(button.enabled, checked = false), colors.contentColor(button.enabled, checked = true), fill),
                             modifier = Modifier.size(MediumIconButtonTokens.IconSize).graphicsLayer { rotationZ = turn.value }
                         )
                     }
@@ -384,6 +393,30 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
                 )
             }
         }
+    }
+}
+
+/**
+ * The container colour of a toggle button, depending on [enabled] and [checked] (ToggleButtonColors' own is internal
+ * to material3).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ToggleButton.kt#L1456-L1476
+ */
+@Stable
+private fun ToggleButtonColors.containerColor(enabled: Boolean, checked: Boolean): Color {
+    return when {
+        enabled && checked -> checkedContainerColor
+        enabled && !checked -> containerColor
+        else -> disabledContainerColor
+    }
+}
+
+/** The content colour of a toggle button, depending on [enabled] and [checked]. */
+@Stable
+private fun ToggleButtonColors.contentColor(enabled: Boolean, checked: Boolean): Color {
+    return when {
+        enabled && checked -> checkedContentColor
+        enabled && !checked -> contentColor
+        else -> disabledContentColor
     }
 }
 
@@ -703,7 +736,9 @@ internal fun EndCallButton(
     onCenter: ((Offset) -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val color = HangUpRed
+    // Hang up red as the theme's custom colour: filled, its accent under its onAccent.
+    val hangUp = customColors().hangUp
+    val color = hangUp.accent
     val glass = LocalGlass.current
     val tinted = rememberTinted(glass, color.copy(alpha = 0.66f))
     val motionScheme = MaterialTheme.motionScheme
@@ -737,7 +772,7 @@ internal fun EndCallButton(
             modifier = (if (tinted != null) base.glassZone(shape, tinted, lens = 1.6f) else base.background(color))
                 .clickable(interactionSource = press, indication = null, role = Role.Button, onClickLabel = "Hang up", onClick = onClick)
         ) {
-            Icon(AppIcons.CallEnd, contentDescription = "Hang up", tint = Color.White, modifier = Modifier.size(32.dp))
+            Icon(AppIcons.CallEnd, contentDescription = "Hang up", tint = hangUp.onAccent, modifier = Modifier.size(32.dp))
         }
     }
 }
@@ -847,10 +882,10 @@ fun CallControl(
                             }
                         )
                 ) {
-                    // Light spreading from the centre, under the icon (iOS's chosen control):
-                    // nearly white by night, the accent by day.
-                    val night = glass?.dark ?: androidx.compose.foundation.isSystemInDarkTheme()
-                    val wash = if (night) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.primary
+                    // Light spreading from the centre, under the icon (iOS's chosen control), in the toggle roles of
+                    // the theme in place, as CallPill's (ToggleButtonDefaults.colors()).
+                    val colors = ToggleButtonDefaults.colors()
+                    val wash = colors.containerColor(enabled, checked = true)
                     Canvas(Modifier.fillMaxSize()) {
                         if (fill > 0.01f) {
                             drawCircle(wash, radius = size.minDimension / 2f * fill.coerceAtMost(1.05f), alpha = fill.coerceIn(0f, 1f))
@@ -867,7 +902,7 @@ fun CallControl(
                         Icon(
                             shown,
                             contentDescription = label,
-                            tint = lerpColor(if (night) Color.White else MaterialTheme.colorScheme.primary, if (night) Color(0xFF1B1B1F) else MaterialTheme.colorScheme.onPrimary, fill).copy(alpha = alpha),
+                            tint = lerpColor(colors.contentColor(enabled, checked = false), colors.contentColor(enabled, checked = true), fill),
                             modifier = Modifier.size(imageSize).graphicsLayer { rotationZ = turn.value }
                         )
                     }

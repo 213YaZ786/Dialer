@@ -118,7 +118,7 @@ import com.yaz.dialer.data.contacts.PhoneIndex
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.core.dial.T9Match
 import com.yaz.dialer.data.contacts.PhoneBook
-import com.yaz.dialer.feature.call.AnswerGreen
+import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.feature.call.GlassCallButton
 import com.yaz.dialer.ui.component.TopActionSize
 import com.yaz.dialer.ui.component.softTopEdge
@@ -768,7 +768,7 @@ private fun Keys(
         ) {
             Spacer(Modifier.size(keySide))
             // No halo around it, as the call screen's buttons: the glass lives inside its shape.
-            GlassCallButton(icon = AppIcons.Call, label = "Call", color = AnswerGreen, size = keySide, onClick = onCall)
+            GlassCallButton(icon = AppIcons.Call, label = "Call", color = customColors().answer.accent, contentColor = customColors().answer.onAccent, size = keySide, onClick = onCall)
             // Backspace: a tap takes the last digit, held it clears the number.
             val glass = LocalGlass.current
             val base = Modifier.size(keySide).clip(CircleShape)
@@ -919,7 +919,7 @@ private fun MatchRow(match: T9Match, typed: String, onCall: () -> Unit) {
                     maxLines = 1
                 )
             }
-            Icon(AppIcons.Call, contentDescription = "Call", tint = AnswerGreen)
+            Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
         }
     }
 }

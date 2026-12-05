@@ -52,13 +52,9 @@ import com.yaz.dialer.ui.glass.GlassLook
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.customColors
 import kotlin.math.hypot
 import kotlinx.coroutines.launch
-
-/** Answer green and hang up red: the colours every phone uses, kept whatever the wallpaper. */
-internal val AnswerGreen = Color(0xFF1E8E3E)
-internal val HangUpRed = Color(0xFFC5221F)
-
 
 /**
  * Answer or decline an incoming call: two deep panes of glass, tapped like
@@ -83,6 +79,8 @@ fun IncomingChoice(
 ) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
+    // Answer green and hang up red, the colours every phone uses, as the theme's custom colours (CustomColors.kt).
+    val custom = customColors()
     val answerSwell = remember { Animatable(1f) }
     val declineSwell = remember { Animatable(1f) }
     val answerFade = remember { Animatable(1f) }
@@ -105,7 +103,7 @@ fun IncomingChoice(
         if (chosen != null) return
         chosen = answer
         haptics.done()
-        onWave(GlassWave(if (answer) AnswerGreen else HangUpRed, if (answer) answerAt else declineAt))
+        onWave(GlassWave(if (answer) custom.answer.accent else custom.hangUp.accent, if (answer) answerAt else declineAt))
         scope.launch {
             // The other one melts away while the chosen one swells.
             val other = if (answer) declineFade else answerFade
@@ -135,7 +133,7 @@ fun IncomingChoice(
             CallControl(AppIcons.CallEnd, "End & answer", on = false, order = 2, onClick = {
                 if (chosen == null) {
                     chosen = true
-                    onWave(GlassWave(AnswerGreen, answerAt))
+                    onWave(GlassWave(custom.answer.accent, answerAt))
                     onEndAndAnswer()
                 }
             })
@@ -159,7 +157,8 @@ fun IncomingChoice(
         GlassCallButton(
             icon = AppIcons.CallEnd,
             label = "Decline",
-            color = HangUpRed,
+            color = custom.hangUp.accent,
+            contentColor = custom.hangUp.onAccent,
             size = 88.dp,
             swell = declineSwell.value,
             fade = declineFade.value,
@@ -169,7 +168,8 @@ fun IncomingChoice(
         GlassCallButton(
             icon = AppIcons.Call,
             label = if (onEndAndAnswer != null) "Hold & answer" else "Answer",
-            color = AnswerGreen,
+            color = custom.answer.accent,
+            contentColor = custom.answer.onAccent,
             size = 88.dp,
             swell = answerSwell.value * (1f + 0.04f * breath),
             fade = answerFade.value,
@@ -181,7 +181,8 @@ fun IncomingChoice(
 }
 
 /**
- * A call button in deep glass: a pane tinted in [color] with a strong lens,
+ * A call button in deep glass: a pane tinted in [color] with a strong lens, its icon in [contentColor] (a custom
+ * colour's accent and onAccent, CustomColors.kt),
  * [swell] for the scale and [fade] for melting away; no halo, ring nor rim
  * around it, the glass lives inside its shape. It sinks a little under the
  * finger (the expressive scheme's fast spatial spring), and reports its
@@ -193,6 +194,7 @@ fun GlassCallButton(
     icon: ImageVector,
     label: String,
     color: Color,
+    contentColor: Color,
     modifier: Modifier = Modifier,
     size: Dp = 80.dp,
     swell: Float = 1f,
@@ -231,7 +233,7 @@ fun GlassCallButton(
                 modifier = (if (tinted != null) base.glassZone(CircleShape, tinted, lens = 1.6f) else base.background(color))
                     .clickable(interactionSource = press, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
             ) {
-                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(size * 0.4f))
+                Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(size * 0.4f))
             }
         }
         if (labelShown) {

@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.core.call.Dialing
@@ -48,7 +47,6 @@ import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.Person
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.ui.component.LoadingMark
-import com.yaz.dialer.feature.call.AnswerGreen
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.EmptyZone
@@ -61,6 +59,7 @@ import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.component.rememberPillMenu
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.customColors
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.koin.compose.koinInject
 
@@ -256,7 +255,7 @@ fun PersonLine(person: Person, onOpen: () -> Unit, subtitle: String? = null, sav
                         WholeText(person.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
                         if (person.starred) {
                             Spacer(Modifier.width(6.dp))
-                            Icon(AppIcons.Star, contentDescription = "Favorite", tint = StarGold, modifier = Modifier.size(16.dp))
+                            Icon(AppIcons.Star, contentDescription = "Favorite", tint = customColors().star.accent, modifier = Modifier.size(16.dp))
                         }
                     }
                     subtitle?.let {
@@ -265,7 +264,7 @@ fun PersonLine(person: Person, onOpen: () -> Unit, subtitle: String? = null, sav
                 }
                 ZoneSurface(shape = CircleShape, onClick = ::call, modifier = Modifier.size(44.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(AppIcons.Call, contentDescription = "Call", tint = AnswerGreen)
+                        Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
                     }
                 }
             }
@@ -273,7 +272,7 @@ fun PersonLine(person: Person, onOpen: () -> Unit, subtitle: String? = null, sav
         PillMenu(
             menu,
             listOfNotNull(
-                PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, AnswerGreen) { call() },
+                PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, customColors().answer.accent) { call() },
                 PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) },
                 if (!saved) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, person.number) } else null,
                 if (saved) PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, person.id) } else null
@@ -281,8 +280,6 @@ fun PersonLine(person: Person, onOpen: () -> Unit, subtitle: String? = null, sav
         )
     }
 }
-
-val StarGold = Color(0xFFFFB300)
 
 /** A contact with several numbers: the one to call, chosen on a pane of glass. */
 @Composable

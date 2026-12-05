@@ -40,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -52,9 +51,9 @@ import com.yaz.dialer.core.network.NetworkAlert
 import com.yaz.dialer.core.network.Protection
 import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.ui.component.ZoneSurface
-import com.yaz.dialer.ui.component.protectionColor
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.customColors
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 
@@ -146,8 +145,10 @@ fun NetworkAlertBanner(call: CallInfo, protocol: Protocol?) {
 private fun Alert(change: NetworkAlert.Change, protocol: Protocol?, onClose: () -> Unit) {
     val context = LocalContext.current
     val down = change == NetworkAlert.Change.DOWN
-    val color = if (down) MaterialTheme.colorScheme.error else protectionColor(Protection.PROTECTED)
-    val onColor = if (down) MaterialTheme.colorScheme.onError else Color.White
+    // Filled: error under onError, or the protected network's custom colour, its accent under its onAccent (CustomColors.kt).
+    val safe = customColors().protectedNetwork
+    val color = if (down) MaterialTheme.colorScheme.error else safe.accent
+    val onColor = if (down) MaterialTheme.colorScheme.onError else safe.onAccent
     // The warning beats twice as it lands, like a heart that skipped: each beat a pop, the scheme's fast spatial spring.
     val beat = remember { Animatable(1f) }
     val fastSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()

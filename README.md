@@ -45,4 +45,6 @@ libphonenumber (Apache License 2.0); the spam prefixes follow SpamBlocker's
 rules (MIT). Screens kept out of screenshots: Mihon (Apache License 2.0).
 Icons from Google's Material Icons, Apache License 2.0. Video call
 effects move with Google's Noto Animated Emoji, CC BY 4.0, played by
-Lottie (Airbnb), Apache License 2.0.
+Lottie (Airbnb), Apache License 2.0. The theme's own colours are made
+as Material Components for Android makes custom colours (Apache License
+2.0), with MaterialKolor's material-color-utilities (MIT).

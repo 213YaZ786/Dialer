@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -281,7 +280,7 @@ fun NumberScreen(
                     }
                 }
                 // One card on the page, Material 3's extra large corner, cut into one item per call by segmentedShapes
-                // (below this screen), its rows between dividers as before.
+                // (below this screen), its rows set apart by their own padding, never a line (software rules: space).
                 itemsIndexed(calls, key = { _, call -> "call/${call.id}" }) { i, call ->
                     Box(Modifier.animateItem(
                         fadeInSpec = motionScheme.defaultEffectsSpec(),
@@ -290,7 +289,6 @@ fun NumberScreen(
                     ).then(column)) {
                         ZoneSurface(shape = segmentedShapes(i, calls.size), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(top = if (i == 0) 6.dp else 0.dp, bottom = if (i == calls.lastIndex) 6.dp else 0.dp)) {
-                                if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                                 HistoryRow(call, blockedWhy(context, call, prefixes)) { undo.delete(listOf(call.id)) }
                             }
                         }

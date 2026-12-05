@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -29,6 +28,7 @@ import com.yaz.dialer.core.dial.Numbers
 import com.yaz.dialer.core.dial.Place
 import com.yaz.dialer.core.dial.Places
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.customColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -97,6 +97,8 @@ fun PlaceLine(number: String, known: Boolean, modifier: Modifier = Modifier, sma
     ) {
         val w = last ?: return@Row
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        // The colour of a late hour: amber as the theme's custom colour, its accent, a tint on the surface (CustomColors.kt).
+        val night = customColors().night.accent
         w.name?.let {
             Text(it, style = style, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         }
@@ -104,13 +106,10 @@ fun PlaceLine(number: String, known: Boolean, modifier: Modifier = Modifier, sma
         if (w.name != null && w.time != null) Spacer(Modifier.width(12.dp))
         w.time?.let {
             if (w.night) {
-                Icon(AppIcons.Night, contentDescription = "Night there", tint = NightAmber, modifier = Modifier.size(if (small) 12.dp else 14.dp))
+                Icon(AppIcons.Night, contentDescription = "Night there", tint = night, modifier = Modifier.size(if (small) 12.dp else 14.dp))
                 Spacer(Modifier.width(3.dp))
             }
-            Text(it, style = style, color = if (w.night) NightAmber else muted, maxLines = 1)
+            Text(it, style = style, color = if (w.night) night else muted, maxLines = 1)
         }
     }
 }
-
-/** The colour of a late hour: amber, readable on light and dark glass. */
-val NightAmber = Color(0xFFE39400)

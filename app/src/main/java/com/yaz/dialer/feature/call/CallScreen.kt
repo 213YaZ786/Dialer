@@ -125,6 +125,8 @@ import com.yaz.dialer.ui.glass.GlassLook
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.ColorRoles
+import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.ui.theme.zone
 import kotlinx.coroutines.delay
 
@@ -190,22 +192,25 @@ fun CallScreen(
     // the default effects one.
     // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
     val motionScheme = MaterialTheme.motionScheme
-    LaunchedEffect(wave) {
-        val w = wave ?: return@LaunchedEffect
-        waveProgress.animateTo(1f, motionScheme.defaultSpatialSpec())
-        if (w.color == AnswerGreen) waveAlpha.animateTo(0f, motionScheme.defaultEffectsSpec())
-    }
     // At least the screen's height, so the buttons sit at the bottom, and
     // scrolling when two calls and the keypad need more: Hang up is never
     // pushed out of reach.
     // Over a saved contact's ground or poster the call screen is dark, its glass and its words light, whatever the theme.
     PosterTheme(saved) {
+    // Answer green and hang up red as the custom colours of the theme the waves are let go in (CustomColors.kt): the
+    // answer's wave is told by its colour, so it is read inside PosterTheme, as IncomingChoice reads it.
+    val custom = customColors()
+    LaunchedEffect(wave) {
+        val w = wave ?: return@LaunchedEffect
+        waveProgress.animateTo(1f, motionScheme.defaultSpatialSpec())
+        if (w.color == custom.answer.accent) waveAlpha.animateTo(0f, motionScheme.defaultEffectsSpec())
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Seeing the person: their picture, one line at the top, the controls folded at the bottom right.
     if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING) && state.secondary == null && !keypadOpen) {
         VideoStage(call, actions)
         VideoCallLayer(state, call, actions, onAddCall = onAddCall, onHangUp = { at ->
-            wave = GlassWave(HangUpRed, at)
+            wave = GlassWave(custom.hangUp.accent, at)
             actions.hangUp(call.id)
         })
         wave?.let { w ->
@@ -370,7 +375,7 @@ fun CallScreen(
                         onKeypad = { onKeypad(true) },
                         onAddCall = onAddCall,
                         onHangUp = { at ->
-                            wave = GlassWave(HangUpRed, at)
+                            wave = GlassWave(custom.hangUp.accent, at)
                             actions.hangUp(call.id)
                         }
                     )
@@ -664,9 +669,10 @@ private fun Caller(call: CallInfo, photo: String?, compact: Boolean, poster: Str
         NumberCheck.VERIFIED -> {
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(AppIcons.CheckCircle, contentDescription = null, tint = AnswerGreen, modifier = Modifier.size(16.dp))
+                val answer = customColors().answer.accent
+                Icon(AppIcons.CheckCircle, contentDescription = null, tint = answer, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Number checked by your carrier", style = MaterialTheme.typography.labelLarge, color = AnswerGreen)
+                Text("Number checked by your carrier", style = MaterialTheme.typography.labelLarge, color = answer)
             }
         }
         NumberCheck.FAILED -> {
@@ -771,7 +777,7 @@ private fun Participants(people: List<Participant>, onSplit: (Int) -> Unit, onHa
                             modifier = Modifier.padding(start = 8.dp).size(44.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(AppIcons.CallEnd, contentDescription = "Hang up on ${person.title}", tint = HangUpRed)
+                                Icon(AppIcons.CallEnd, contentDescription = "Hang up on ${person.title}", tint = customColors().hangUp.accent)
                             }
                         }
                     }
@@ -822,7 +828,7 @@ private fun SimChooser(call: CallInfo, actions: CallStore) {
             }
         }
         Spacer(Modifier.height(24.dp))
-        BigButton(AppIcons.CallEnd, "Cancel", HangUpRed) {
+        BigButton(AppIcons.CallEnd, "Cancel", customColors().hangUp) {
             actions.hangUp(call.id)
         }
     }
@@ -868,16 +874,16 @@ private fun InCallKeypad(onTone: (Char?) -> Unit, onHide: () -> Unit, onHangUp: 
         val keySide = keypadKeySide()
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Top) {
             Spacer(Modifier.width(keySide))
-            Box(Modifier.width(keySide).wrapContentWidth(unbounded = true)) { BigButton(AppIcons.CallEnd, "Hang up", HangUpRed, size = keySide, onClick = onHangUp) }
+            Box(Modifier.width(keySide).wrapContentWidth(unbounded = true)) { BigButton(AppIcons.CallEnd, "Hang up", customColors().hangUp, size = keySide, onClick = onHangUp) }
             Box(Modifier.width(keySide).wrapContentWidth(unbounded = true)) { CallControl(AppIcons.Dialpad, "Hide", on = true, onClick = onHide) }
         }
     }
 }
 
-/** Hang up and cancel: the same deep glass as the incoming call's buttons, no halo around it. */
+/** Hang up and cancel: the same deep glass as the incoming call's buttons, no halo around it; filled, a custom colour's accent under its onAccent. */
 @Composable
-private fun BigButton(icon: ImageVector, label: String, fill: Color, size: Dp = 80.dp, onClick: () -> Unit) {
-    GlassCallButton(icon = icon, label = label, color = fill, size = size, onClick = onClick)
+private fun BigButton(icon: ImageVector, label: String, roles: ColorRoles, size: Dp = 80.dp, onClick: () -> Unit) {
+    GlassCallButton(icon = icon, label = label, color = roles.accent, contentColor = roles.onAccent, size = size, onClick = onClick)
 }
 
 /**

@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -40,7 +39,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.yaz.dialer.feature.call.HangUpRed
+import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
@@ -84,6 +83,8 @@ fun SosButton(onCall: (String) -> Unit) {
     val lift by animateFloatAsState(if (holding) 1.08f else 1f, motion.fastSpatialSpec(), label = "sos")
     val glass = LocalGlass.current
     val shape = CircleShape
+    // Held, filled in hang up red as the theme's custom colour: its accent under its onAccent (CustomColors.kt).
+    val hangUp = customColors().hangUp
 
     Box(
         contentAlignment = Alignment.Center,
@@ -97,8 +98,8 @@ fun SosButton(onCall: (String) -> Unit) {
             .then(if (glass != null) Modifier.glassZone(shape, glass, lens = 1f) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh))
             // Held, the whole pill turns red and fills with a deeper red.
             .drawBehind {
-                if (holding) drawRect(HangUpRed.copy(alpha = 0.7f))
-                drawRect(HangUpRed, size = size.copy(width = size.width * fill.value))
+                if (holding) drawRect(hangUp.accent.copy(alpha = 0.7f))
+                drawRect(hangUp.accent, size = size.copy(width = size.width * fill.value))
             }
             .semantics {
                 role = Role.Button
@@ -136,7 +137,7 @@ fun SosButton(onCall: (String) -> Unit) {
             label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            color = if (holding) Color.White else MaterialTheme.colorScheme.error
+            color = if (holding) hangUp.onAccent else MaterialTheme.colorScheme.error
         )
     }
 }

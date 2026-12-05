@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.yaz.dialer.core.calllog.CallKind
-import com.yaz.dialer.feature.call.AnswerGreen
+import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.ui.icon.AppIcons
 import java.time.Instant
 import java.time.LocalDate
@@ -146,7 +146,7 @@ fun blockedWhy(context: Context, call: CallEntry, prefixes: List<BlockedPrefix> 
 @Composable
 fun kindTint(kind: CallKind): Color = when (kind) {
     CallKind.MISSED -> MaterialTheme.colorScheme.error
-    CallKind.INCOMING -> AnswerGreen
+    CallKind.INCOMING -> customColors().answer.accent
     CallKind.OUTGOING -> MaterialTheme.colorScheme.primary
     CallKind.VOICEMAIL -> MaterialTheme.colorScheme.tertiary
     CallKind.REJECTED, CallKind.BLOCKED -> MaterialTheme.colorScheme.onSurfaceVariant

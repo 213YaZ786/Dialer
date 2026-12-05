@@ -84,6 +84,8 @@ import com.yaz.dialer.core.network.Protection
 import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.ColorRoles
+import com.yaz.dialer.ui.theme.customColors
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlinx.coroutines.launch
@@ -298,6 +300,8 @@ fun CallIsland(
     val protocol = callProtocol(call)
     val twoG = protocol?.let(CellProtection::protectionOf) == Protection.UNPROTECTED
     val alarm = MaterialTheme.colorScheme.error
+    // Answer green and hang up red as the theme's custom colours (CustomColors.kt).
+    val custom = customColors()
     rememberNetworkChange(call, protocol) {
         if (it == NetworkAlert.Change.DOWN && active && !leaving) {
             haptics.reject()
@@ -376,11 +380,11 @@ fun CallIsland(
                     Shape.RING -> Ringing(call, photo, twoG, onDecline = { at ->
                         byMe = true
                         haptics.reject()
-                        let(HangUpRed, WaveKind.STAY, at)
+                        let(custom.hangUp.accent, WaveKind.STAY, at)
                         actions.decline(call.id)
                     }, onAnswer = { at ->
                         haptics.firm()
-                        let(AnswerGreen, WaveKind.SETTLE, at)
+                        let(custom.answer.accent, WaveKind.SETTLE, at)
                         actions.answer(call.id)
                         // A video call answered: its screen at once, where the camera starts and the other side is seen.
                         if (call.video) onOpenScreen(IslandSpot(view, spot))
@@ -425,6 +429,7 @@ private fun Modifier.islandGlass(scheme: androidx.compose.material3.ColorScheme,
 
 @Composable
 private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (Offset) -> Unit, onAnswer: (Offset) -> Unit) {
+    val custom = customColors()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp)
@@ -441,7 +446,7 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
                     ?.takeIf { it.name != null || it.time != null }
                 // The time first: cut short, the place goes, never the hour.
                 if (from?.night == true) {
-                    Icon(AppIcons.Night, contentDescription = "Night there", tint = com.yaz.dialer.ui.component.NightAmber, modifier = Modifier.size(12.dp))
+                    Icon(AppIcons.Night, contentDescription = "Night there", tint = custom.night.accent, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(3.dp))
                 }
                 // A status on one line at labelMedium, 14 sp, never smaller (ReadableMinSize, the floor of every
@@ -451,7 +456,7 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
                 BasicText(
                     from?.let { listOfNotNull(it.time?.removeSuffix(" there"), it.name).joinToString(", ") }
                         ?: if (call.encrypted) (if (call.video) "Encrypted video" else "Encrypted") else if (call.video) "Video" else "Mobile",
-                    style = status.copy(color = if (from?.night == true) com.yaz.dialer.ui.component.NightAmber else MaterialTheme.colorScheme.onSurfaceVariant),
+                    style = status.copy(color = if (from?.night == true) custom.night.accent else MaterialTheme.colorScheme.onSurfaceVariant),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     autoSize = TextAutoSize.StepBased(minFontSize = com.yaz.dialer.ui.component.ReadableMinSize, maxFontSize = status.fontSize, stepSize = 0.5.sp)
@@ -460,9 +465,9 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
             }
             Text(call.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Round(AppIcons.CallEnd, "Decline", HangUpRed, modifier = Modifier.width(68.dp).height(54.dp), onClick = onDecline)
+        Round(AppIcons.CallEnd, "Decline", custom.hangUp, modifier = Modifier.width(68.dp).height(54.dp), onClick = onDecline)
         Spacer(Modifier.width(10.dp))
-        Round(if (call.video) AppIcons.Videocam else AppIcons.Call, "Answer", AnswerGreen, modifier = Modifier.width(68.dp).height(54.dp), onClick = onAnswer)
+        Round(if (call.video) AppIcons.Videocam else AppIcons.Call, "Answer", custom.answer, modifier = Modifier.width(68.dp).height(54.dp), onClick = onAnswer)
     }
 }
 
@@ -476,9 +481,10 @@ private fun Small(call: CallInfo, photo: String?, twoG: Boolean) {
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(call.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (call.encrypted) AppIcons.Lock else AppIcons.Call, contentDescription = if (call.encrypted) "Encrypted" else null, tint = AnswerGreen, modifier = Modifier.size(14.dp))
+                val answer = customColors().answer.accent
+                Icon(if (call.encrypted) AppIcons.Lock else AppIcons.Call, contentDescription = if (call.encrypted) "Encrypted" else null, tint = answer, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(clockOf(call), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = AnswerGreen)
+                Text(clockOf(call), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = answer)
                 if (twoG) TwoG()
             }
         }
@@ -491,6 +497,7 @@ private fun Open(state: CallsState, call: CallInfo, photo: String?, actions: Cal
     val haptics = rememberHaptics()
     val speaker = state.route?.kind == AudioRoute.Kind.SPEAKER
     val accent = MaterialTheme.colorScheme.primary
+    val custom = customColors()
     Column(
         verticalArrangement = Arrangement.SpaceEvenly,
         modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)
@@ -506,7 +513,7 @@ private fun Open(state: CallsState, call: CallInfo, photo: String?, actions: Cal
             )
             Waves(live = call.phase == CallPhase.ACTIVE)
             Spacer(Modifier.width(10.dp))
-            Text(clockOf(call), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = AnswerGreen)
+            Text(clockOf(call), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = custom.answer.accent)
             if (twoG) TwoG()
         }
         // Three capsules sharing the whole width: no empty glass between them.
@@ -523,9 +530,9 @@ private fun Open(state: CallsState, call: CallInfo, photo: String?, actions: Cal
                 val target = if (speaker) AudioRoute.Kind.EARPIECE else AudioRoute.Kind.SPEAKER
                 state.routes.firstOrNull { it.kind == target }?.let(actions::route)
             }
-            Round(AppIcons.CallEnd, "Hang up", HangUpRed, modifier = wide) { at ->
+            Round(AppIcons.CallEnd, "Hang up", custom.hangUp, modifier = wide) { at ->
                 haptics.reject()
-                onWave(HangUpRed, WaveKind.STAY, at)
+                onWave(custom.hangUp.accent, WaveKind.STAY, at)
                 actions.hangUp(call.id)
             }
         }
@@ -533,14 +540,14 @@ private fun Open(state: CallsState, call: CallInfo, photo: String?, actions: Cal
 }
 
 /**
- * A button of the island: filled with its colour, or glass that takes the
- * accent when on; round, or a capsule when [modifier] gives it a width.
+ * A button of the island: filled with a custom colour's accent under its onAccent ([roles], CustomColors.kt), or
+ * glass that takes the accent when on; round, or a capsule when [modifier] gives it a width.
  */
 @Composable
 private fun Round(
     icon: ImageVector,
     label: String,
-    color: Color?,
+    roles: ColorRoles?,
     size: Dp = 54.dp,
     on: Boolean = false,
     modifier: Modifier = Modifier.size(size),
@@ -550,12 +557,12 @@ private fun Round(
     // cross fade on the effects spec.
     val motionScheme = MaterialTheme.motionScheme
     val fill by androidx.compose.animation.animateColorAsState(
-        color ?: if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+        roles?.accent ?: if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
         motionScheme.defaultEffectsSpec(),
         label = "fill"
     )
     val tint = when {
-        color != null -> Color.White
+        roles != null -> roles.onAccent
         on -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onSurface
     }
@@ -616,11 +623,13 @@ private fun Waves(live: Boolean) {
     val t by rememberInfiniteTransition(label = "waves").animateFloat(0f, 1000f, infiniteRepeatable(tween(1_000_000, easing = androidx.compose.animation.core.LinearEasing)), label = "t")
     // Calming down or waking up is an effect: the expressive scheme's default effects spec.
     val calm by animateFloatAsState(if (live) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "calm")
+    // The light yellow and the call's green as the theme's custom colours (CustomColors.kt), tints on the glass.
+    val custom = customColors()
     Canvas(Modifier.width(52.dp).height(22.dp)) {
         val bar = 3.dp.toPx()
         val gap = (size.width - Beats.size * bar) / (Beats.size - 1)
         val low = 4.dp.toPx()
-        val brush = Brush.verticalGradient(listOf(Color(0xFFD7F56B), AnswerGreen), startY = 0f, endY = size.height)
+        val brush = Brush.verticalGradient(listOf(custom.voice.accent, custom.answer.accent), startY = 0f, endY = size.height)
         Beats.forEachIndexed { i, (delayS, periodS) ->
             // Eased up and down, like the first preview's bars.
             val phase = ((t + delayS) / periodS) % 1f

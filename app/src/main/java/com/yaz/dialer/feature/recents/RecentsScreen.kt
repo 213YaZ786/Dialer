@@ -59,7 +59,7 @@ import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.data.calllog.CallHistory
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.data.contacts.PhoneIndex
-import com.yaz.dialer.feature.call.AnswerGreen
+import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.EmptyZone
@@ -430,7 +430,7 @@ private fun CallLine(
                 if (!call.hidden) {
                     ZoneSurface(shape = CircleShape, onClick = ::callBack, modifier = Modifier.size(44.dp)) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(AppIcons.Call, contentDescription = "Call", tint = AnswerGreen)
+                            Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
                         }
                     }
                 } else {
@@ -447,6 +447,7 @@ private fun CallLine(
             }
             }
         }
+        val answerTint = customColors().answer.accent
         PillMenu(
             menu,
             buildList {
@@ -460,7 +461,7 @@ private fun CallLine(
                     )
                 }
                 if (!call.hidden) {
-                    add(PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, AnswerGreen) { callBack() })
+                    add(PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, answerTint) { callBack() })
                     add(PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, call.number) })
                     add(PillItem(AppIcons.Copy, "Copy number", PillMotion.BOUNCE) { NumberActions.copy(context, call.number) })
                     if (contact == null) {
