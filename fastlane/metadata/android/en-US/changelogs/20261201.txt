@@ -1,0 +1,9 @@
+New
+Paste a number in the dialpad: long press for Android's Paste, or the Paste button when a number is copied.
+Keys and Delete act where the cursor is.
+A number with a wait asks to send its tones during the call.
+
+Fixes
+The typed number shrinks to fit and never moves.
+Lists show their empty state only once read, and keep their place.
+Deleted calls fade while the rest slides up.
