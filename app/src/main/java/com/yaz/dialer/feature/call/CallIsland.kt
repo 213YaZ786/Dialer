@@ -380,11 +380,11 @@ fun CallIsland(
                     Shape.RING -> Ringing(call, photo, twoG, onDecline = { at ->
                         byMe = true
                         haptics.reject()
-                        let(custom.hangUp.accent, WaveKind.STAY, at)
+                        let(custom.hangUpFill.accent, WaveKind.STAY, at)
                         actions.decline(call.id)
                     }, onAnswer = { at ->
                         haptics.firm()
-                        let(custom.answer.accent, WaveKind.SETTLE, at)
+                        let(custom.answerFill.accent, WaveKind.SETTLE, at)
                         actions.answer(call.id)
                         // A video call answered: its screen at once, where the camera starts and the other side is seen.
                         if (call.video) onOpenScreen(IslandSpot(view, spot))
@@ -465,9 +465,9 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
             }
             Text(call.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Round(AppIcons.CallEnd, "Decline", custom.hangUp, modifier = Modifier.width(68.dp).height(54.dp), onClick = onDecline)
+        Round(AppIcons.CallEnd, "Decline", custom.hangUpFill, modifier = Modifier.width(68.dp).height(54.dp), onClick = onDecline)
         Spacer(Modifier.width(10.dp))
-        Round(if (call.video) AppIcons.Videocam else AppIcons.Call, "Answer", custom.answer, modifier = Modifier.width(68.dp).height(54.dp), onClick = onAnswer)
+        Round(if (call.video) AppIcons.Videocam else AppIcons.Call, "Answer", custom.answerFill, modifier = Modifier.width(68.dp).height(54.dp), onClick = onAnswer)
     }
 }
 
@@ -530,9 +530,9 @@ private fun Open(state: CallsState, call: CallInfo, photo: String?, actions: Cal
                 val target = if (speaker) AudioRoute.Kind.EARPIECE else AudioRoute.Kind.SPEAKER
                 state.routes.firstOrNull { it.kind == target }?.let(actions::route)
             }
-            Round(AppIcons.CallEnd, "Hang up", custom.hangUp, modifier = wide) { at ->
+            Round(AppIcons.CallEnd, "Hang up", custom.hangUpFill, modifier = wide) { at ->
                 haptics.reject()
-                onWave(custom.hangUp.accent, WaveKind.STAY, at)
+                onWave(custom.hangUpFill.accent, WaveKind.STAY, at)
                 actions.hangUp(call.id)
             }
         }

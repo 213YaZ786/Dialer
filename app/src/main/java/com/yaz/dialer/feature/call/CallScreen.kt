@@ -197,20 +197,20 @@ fun CallScreen(
     // pushed out of reach.
     // Over a saved contact's ground or poster the call screen is dark, its glass and its words light, whatever the theme.
     PosterTheme(saved) {
-    // Answer green and hang up red as the custom colours of the theme the waves are let go in (CustomColors.kt): the
-    // answer's wave is told by its colour, so it is read inside PosterTheme, as IncomingChoice reads it.
+    // Answer green and hang up red as the custom colours of the theme the waves are let go in (CustomColors.kt), the
+    // waves in their buttons' fill: the answer's wave is told by its colour, read inside PosterTheme as IncomingChoice reads it.
     val custom = customColors()
     LaunchedEffect(wave) {
         val w = wave ?: return@LaunchedEffect
         waveProgress.animateTo(1f, motionScheme.defaultSpatialSpec())
-        if (w.color == custom.answer.accent) waveAlpha.animateTo(0f, motionScheme.defaultEffectsSpec())
+        if (w.color == custom.answerFill.accent) waveAlpha.animateTo(0f, motionScheme.defaultEffectsSpec())
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Seeing the person: their picture, one line at the top, the controls folded at the bottom right.
     if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING) && state.secondary == null && !keypadOpen) {
         VideoStage(call, actions)
         VideoCallLayer(state, call, actions, onAddCall = onAddCall, onHangUp = { at ->
-            wave = GlassWave(custom.hangUp.accent, at)
+            wave = GlassWave(custom.hangUpFill.accent, at)
             actions.hangUp(call.id)
         })
         wave?.let { w ->
@@ -375,7 +375,7 @@ fun CallScreen(
                         onKeypad = { onKeypad(true) },
                         onAddCall = onAddCall,
                         onHangUp = { at ->
-                            wave = GlassWave(custom.hangUp.accent, at)
+                            wave = GlassWave(custom.hangUpFill.accent, at)
                             actions.hangUp(call.id)
                         }
                     )
@@ -828,7 +828,7 @@ private fun SimChooser(call: CallInfo, actions: CallStore) {
             }
         }
         Spacer(Modifier.height(24.dp))
-        BigButton(AppIcons.CallEnd, "Cancel", customColors().hangUp) {
+        BigButton(AppIcons.CallEnd, "Cancel", customColors().hangUpFill) {
             actions.hangUp(call.id)
         }
     }
@@ -874,7 +874,7 @@ private fun InCallKeypad(onTone: (Char?) -> Unit, onHide: () -> Unit, onHangUp: 
         val keySide = keypadKeySide()
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Top) {
             Spacer(Modifier.width(keySide))
-            Box(Modifier.width(keySide).wrapContentWidth(unbounded = true)) { BigButton(AppIcons.CallEnd, "Hang up", customColors().hangUp, size = keySide, onClick = onHangUp) }
+            Box(Modifier.width(keySide).wrapContentWidth(unbounded = true)) { BigButton(AppIcons.CallEnd, "Hang up", customColors().hangUpFill, size = keySide, onClick = onHangUp) }
             Box(Modifier.width(keySide).wrapContentWidth(unbounded = true)) { CallControl(AppIcons.Dialpad, "Hide", on = true, onClick = onHide) }
         }
     }

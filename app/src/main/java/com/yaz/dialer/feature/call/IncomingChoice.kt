@@ -103,7 +103,7 @@ fun IncomingChoice(
         if (chosen != null) return
         chosen = answer
         haptics.done()
-        onWave(GlassWave(if (answer) custom.answer.accent else custom.hangUp.accent, if (answer) answerAt else declineAt))
+        onWave(GlassWave(if (answer) custom.answerFill.accent else custom.hangUpFill.accent, if (answer) answerAt else declineAt))
         scope.launch {
             // The other one melts away while the chosen one swells.
             val other = if (answer) declineFade else answerFade
@@ -133,7 +133,7 @@ fun IncomingChoice(
             CallControl(AppIcons.CallEnd, "End & answer", on = false, order = 2, onClick = {
                 if (chosen == null) {
                     chosen = true
-                    onWave(GlassWave(custom.answer.accent, answerAt))
+                    onWave(GlassWave(custom.answerFill.accent, answerAt))
                     onEndAndAnswer()
                 }
             })
@@ -157,8 +157,8 @@ fun IncomingChoice(
         GlassCallButton(
             icon = AppIcons.CallEnd,
             label = "Decline",
-            color = custom.hangUp.accent,
-            contentColor = custom.hangUp.onAccent,
+            color = custom.hangUpFill.accent,
+            contentColor = custom.hangUpFill.onAccent,
             size = 88.dp,
             swell = declineSwell.value,
             fade = declineFade.value,
@@ -168,8 +168,8 @@ fun IncomingChoice(
         GlassCallButton(
             icon = AppIcons.Call,
             label = if (onEndAndAnswer != null) "Hold & answer" else "Answer",
-            color = custom.answer.accent,
-            contentColor = custom.answer.onAccent,
+            color = custom.answerFill.accent,
+            contentColor = custom.answerFill.onAccent,
             size = 88.dp,
             swell = answerSwell.value * (1f + 0.04f * breath),
             fade = answerFade.value,

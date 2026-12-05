@@ -83,8 +83,8 @@ fun SosButton(onCall: (String) -> Unit) {
     val lift by animateFloatAsState(if (holding) 1.08f else 1f, motion.fastSpatialSpec(), label = "sos")
     val glass = LocalGlass.current
     val shape = CircleShape
-    // Held, filled in hang up red as the theme's custom colour: its accent under its onAccent (CustomColors.kt).
-    val hangUp = customColors().hangUp
+    // Held, filled in hang up red, the fill's roles: its accent under its onAccent (CustomColors.kt).
+    val hangUp = customColors().hangUpFill
 
     Box(
         contentAlignment = Alignment.Center,

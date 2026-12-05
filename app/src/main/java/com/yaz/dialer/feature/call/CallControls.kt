@@ -737,7 +737,7 @@ internal fun EndCallButton(
     onClick: () -> Unit
 ) {
     // Hang up red as the theme's custom colour: filled, its accent under its onAccent.
-    val hangUp = customColors().hangUp
+    val hangUp = customColors().hangUpFill
     val color = hangUp.accent
     val glass = LocalGlass.current
     val tinted = rememberTinted(glass, color.copy(alpha = 0.66f))

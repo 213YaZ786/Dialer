@@ -768,7 +768,7 @@ private fun Keys(
         ) {
             Spacer(Modifier.size(keySide))
             // No halo around it, as the call screen's buttons: the glass lives inside its shape.
-            GlassCallButton(icon = AppIcons.Call, label = "Call", color = customColors().answer.accent, contentColor = customColors().answer.onAccent, size = keySide, onClick = onCall)
+            GlassCallButton(icon = AppIcons.Call, label = "Call", color = customColors().answerFill.accent, contentColor = customColors().answerFill.onAccent, size = keySide, onClick = onCall)
             // Backspace: a tap takes the last digit, held it clears the number.
             val glass = LocalGlass.current
             val base = Modifier.size(keySide).clip(CircleShape)

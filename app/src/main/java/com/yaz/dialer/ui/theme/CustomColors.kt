@@ -139,10 +139,14 @@ class CustomColors(
     val protectedNetwork: ColorRoles,
     /** An old network, 3G (0xFFE37400). */
     val oldNetwork: ColorRoles,
-    /** Answer green, the colour every phone uses (0xFF1E8E3E), never harmonized, at the light tones in every theme. */
+    /** Answer green, the colour every phone uses (0xFF1E8E3E), never harmonized, at the theme's tones: tints on the surface. */
     val answer: ColorRoles,
-    /** Hang up red (0xFFC5221F), never harmonized, at the light tones in every theme. */
+    /** Hang up red (0xFFC5221F), never harmonized, at the theme's tones: tints on the surface. */
     val hangUp: ColorRoles,
+    /** Answer green at the light tones in every theme: filled containers (accent) under their icon (onAccent). */
+    val answerFill: ColorRoles,
+    /** Hang up red at the light tones in every theme: filled containers (accent) under their icon (onAccent). */
+    val hangUpFill: ColorRoles,
     /** The top of the voice's waves, a light yellow over answer green (0xFFD7F56B). */
     val voice: ColorRoles
 )
@@ -161,11 +165,14 @@ fun customColors(): CustomColors {
             oldNetwork = roles(0xFFE37400),
             // MaterialColors' harmonization is opt-in, a helper the app calls for each colour it chooses to shift
             // (Color.md, "Harmonize a color with colorPrimary"); answer and hang up opt out: a call's convention, not a
-            // brand hue, green and red in every theme as Google Phone keeps them. Their seed hue kept, their roles at
-            // the light tones (accent 40 under onAccent 100) by night too, so the fills stay saturated under a white icon.
+            // brand hue, green and red in every theme as Google Phone keeps them. Their seed hue kept; as tints on the
+            // surface at the theme's tones (accent 80 by night, readable on dark grounds), as fills at the light tones
+            // (accent 40 under onAccent 100) by night too, so a filled button stays saturated under a white icon.
             // https://raw.githubusercontent.com/material-components/material-components-android/master/docs/theming/Color.md#L456-L470
-            answer = getColorRoles(0xFF1E8E3E.toInt(), isLightTheme = true),
-            hangUp = getColorRoles(0xFFC5221F.toInt(), isLightTheme = true),
+            answer = getColorRoles(0xFF1E8E3E.toInt(), isLightTheme),
+            hangUp = getColorRoles(0xFFC5221F.toInt(), isLightTheme),
+            answerFill = getColorRoles(0xFF1E8E3E.toInt(), isLightTheme = true),
+            hangUpFill = getColorRoles(0xFFC5221F.toInt(), isLightTheme = true),
             voice = roles(0xFFD7F56B)
         )
     }

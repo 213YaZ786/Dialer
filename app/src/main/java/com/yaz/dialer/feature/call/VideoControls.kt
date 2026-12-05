@@ -101,8 +101,8 @@ fun VideoCallLayer(
                 GlassCallButton(
                     icon = AppIcons.CallEnd,
                     label = "Hang up",
-                    color = customColors().hangUp.accent,
-                    contentColor = customColors().hangUp.onAccent,
+                    color = customColors().hangUpFill.accent,
+                    contentColor = customColors().hangUpFill.onAccent,
                     size = VideoButton,
                     labelShown = false,
                     onCenter = { hangUpAt = it },
