@@ -49,6 +49,7 @@ import com.yaz.dialer.core.dial.Person
 import com.yaz.dialer.core.dial.T9
 import com.yaz.dialer.data.calllog.CallHistory
 import com.yaz.dialer.data.contacts.PhoneBook
+import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.feature.call.AnswerGreen
 import com.yaz.dialer.feature.contacts.NumberChooser
@@ -78,10 +79,15 @@ import org.koin.compose.koinInject
 @Composable
 fun FavoritesScreen(
     query: String, padding: PaddingValues, onOpenNumber: (String) -> Unit,
-    // The phone's contacts and call log as the stores read them; a screenshot test gives fixed ones here, the phone's
-    // stores being empty on the JVM, as Contacts' ListScreen takes `all`.
-    entries: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value,
-    calls: List<com.yaz.dialer.core.calllog.CallEntry> = koinInject<CallHistory>().entries.collectAsState().value
+    // The phone's contacts and call log as the stores read them, each null until its first read is back (the call log
+    // read as nothing when it is not allowed); a screenshot test gives fixed ones here, the phone's stores being empty on
+    // the JVM, as Contacts' ListScreen takes `all`.
+    entries: List<com.yaz.dialer.core.dial.PhoneEntry>? = koinInject<PhoneBook>().let { b ->
+        b.entries.collectAsState().value.takeIf { b.loaded.collectAsState().value }
+    },
+    calls: List<com.yaz.dialer.core.calllog.CallEntry>? = koinInject<CallHistory>().let { h ->
+        h.entries.collectAsState().value.takeIf { h.loaded.collectAsState().value || !h.canRead() }
+    }
 ) {
     val book: PhoneBook = koinInject()
     val history: CallHistory = koinInject()
@@ -91,9 +97,9 @@ fun FavoritesScreen(
         history.refresh()
     }
     val prefs by settings.settings.collectAsState()
-    val people = remember(entries) { People.of(entries) }
+    val people = remember(entries) { People.of(entries.orEmpty()) }
     val favorites = remember(people) { people.filter { it.starred } }
-    val frequents = remember(calls, people) { Frequents.of(calls, people, System.currentTimeMillis()) }
+    val frequents = remember(calls, people) { Frequents.of(calls.orEmpty(), people, System.currentTimeMillis()) }
     val context = LocalContext.current
 
     // The query of the one search; a frequent number is found by its digits, a saved one by its name too.
@@ -112,6 +118,14 @@ fun FavoritesScreen(
     // The scroll state goes up to MainTabs: the header's drag and the dock's drag scroll this list.
     val handUp = LocalTabScroll.current
     LaunchedEffect(listState) { handUp?.invoke(listState) }
+    // Until both reads are back, the mark as Recents shows it while the call log loads; the empty state only once they
+    // are back and empty, as LineageOS Dialer's ContactsFragment shows its empty view only in onLoadFinished
+    // (Apache-2.0, The Android Open Source Project).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLoadFinished
+    if (entries == null || calls == null) {
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { LoadingMark(size = 72.dp) }
+        return
+    }
     if (favorites.isEmpty() && frequents.isEmpty()) {
         // Each empty state one line, on the kit's EmptyZone (an empty message draws nothing), as Frontr's views say only
         // their state (requests.md point 42; Suite U2). No action: a favourite is starred in Contacts.

@@ -152,6 +152,8 @@ fun RecentsScreen(
     val settingsStore: com.yaz.dialer.data.settings.SettingsStore = koinInject()
     val settings by settingsStore.settings.collectAsState()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // The list's items come and go on the theme's motion scheme (its animateItem below).
+    val motionScheme = MaterialTheme.motionScheme
     // Seen once the tab has been in front a moment: the dots then shrink
     // away and the system's missed call notification goes.
     LaunchedEffect(visible, entries) {
@@ -222,13 +224,23 @@ fun RecentsScreen(
                                     )
                                 }
                             }
+                            // A deleted group fades out and the cards under it slide up (back down on Undo), each keyed
+                            // item by LazyItemScope.animateItem on the theme's MotionScheme.expressive() specs: the fades
+                            // on defaultEffectsSpec, the moves on defaultSpatialSpec (Apache-2.0, The Android Open Source
+                            // Project).
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyItemScope.kt#animateItem
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
                             sections.forEach { section ->
                                 item(key = "day/${section.day}") {
                                     Text(
                                         dayLabel(section.day),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.primary,
-                                        modifier = wide.padding(start = 8.dp, top = 12.dp, bottom = 2.dp)
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                            placementSpec = motionScheme.defaultSpatialSpec(),
+                                            fadeOutSpec = motionScheme.defaultEffectsSpec()
+                                        ).then(wide).padding(start = 8.dp, top = 12.dp, bottom = 2.dp)
                                     )
                                 }
                                 val line: @Composable (CallGroup, Modifier) -> Unit = { group, m ->
@@ -241,11 +253,30 @@ fun RecentsScreen(
                                         even = columns > 1
                                     )
                                 }
+                                // Each card, or each row of cards, its own animateItem on the theme's MotionScheme
+                                // specs, as the day above it.
+                                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyItemScope.kt#animateItem
+                                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                                // not ported: animateItem (Compose's own, called with the scheme's specs), expressive (the theme's MotionScheme.expressive(), Theme.kt)
                                 if (columns == 1) {
-                                    items(section.groups, key = { "call/${it.first.id}" }) { group -> line(group, wide) }
+                                    items(section.groups, key = { "call/${it.first.id}" }) { group ->
+                                        line(group, Modifier.animateItem(
+                                            fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                            placementSpec = motionScheme.defaultSpatialSpec(),
+                                            fadeOutSpec = motionScheme.defaultEffectsSpec()
+                                        ).then(wide))
+                                    }
                                 } else {
                                     items(section.groups.chunked(columns), key = { row -> "call/${row.first().first.id}" }) { row ->
-                                        CardRow(row, cell, gap, id = { it.first.id }, card = line)
+                                        CardRow(
+                                            row, cell, gap, id = { it.first.id },
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                                placementSpec = motionScheme.defaultSpatialSpec(),
+                                                fadeOutSpec = motionScheme.defaultEffectsSpec()
+                                            ),
+                                            card = line
+                                        )
                                     }
                                 }
                             }

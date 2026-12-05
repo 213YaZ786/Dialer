@@ -47,11 +47,11 @@ import com.yaz.dialer.ui.component.ChoiceDialog
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.Person
 import com.yaz.dialer.data.contacts.PhoneBook
+import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.feature.call.AnswerGreen
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.EmptyZone
-import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.PillItem
 import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
@@ -76,9 +76,11 @@ import org.koin.compose.koinInject
 @Composable
 fun ContactsScreen(
     query: String, padding: PaddingValues, onOpenNumber: (String) -> Unit,
-    // The phone's contacts as the store reads them; a screenshot test gives fixed ones here, the phone's store being
-    // empty on the JVM, as Contacts' ListScreen takes `all`.
-    entries: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value
+    // The phone's contacts as the store reads them, null until its first read is back; a screenshot test gives fixed
+    // ones here, the phone's store being empty on the JVM, as Contacts' ListScreen takes `all`.
+    entries: List<com.yaz.dialer.core.dial.PhoneEntry>? = koinInject<PhoneBook>().let { b ->
+        b.entries.collectAsState().value.takeIf { b.loaded.collectAsState().value }
+    }
 ) {
     val book: PhoneBook = koinInject()
     val haptics = rememberHaptics()
@@ -100,7 +102,7 @@ fun ContactsScreen(
         onRefused = { haptics.reject() }
     ) { allowed = book.canRead() }
     LaunchedEffect(allowed) { if (allowed) book.refresh() }
-    val people = remember(entries) { People.of(entries) }
+    val people = remember(entries) { People.of(entries.orEmpty()) }
     val shown = remember(people, query) { People.search(people, query) }
     val context = LocalContext.current
     val list = rememberLazyListState()
@@ -124,6 +126,11 @@ fun ContactsScreen(
             return
         }
         when {
+            // Until the first read is back, the mark as Recents shows it while the call log loads; "No contacts yet"
+            // only once it is back and empty, as LineageOS Dialer's ContactsFragment shows its empty view only in
+            // onLoadFinished (Apache-2.0, The Android Open Source Project).
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLoadFinished
+            entries == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { LoadingMark(size = 72.dp) }
             people.isEmpty() -> EmptyZone(
                 title = "No contacts yet",
                 message = "",
@@ -141,10 +148,15 @@ fun ContactsScreen(
                 // A long list gets the letters at its edge to jump through it.
                 val rail = query.isBlank() && shown.size >= RAIL_FROM
                 val scope = rememberCoroutineScope()
+                // The list never resizes: the rail's room is kept on both sides whether the letters show or not, so the
+                // cards stay centred under the title and a typed letter moves nothing, as LineageOS Dialer's list keeps
+                // match_parent while its FastScroller is drawn over it, shown or gone (Apache-2.0, The Android Open
+                // Source Project).
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/res/layout/fragment_contacts.xml
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = PageGutter, end = if (rail) 40.dp else PageGutter, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding()),
+                    contentPadding = PaddingValues(start = RAIL_ROOM, end = RAIL_ROOM, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -185,6 +197,9 @@ fun ContactsScreen(
 
 /** From this many contacts, the letters stand at the edge of the list. */
 private const val RAIL_FROM = 12
+
+/** The list's room on each side: the letter rail's (its 28 dp letters and 6 dp from the edge) with a gap, shown or not. */
+private val RAIL_ROOM = 40.dp
 
 /** The letter a name files under; digits and signs under #. */
 private fun initialOf(name: String): String =

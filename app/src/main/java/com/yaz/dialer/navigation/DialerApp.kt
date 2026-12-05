@@ -101,7 +101,6 @@ import com.yaz.dialer.feature.favorites.FavoritesScreen
 import com.yaz.dialer.feature.recents.NumberScreen
 import com.yaz.dialer.feature.recents.RecentsScreen
 import com.yaz.dialer.core.calllog.CallKind
-import com.yaz.dialer.core.calllog.Frequents
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.feature.main.TabFrame
@@ -250,7 +249,9 @@ internal fun MainTabs(
     shownCalls: List<com.yaz.dialer.core.calllog.CallEntry>? = koinInject<CallHistory>().let { h ->
         h.entries.collectAsState().value.takeIf { h.loaded.collectAsState().value }
     },
-    contacts: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value
+    contacts: List<com.yaz.dialer.core.dial.PhoneEntry>? = koinInject<PhoneBook>().let { b ->
+        b.entries.collectAsState().value.takeIf { b.loaded.collectAsState().value }
+    }
 ) {
     val tabs = TopDestination.entries
     val store: SettingsStore = koinInject()
@@ -328,11 +329,9 @@ internal fun MainTabs(
     // Phone's single search menu over its ViewPager, whose query goes to the current tab (activity_main.xml
     // main_menu; MainActivity.kt onSearchTextChangedListener and the page change,
     // https://github.com/FossifyOrg/Phone), and as our Contacts' ListScreen (one TabFrame around the pager).
-    // The pill shows only where its tab has something to search, as each tab's own search did.
+    // The pill shows on every tab, whatever the tab holds.
     var query by rememberSaveable { mutableStateOf("") }
-    val people = remember(contacts) { People.of(contacts) }
-    val frequents = remember(calls, people) { Frequents.of(calls, people, System.currentTimeMillis()) }
-    val callsLoaded = shownCalls != null
+    val people = remember(contacts) { People.of(contacts.orEmpty()) }
 
     // The missed call notification and the phone's "call history" links
     // open Recents.
@@ -448,10 +447,14 @@ internal fun MainTabs(
         // the current page. Compose Pager, https://developer.android.com/develop/ui/compose/layouts/pager
         val pages: @Composable (Modifier) -> Unit = { modifier ->
             val tab = tabs[pager.currentPage]
-            val searchHint: String? = when (tab) {
-                TopDestination.FAVORITES -> "Search favorites".takeIf { people.any { it.starred } || frequents.isNotEmpty() }
-                TopDestination.RECENTS -> "Search calls".takeIf { callsLoaded && calls.isNotEmpty() }
-                TopDestination.CONTACTS -> "Search ${people.size} contacts".takeIf { people.isNotEmpty() }
+            // The search row stands on every tab whatever its page holds, as LineageOS Dialer's MainToolbar keeps its
+            // searchBar on every tab and only changes its hint (Apache-2.0, The Android Open Source Project): no list
+            // moves when a tab fills, nor at half a swipe.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/main/impl/toolbar/MainToolbar.java#searchBar
+            val searchHint: String = when (tab) {
+                TopDestination.FAVORITES -> "Search favorites"
+                TopDestination.RECENTS -> "Search calls"
+                TopDestination.CONTACTS -> if (people.isEmpty()) "Search contacts" else "Search ${people.size} contacts"
             }
             Box(
                 modifier.graphicsLayer {
@@ -466,18 +469,16 @@ internal fun MainTabs(
                         onOpenSettings = onOpenSettings,
                         scroll = tabScroll[pager.currentPage],
                         controls = {
-                            searchHint?.let { hint ->
-                                Row(
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter, vertical = 6.dp)
-                                ) {
-                                    SearchPill(
-                                        query, { query = it },
-                                        hint = hint,
-                                        modifier = Modifier.widthIn(max = 560.dp).weight(1f, fill = false).fillMaxWidth(),
-                                        floating = true
-                                    )
-                                }
+                            Row(
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter, vertical = 6.dp)
+                            ) {
+                                SearchPill(
+                                    query, { query = it },
+                                    hint = searchHint,
+                                    modifier = Modifier.widthIn(max = 560.dp).weight(1f, fill = false).fillMaxWidth(),
+                                    floating = true
+                                )
                             }
                         }
                     ) { padding ->
@@ -493,8 +494,10 @@ internal fun MainTabs(
                             val handUp = remember(page) { { state: ScrollableState -> tabScroll[page] = state } }
                             CompositionLocalProvider(LocalTabScroll provides handUp) {
                                 when (tabs[page]) {
+                                    // Favorites waits for both reads; a call log it may not read counts as read, empty.
                                     TopDestination.FAVORITES -> FavoritesScreen(
-                                        query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts, calls = calls
+                                        query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts,
+                                        calls = shownCalls ?: emptyList<com.yaz.dialer.core.calllog.CallEntry>().takeIf { !history.canRead() }
                                     )
                                     TopDestination.RECENTS -> RecentsScreen(
                                         visible = pager.settledPage == page && dialpad == null && !showWelcome,
@@ -502,7 +505,7 @@ internal fun MainTabs(
                                         padding = padding,
                                         onOpenNumber = onOpenNumber,
                                         calls = shownCalls,
-                                        contacts = contacts
+                                        contacts = contacts.orEmpty()
                                     )
                                     TopDestination.CONTACTS -> ContactsScreen(
                                         query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts

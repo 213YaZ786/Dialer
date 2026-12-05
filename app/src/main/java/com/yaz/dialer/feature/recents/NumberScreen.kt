@@ -30,9 +30,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.ShapeDefaults
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -123,10 +127,11 @@ fun NumberScreen(
     var askPrefix by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val pageScroll = rememberScrollState()
+    // The page is a lazy list so the rhythm and each call of the history come and go by animateItem (below).
+    val pageList = rememberLazyListState()
     FloatingFrame(
         bottom = 0.dp,
-        scroll = pageScroll,
+        scroll = pageList,
         // No back arrow: the system back leaves (Frontr's pages, the user 2026-12-02; ui-rules 25). The empty top keeps
         // the page clear of the status bar.
         // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/search/SearchScreen.kt#SearchScreen
@@ -142,14 +147,21 @@ fun NumberScreen(
         // AndroidOverscroll.kt, StretchOverscrollNode), so the light stays still and no bare band shows above it. It leaves with
         // the scroll, read from the scroll state in the draw phase, never from the overscroll.
         Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().graphicsLayer { translationY = -pageScroll.value.toFloat() }) {
+        // The light leaves with the page's first item, as far as it has scrolled; once that item has gone, the light,
+        // shorter than it, is gone too.
+        Box(Modifier.fillMaxWidth().graphicsLayer {
+            if (pageList.firstVisibleItemIndex == 0) translationY = -pageList.firstVisibleItemScrollOffset.toFloat() else alpha = 0f
+        }) {
             HeroGlow(contact?.photo, height = padding.calculateTopPadding() + 180.dp, color = color?.let { androidx.compose.ui.graphics.Color(it) })
         }
-        Column(Modifier.fillMaxSize().verticalScroll(pageScroll),horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        // The page's readable column, centred, the gutter on both sides; its items come and go on the theme's motion.
+        val column = Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = PageGutter)
+        val motionScheme = MaterialTheme.motionScheme
+        LazyColumn(state = pageList, modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            item(key = "person") {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(top = padding.calculateTopPadding()).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = PageGutter)
+                modifier = Modifier.padding(top = padding.calculateTopPadding()).then(column)
             ) {
                 Spacer(Modifier.height(8.dp))
                 val settingsStore: com.yaz.dialer.data.settings.SettingsStore = koinInject()
@@ -224,7 +236,22 @@ fun NumberScreen(
                     }
                 }
 
-                if (calls.size > 1) {
+            }
+            }
+
+            // The rhythm, the history's title, each call and the delete button come and go by LazyItemScope.animateItem
+            // on the theme's MotionScheme.expressive() specs, the fades on defaultEffectsSpec, the moves on
+            // defaultSpatialSpec: deleting the second last call fades the rhythm out while the history slides up, a
+            // deleted call fades while the calls under it slide up (Apache-2.0, The Android Open Source Project).
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyItemScope.kt#animateItem
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+            // not ported: animateItem (Compose's own, called with the scheme's specs), expressive (the theme's MotionScheme.expressive(), Theme.kt)
+            if (calls.size > 1) item(key = "rhythm") {
+                Column(Modifier.animateItem(
+                    fadeInSpec = motionScheme.defaultEffectsSpec(),
+                    placementSpec = motionScheme.defaultSpatialSpec(),
+                    fadeOutSpec = motionScheme.defaultEffectsSpec()
+                ).then(column)) {
                     Spacer(Modifier.height(16.dp))
                     val rhythm = remember(calls) { Rhythms.of(calls, System.currentTimeMillis()) }
                     Box(Modifier.fillMaxWidth()) {
@@ -233,36 +260,61 @@ fun NumberScreen(
                         }
                     }
                 }
+            }
 
-                if (calls.isNotEmpty()) {
-                    Spacer(Modifier.height(28.dp))
-                    Text(
-                        "History",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp)
-                    )
-                    // A card on the page: Material 3's extra large corner (ShapeDefaults,
-                    // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
-                    ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            calls.forEachIndexed { i, call ->
+            if (calls.isNotEmpty()) {
+                item(key = "history") {
+                    Column(Modifier.animateItem(
+                        fadeInSpec = motionScheme.defaultEffectsSpec(),
+                        placementSpec = motionScheme.defaultSpatialSpec(),
+                        fadeOutSpec = motionScheme.defaultEffectsSpec()
+                    ).then(column)) {
+                        Spacer(Modifier.height(28.dp))
+                        Text(
+                            "History",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp)
+                        )
+                    }
+                }
+                // One card on the page, Material 3's extra large corner, cut into one item per call by segmentedShapes
+                // (below this screen), its rows between dividers as before.
+                itemsIndexed(calls, key = { _, call -> "call/${call.id}" }) { i, call ->
+                    Box(Modifier.animateItem(
+                        fadeInSpec = motionScheme.defaultEffectsSpec(),
+                        placementSpec = motionScheme.defaultSpatialSpec(),
+                        fadeOutSpec = motionScheme.defaultEffectsSpec()
+                    ).then(column)) {
+                        ZoneSurface(shape = segmentedShapes(i, calls.size), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(top = if (i == 0) 6.dp else 0.dp, bottom = if (i == calls.lastIndex) 6.dp else 0.dp)) {
                                 if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                                 HistoryRow(call, blockedWhy(context, call, prefixes)) { undo.delete(listOf(call.id)) }
                             }
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    QuietButton(onClick = { confirmDelete = true }) {
-                        Icon(AppIcons.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Delete this history")
+                }
+                item(key = "delete") {
+                    Column(Modifier.animateItem(
+                        fadeInSpec = motionScheme.defaultEffectsSpec(),
+                        placementSpec = motionScheme.defaultSpatialSpec(),
+                        fadeOutSpec = motionScheme.defaultEffectsSpec()
+                    ).then(column), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spacer(Modifier.height(16.dp))
+                        QuietButton(onClick = { confirmDelete = true }) {
+                            Icon(AppIcons.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Delete this history")
+                        }
                     }
                 }
-                Spacer(Modifier.height(24.dp))
             }
+            item(key = "end") {
+                Column {
+                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                }
             }
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
         }
     }
@@ -301,6 +353,26 @@ fun NumberScreen(
             },
             dismissButton = { QuietButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
+    }
+}
+
+/**
+ * The shape of the call at [index] of [count] in the history's one card, as Material 3's
+ * ListItemDefaults.segmentedShapes gives a segmented list's items theirs: a single item takes all four corners of the
+ * override shape, the first its top corners, the last its bottom corners, those between the default shape. Here the
+ * override shape is the card's ShapeDefaults.ExtraLarge and the default shape that same shape with no corners, with no
+ * gap between the items (Material's SegmentedGap and small inner corners would split the card the page keeps whole).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ListItemDefaults.kt#segmentedShapes
+ * not ported: remember (a plain function here, its shapes made at once), ListItemShapes (one shape is drawn, no states)
+ */
+private fun segmentedShapes(index: Int, count: Int): Shape {
+    val overrideShape: CornerBasedShape = ShapeDefaults.ExtraLarge
+    val defaultBaseShape: CornerBasedShape = overrideShape.copy(all = ZeroCornerSize)
+    return when {
+        count == 1 -> overrideShape
+        index == 0 -> defaultBaseShape.copy(topStart = overrideShape.topStart, topEnd = overrideShape.topEnd)
+        index == count - 1 -> defaultBaseShape.copy(bottomStart = overrideShape.bottomStart, bottomEnd = overrideShape.bottomEnd)
+        else -> defaultBaseShape
     }
 }
 

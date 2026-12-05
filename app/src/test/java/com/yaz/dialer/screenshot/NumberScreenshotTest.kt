@@ -1,8 +1,9 @@
 package com.yaz.dialer.screenshot
 
 import android.Manifest
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.feature.recents.NumberScreen
 import com.yaz.dialer.navigation.ReadableScroll
@@ -41,13 +42,14 @@ class NumberScreenshotTest : ScreenshotBase() {
         if (edge) captureEdge(name, interact = interact, held = true, body = body) else capture(name, plain = plain, held = true, body = body)
     }
 
-    // The page scrolled to its end, so the history's rows show: Compose's performScrollTo brings a node of a scrolling
-    // column into view, its animation running on the test clock, which it requires to advance by itself (it throws with
+    // The page scrolled to its end, so the history's rows show. The page is a lazy list whose last items are not composed
+    // until scrolled to, so Compose's performScrollToNode scrolls the list (its ScrollToIndex action) to the item that
+    // holds the button, its animation running on the test clock, which it requires to advance by itself (it throws with
     // autoAdvance off); the clock is held again once the page rests (these two pages have no missed call ringing).
-    // https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-test/src/commonMain/kotlin/androidx/compose/ui/test/Actions.kt#performScrollTo
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-test/src/commonMain/kotlin/androidx/compose/ui/test/Actions.kt#performScrollToNode
     private fun toHistory() {
         compose.mainClock.autoAdvance = true
-        compose.onNodeWithText("Delete this history").performScrollTo()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Delete this history"))
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
     }

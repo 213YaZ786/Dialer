@@ -37,7 +37,7 @@ class TabsScreenshotTest : ScreenshotBase() {
     private val log get() = Calls.log(compose.activity.packageName)
 
     private fun tabs(
-        name: String, tab: TopDestination, calls: List<CallEntry>?, contacts: List<PhoneEntry>, plain: Boolean = false,
+        name: String, tab: TopDestination, calls: List<CallEntry>?, contacts: List<PhoneEntry>?, plain: Boolean = false,
         edge: Boolean = false
     ) {
         settings.update { it.copy(welcomeSeen = true, dialpadHintSeen = true, lastTab = tab.ordinal) }
@@ -55,6 +55,12 @@ class TabsScreenshotTest : ScreenshotBase() {
 
     @Test
     fun favoritesEmpty() = tabs("tabs_favorites_empty", TopDestination.FAVORITES, emptyList(), emptyList())
+
+    // Before PhoneBook's first read is back (contacts null): the mark, never "No favorites yet", as LineageOS Dialer's
+    // ContactsFragment shows its empty view only in onLoadFinished.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLoadFinished
+    @Test
+    fun favoritesLoading() = tabs("tabs_favorites_loading", TopDestination.FAVORITES, log, null)
 
     // The favourites' and the frequently called names whole at 200 % and on a 360 dp phone, by Frontr's captureEdge
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/ScreenshotBase.kt#captureEdge
