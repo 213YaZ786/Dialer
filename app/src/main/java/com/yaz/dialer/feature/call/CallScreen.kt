@@ -113,6 +113,7 @@ import org.koin.compose.koinInject
 import androidx.compose.runtime.collectAsState
 import com.yaz.dialer.ui.component.BoldButton
 import com.yaz.dialer.ui.component.GlassKeypad
+import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.keypadKeySide
 import androidx.compose.foundation.layout.FlowRow
 import com.yaz.dialer.ui.component.QuietButton
@@ -801,12 +802,17 @@ private fun Ended(call: CallInfo) {
 private fun InCallKeypad(onTone: (Char?) -> Unit, onHide: () -> Unit, onHangUp: () -> Unit) {
     var typed by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The tones typed, one line: headlineSmall is already 24 sp, LineageOS Dialer's dialpad_digits_text_min_size,
+        // so androidx's TextAutoSize.StepBased would have nothing left to shrink; a long code keeps its last digits
+        // inside the sheet, its start cut, as the dialpad's number does.
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#StepBased
         Text(
             typed.ifEmpty { " " },
             style = MaterialTheme.typography.headlineSmall,
             maxLines = 1,
-            overflow = TextOverflow.Visible,
-            modifier = Modifier.padding(bottom = 16.dp)
+            overflow = TextOverflow.StartEllipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter, bottom = 16.dp)
         )
         GlassKeypad(
             onPress = { key ->

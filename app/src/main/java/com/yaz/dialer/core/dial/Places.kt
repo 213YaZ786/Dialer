@@ -39,8 +39,9 @@ object Places {
         // A city when the number has one (landlines); the geocoder gives the country otherwise.
         val area = geocoder.getDescriptionForValidNumber(parsed, locale).takeIf { it.isNotBlank() && it != country }
         val name = if (abroad) listOfNotNull(area, country).joinToString(", ").ifBlank { null } else area
-        // One time zone, or several that agree now; a country spread over several says none.
-        val now = Instant.now()
+        // One time zone, or several that agree now; a country spread over several says none. Now is
+        // System.currentTimeMillis, as CallText's today(): the clock the tests fix, where Instant.now() reads the JDK's.
+        val now = Instant.ofEpochMilli(System.currentTimeMillis())
         val ids = zones.getTimeZonesForNumber(parsed)
             .filter { it != PhoneNumberToTimeZonesMapper.getUnknownTimeZone() }
             .mapNotNull { runCatching { ZoneId.of(it) }.getOrNull() }

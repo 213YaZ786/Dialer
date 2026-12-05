@@ -14,14 +14,26 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.yaz.dialer.core.calllog.CallKind
 import com.yaz.dialer.feature.call.AnswerGreen
 import com.yaz.dialer.ui.icon.AppIcons
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Today's date in the phone's zone, as OpenJDK's LocalDate.now(Clock): the clock's instant read once, taken as a date
+ * in the clock's zone (ofInstant). The instant is System.currentTimeMillis, the time Robolectric's
+ * ShadowSystem.currentTimeMillis fixes in our instrumented package, so every day label reads the tests' clock;
+ * java.time's own now() reads the JDK's clock, which Robolectric never sees.
+ * https://raw.githubusercontent.com/openjdk/jdk/master/src/java.base/share/classes/java/time/LocalDate.java#now
+ * (GPL-2.0 with the Classpath exception: only the mechanism, nothing copied)
+ */
+fun today(): LocalDate = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(ZoneId.systemDefault()).toLocalDate()
+
 /** How a day reads above its calls: Today, Yesterday, Monday, 12 September. */
-fun dayLabel(day: LocalDate, today: LocalDate = LocalDate.now()): String = when {
+fun dayLabel(day: LocalDate, today: LocalDate = today()): String = when {
     day == today -> "Today"
     day == today.minusDays(1) -> "Yesterday"
     day.isAfter(today.minusDays(7)) -> day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())

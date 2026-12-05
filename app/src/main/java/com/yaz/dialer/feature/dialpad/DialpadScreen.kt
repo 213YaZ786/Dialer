@@ -8,6 +8,7 @@ import android.content.Context
 import android.telephony.TelephonyManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -339,14 +343,23 @@ private fun Keys(
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // The digits as LineageOS Dialer's ResizingTextEditText (Apache-2.0, The Android Open Source Project):
+                // drawn at their original size (originalTextSize: displaySmall) while they fit, shrunk to the width
+                // on every change of the text (onTextChanged) and of the width (onSizeChanged), never under
+                // minTextSize (dialpad_digits_text_min_size, 24 sp); ViewUtil.resizeText shrinks only when the text
+                // does not fit. Past the minimum the start is cut, as the EditText keeps its end in view.
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/widget/ResizingTextEditText.java#onTextChanged
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/util/ViewUtil.java#resizeText
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/dialpadview/res/values/dimens.xml#dialpad_digits_text_min_size
+                // In Compose the fit is Text's autoSize, androidx's TextAutoSize.StepBased (Apache-2.0): the largest
+                // size from maxFontSize down to minFontSize that is not ellipsized, measured again on each layout.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#StepBased
+                // not ported: getConstantPreLayoutWidth, isViewLayoutRtl, isRtl, doOnPreDraw, doOnGlobalLayout, areAnimationsDisabled (ViewUtil's other helpers, unrelated to the digits)
+                val digits = MaterialTheme.typography.displaySmall
                 Text(
                     shown,
-                    fontSize = when {
-                        shown.length < 13 -> 38.sp
-                        shown.length < 17 -> 30.sp
-                        else -> 24.sp
-                    },
-                    fontWeight = FontWeight.Normal,
+                    style = digits,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = digits.fontSize),
                     maxLines = 1,
                     overflow = TextOverflow.StartEllipsis,
                     textAlign = TextAlign.Center,
@@ -354,15 +367,25 @@ private fun Keys(
                 )
                 // Emergency numbers say so, in red, before they are dialled.
                 val emergency = remember(number) { isEmergency(context, number) }
-                // Where it rings, and the time there when it is not the same.
-                if (!emergency) com.yaz.dialer.ui.component.PlaceLine(number, known = false, small = true, modifier = Modifier.padding(top = 2.dp))
-                androidx.compose.animation.AnimatedVisibility(visible = emergency) {
-                    Text(
-                        "Emergency call",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
+                // The line under the number always holds one labelLarge line, whatever it shows, and its words only
+                // fade: the number never moves.
+                val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
+                val emergencyAlpha by animateFloatAsState(
+                    if (emergency) 1f else 0f,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "emergency"
+                )
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(top = 2.dp).heightIn(min = lineHeight)) {
+                    // Where it rings, and the time there when it is not the same.
+                    if (!emergency) com.yaz.dialer.ui.component.PlaceLine(number, known = false, small = true)
+                    if (emergency || emergencyAlpha > 0f) {
+                        Text(
+                            "Emergency call",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.graphicsLayer { alpha = emergencyAlpha }
+                        )
+                    }
                 }
                 }
             }

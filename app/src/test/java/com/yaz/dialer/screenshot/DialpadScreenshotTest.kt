@@ -48,4 +48,17 @@ class DialpadScreenshotTest : ScreenshotBase() {
 
     @Test
     fun typedEdge() = pad("dialpad_typed", "56", edge = true)
+
+    // A code longer than the width holds at 24 sp: the digits shrink to LineageOS's minimum, then their start is cut
+    // and their end stays in view, as ResizingTextEditText
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/widget/ResizingTextEditText.java#onTextChanged
+    @Test
+    fun long() = pad("dialpad_long", "*#*#4636#*#*0612345678901")
+
+    @Test
+    fun longEdge() = pad("dialpad_long", "*#*#4636#*#*0612345678901", edge = true)
+
+    // An emergency number: "Emergency call" in red in the line the place holds otherwise, the number where it was.
+    @Test
+    fun emergency() = pad("dialpad_emergency", "112")
 }

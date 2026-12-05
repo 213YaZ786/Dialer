@@ -229,7 +229,7 @@ fun NumberScreen(
                     val rhythm = remember(calls) { Rhythms.of(calls, System.currentTimeMillis()) }
                     Box(Modifier.fillMaxWidth()) {
                         RhythmCard(rhythm) { hour ->
-                            timeLabel(context, java.time.LocalDate.now().atTime(hour, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+                            timeLabel(context, today().atTime(hour, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
                         }
                     }
                 }
