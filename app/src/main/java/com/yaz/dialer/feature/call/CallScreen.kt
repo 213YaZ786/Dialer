@@ -395,10 +395,46 @@ fun CallScreen(
         Canvas(Modifier.matchParentSize()) { drawGlassWave(w, waveProgress.value, waveAlpha.value) }
     }
     }
+    // A call whose wait ";" holds digits back asks for them over every panel, a video call's too, in the screen's own
+    // theme (dark over a saved contact's ground).
+    state.calls.firstOrNull { it.postDialWait != null }?.let { waiting ->
+        PostCharDialog(waiting.id, waiting.postDialWait.orEmpty(), actions)
+    }
     }
 }
 
 private enum class Panel { RINGING, REPLY, SIM, KEYPAD, CONTROLS, ENDED }
+
+/**
+ * The digits after a wait ";" of the number dialled, which Telecom holds until the user answers, asked as LineageOS
+ * InCallUI's PostCharDialogFragment asks them (Apache-2.0, The Android Open Source Project and The LineageOS Project),
+ * shown by InCallActivity's showDialogForPostCharWait: its message (wait_prompt_str and postDialStr) the suite's title
+ * and one line, its positive button Send (postDialContinue(callId, true)), its negative one Don't send, which cancels
+ * the dialog as a tap outside or Back does, and onCancel answers postDialContinue(callId, false): nothing is left
+ * waiting. The dialog is the suite's ZoneAlertDialog, Material 3's AlertDialog in glass: its onDismissRequest, title,
+ * text, confirmButton and dismissButton slots.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/incallui/PostCharDialogFragment.java#onCreateDialog
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/incallui/InCallActivity.java#showDialogForPostCharWait
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AlertDialog.kt#AlertDialog
+ * not ported: onCreateDialog (an AlertDialog.Builder's: the dialog is the suite's ZoneAlertDialog, composed here)
+ * not ported: showDialogForPostCharWait (a FragmentManager's show: CallScreen composes PostCharDialog while a call
+ * holds digits)
+ * not ported: AlertDialog (Material's own, drawn in glass by ZoneAlertDialog)
+ * not ported: onSaveInstanceState (the digits live in CallStore, which outlives the screen)
+ */
+@Composable
+private fun PostCharDialog(callId: Int, postDialStr: String, actions: CallStore) {
+    fun onCancel() = actions.postDialContinue(callId, false)
+    ZoneAlertDialog(
+        onDismissRequest = { onCancel() },
+        title = { Text("Send these tones?") },
+        text = { Text(postDialStr) },
+        confirmButton = {
+            BoldButton(filled = true, onClick = { actions.postDialContinue(callId, true) }) { Text("Send") }
+        },
+        dismissButton = { QuietButton(onClick = { onCancel() }) { Text("Don't send") } }
+    )
+}
 
 /**
  * What is happening, or how long it has lasted, as plain text on the page: it does nothing when

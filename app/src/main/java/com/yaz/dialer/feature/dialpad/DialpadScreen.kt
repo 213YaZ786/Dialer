@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
@@ -108,6 +109,7 @@ import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.ui.component.NetworkChip
 import com.yaz.dialer.ui.component.PageGutter
+import com.yaz.dialer.ui.component.ReadableMinSize
 import com.yaz.dialer.core.dial.Numbers
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.PhoneEntry
@@ -129,7 +131,6 @@ import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
-import java.util.Locale
 import org.koin.compose.koinInject
 
 /**
@@ -157,6 +158,10 @@ fun DialpadScreen(
         PhoneNumberUtils.convertKeypadLettersToDigits(PhoneNumberUtils.replaceUnicodeDigits(data))
     val digits = rememberSaveable(initial, saver = TextFieldState.Saver) { TextFieldState(fillDigitsIfNecessary(initial)) }
     val number by remember(digits) { derivedStateOf { digits.text.toString() } }
+    // The country the app reads numbers in (the network's, else the language's): the digits grouped as it writes
+    // them, and a pasted text searched for a number of it.
+    val iso = remember { Numbers.countryIso(context) }
+    val keyListener = remember(iso) { UnicodeDialerKeyListener(iso) }
     // The cursor shows at a tap on the digits and hides at their end (onClick, keyPressed and afterTextChanged below).
     var cursorVisible by remember { mutableStateOf(false) }
 
@@ -296,6 +301,8 @@ fun DialpadScreen(
         Keys(
             digits = digits,
             number = number,
+            iso = iso,
+            keyListener = keyListener,
             cursorVisible = cursorVisible,
             lit = lit,
             onKey = { key ->
@@ -346,7 +353,7 @@ fun DialpadScreen(
             // place of the selection, through the digits' filter.
             onPaste = {
                 paste(context)?.let { pasted ->
-                    digits.edit { replace(selection.min, selection.max, UnicodeDialerKeyListener.filter(pasted)) }
+                    digits.edit { replace(selection.min, selection.max, keyListener.filter(pasted)) }
                 }
             },
             onVoicemail = { voicemail() },
@@ -429,7 +436,14 @@ fun DialpadScreen(
 // not ported: InterceptPlatformTextInput (Compose's own, called as it is), canShowPasteMenuItem (Compose's toolbar)
 // not ported: BasicTextFieldDecoratorSample (the sample's mail field)
 @Composable
-private fun DigitsEditText(digits: TextFieldState, number: String, iso: String, cursorVisible: Boolean, onClick: () -> Unit) {
+private fun DigitsEditText(
+    digits: TextFieldState,
+    number: String,
+    iso: String,
+    keyListener: InputTransformation,
+    cursorVisible: Boolean,
+    onClick: () -> Unit
+) {
     val context = LocalContext.current
     // The digits as LineageOS's ResizingTextEditText draws them: at their original size (displaySmall) while they
     // fit, shrunk to the width on every change of the text (onTextChanged) and of the width (onSizeChanged), never
@@ -463,7 +477,7 @@ private fun DigitsEditText(digits: TextFieldState, number: String, iso: String, 
         BasicTextField(
             state = digits,
             modifier = Modifier.fillMaxWidth(),
-            inputTransformation = UnicodeDialerKeyListener,
+            inputTransformation = keyListener,
             textStyle = style.copy(
                 fontSize = textSize,
                 color = style.color.takeOrElse { LocalContentColor.current },
@@ -563,14 +577,18 @@ private const val KEYCODE_DEL = '\b'
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/dialer/dialpadview/UnicodeDialerKeyListener.java#filter
 // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/core/java/android/text/method/NumberKeyListener.java#L55-L101
 // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/BasicTextFieldSamples.kt#BasicTextFieldChangeReverseIterationSample
-// Keypad letters become digits only in a vanity number, libphonenumber's isAlphaNumber (three digits first, three
-// letters or more, Apache-2.0): "1-800-FLOWERS" is 18003569377, while "Tel: +33 6 12 34 56 78 (mobile)" keeps its
-// digits and drops its words. LineageOS converts every letter (on keys and on a dial intent's number alike) and
-// cannot tell a label from a vanity number.
+// A number written among words is first looked for by libphonenumber's findNumbers (Apache-2.0), in [defaultRegion]
+// (the country the app reads numbers in, Numbers.countryIso): the first one found keeps its rawString and its
+// post-dial part, the labels around it dropped, so "Tel: +33 6 12 34 56 78 (mobile)" and "+33 6 12 34 56 78 (mobile)"
+// are +33612345678.
+// Only when none is found do keypad letters become digits, and only in a vanity number, libphonenumber's
+// isAlphaNumber (three digits first, three letters or more): "1-800-FLOWERS" is 18003569377. LineageOS converts every
+// letter (on keys and on a dial intent's number alike) and cannot tell a label from a vanity number.
+// https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/src/com/google/i18n/phonenumbers/PhoneNumberUtil.java#findNumbers
 // https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/src/com/google/i18n/phonenumbers/PhoneNumberUtil.java#isAlphaNumber
 // not ported: BasicTextFieldChangeReverseIterationSample (the sample's insert mode)
-// not ported: isAlphaNumber (libphonenumber's own, called as it is)
-private object UnicodeDialerKeyListener : InputTransformation {
+// not ported: findNumbers, isAlphaNumber (libphonenumber's own, called as they are)
+private class UnicodeDialerKeyListener(private val defaultRegion: String) : InputTransformation {
 
     // What a number dialled from here holds, as the dialpad's paste kept: digits, + * # and the pause and wait , ;
     private val CHARACTERS = charArrayOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '*', '#', ',', ';')
@@ -586,14 +604,23 @@ private object UnicodeDialerKeyListener : InputTransformation {
     }
 
     // UnicodeDialerKeyListener#filter: Unicode digits (Arabic-Indic, Persian, Devanagari...) made ASCII by
-    // replaceUnicodeDigits, character for character, letters by convertKeypadLettersToDigits; then DialerKeyListener's
-    // NumberKeyListener#filter keeps the accepted characters, counting down from the end.
+    // replaceUnicodeDigits, character for character. A text without a letter is kept whole, as the model keeps it:
+    // only words need a search. With words, the number found in the text (findNumbers' first match, its rawString)
+    // and what follows it to dial (Android's extractPostDialPortion of the rest: its pauses, waits and their tones,
+    // so "Dial-in: +1 650 253 0000,,123456# (code)" keeps ,,123456#); else a vanity number's letters by
+    // convertKeypadLettersToDigits. Then DialerKeyListener's NumberKeyListener#filter keeps the accepted characters,
+    // counting down from the end.
+    // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/telephony/java/android/telephony/PhoneNumberUtils.java#extractPostDialPortion
+    // https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/src/com/google/i18n/phonenumbers/PhoneNumberUtil.java#findNumbers
+    // not ported: extractPostDialPortion (Android's own, called as it is), findNumbers (libphonenumber's own)
     fun filter(source: String): String {
         val unicode = PhoneNumberUtils.replaceUnicodeDigits(source)
-        val converted = if (PhoneNumberUtil.getInstance().isAlphaNumber(unicode)) {
-            PhoneNumberUtils.convertKeypadLettersToDigits(unicode)
-        } else {
-            unicode
+        val util = PhoneNumberUtil.getInstance()
+        val match = if (unicode.any { it.isLetter() }) util.findNumbers(unicode, defaultRegion).firstOrNull() else null
+        val converted = when {
+            match != null -> match.rawString() + PhoneNumberUtils.extractPostDialPortion(unicode.substring(match.end()))
+            util.isAlphaNumber(unicode) -> PhoneNumberUtils.convertKeypadLettersToDigits(unicode)
+            else -> unicode
         }
         var i = 0
         while (i < converted.length && ok(CHARACTERS, converted[i])) i++
@@ -674,6 +701,8 @@ private fun hasPhoneNumber(clipboard: ClipboardManager?): Boolean = runCatching 
 private fun Keys(
     digits: TextFieldState,
     number: String,
+    iso: String,
+    keyListener: InputTransformation,
     cursorVisible: Boolean,
     lit: Char?,
     onKey: (Char) -> Unit,
@@ -687,17 +716,12 @@ private fun Keys(
     onClear: () -> Unit,
     onCall: () -> Unit
 ) {
-    val context = LocalContext.current
     val haptics = rememberHaptics()
-    val iso = remember {
-        context.getSystemService(TelephonyManager::class.java)?.networkCountryIso?.takeIf { it.isNotBlank() }?.uppercase()
-            ?: Locale.getDefault().country
-    }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 440.dp)) {
         // The number, a field the keys write into. Before anything is typed, Voicemail and SOS stand over it, and Paste
         // when the clipboard holds a phone number; around them a long press is the field's, Android's Paste.
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-            DigitsEditText(digits, number, iso, cursorVisible, onClick)
+            DigitsEditText(digits, number, iso, keyListener, cursorVisible, onClick)
             if (number.isEmpty()) {
                 // Centred, a pill goes under the others when they do not fit (the 200 % font), as the call screen's
                 // status row: https://developer.android.com/develop/ui/compose/layouts/flow
@@ -821,11 +845,18 @@ private fun Suggestions(
     }
     if (typed.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
+            // The hint fits the room the keys and their pills leave (Voicemail, Paste and SOS on two rows at the 200 %
+            // font): Compose's TextAutoSize.StepBased takes the largest size that fits, from its style's size down to
+            // the suite's 14 sp floor, never cut, never an ellipsis.
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#StepBased
+            // not ported: StepBased (Compose's own, called as it is)
+            val style = MaterialTheme.typography.bodyLarge
             Text(
-                "Type a number, or the letters of a name",
-                style = MaterialTheme.typography.bodyLarge,
+                "Type a number or a name",
+                style = style,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize)
             )
         }
         return

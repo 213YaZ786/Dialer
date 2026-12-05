@@ -112,7 +112,8 @@ class CallScreenshotTest : ScreenshotBase() {
         canMerge: Boolean = false,
         outgoing: Boolean = false,
         video: Boolean = false,
-        encrypted: Boolean = false
+        encrypted: Boolean = false,
+        postDialWait: String? = null
     ) = CallInfo(
         id = id,
         phase = phase,
@@ -130,7 +131,8 @@ class CallScreenshotTest : ScreenshotBase() {
         replies = if (canReplyByText) listOf("Can't talk now. What's up?", "I'll call you right back.", "I'll call you later.") else emptyList(),
         outgoing = outgoing,
         video = video,
-        encrypted = encrypted
+        encrypted = encrypted,
+        postDialWait = postDialWait
     )
 
     private fun calls(vararg calls: CallInfo) = CallsState(calls = calls.toList(), route = routes.first(), routes = routes)
@@ -174,6 +176,16 @@ class CallScreenshotTest : ScreenshotBase() {
 
     @Test
     fun active() = screen("call_active", calls(call(1, CallPhase.ACTIVE, ARABIC, Calls.ARABIC_NUMBER, connectedAgo = OVER_AN_HOUR)))
+
+    // The active call reaching a wait ";" (requests.md point 16): the dialog asks whether to send the digits held back,
+    // in a window of its own, so the whole screen is taken, as LineageOS's PostCharDialogFragment shows over its call.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/incallui/PostCharDialogFragment.java#onCreateDialog
+    @Test
+    fun postDialWait() = screen(
+        "call_post_dial",
+        calls(call(1, CallPhase.ACTIVE, ARABIC, Calls.ARABIC_NUMBER, connectedAgo = OVER_AN_HOUR, postDialWait = "1234#")),
+        window = true
+    )
 
     @Test
     fun onHold() = screen("call_hold", calls(call(1, CallPhase.HOLDING, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)))

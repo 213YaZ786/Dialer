@@ -67,7 +67,9 @@ data class CallInfo(
     /** The SIM the call goes over, or -1 when it is not known (or not a SIM's call). */
     val subId: Int = -1,
     /** Answered here, the other side's line not yet connected: shown as "Connecting", not as ringing. */
-    val connecting: Boolean = false
+    val connecting: Boolean = false,
+    /** The digits after a wait ";" of the number dialled, held by Telecom until the user sends them or not; null when none wait. */
+    val postDialWait: String? = null
 ) {
     /** What the screen shows big: the name, else the number. */
     val title: String get() = name?.takeIf { it.isNotBlank() } ?: number
@@ -146,13 +148,29 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     }
     private val ended = HashMap<Int, CallInfo>()
     private val callbacks = HashMap<Int, Call.Callback>()
+    // The digits each call's wait ";" holds back, until the user answers or the call ends.
+    private val postDialWaits = HashMap<Int, String>()
     var controls: Controls? = null
 
     fun add(call: Call) {
         val id = ids.incrementAndGet()
         calls[id] = call
         val callback = object : Call.Callback() {
-            override fun onStateChanged(call: Call, state: Int) = publish()
+            override fun onStateChanged(call: Call, state: Int) {
+                // The call ended: its waiting digits go with it, as PostCharDialogActivity#onDisconnect closes the
+                // question of the call that disconnected.
+                if (state == Call.STATE_DISCONNECTED) postDialWaits.remove(id)
+                publish()
+            }
+            // A wait ";" reached: Telecom holds the rest of the digits until postDialContinue, which the call screen
+            // asks the user for. LineageOS InCallUI's InCallPresenter takes Telecom's Call.Callback#onPostDialWait to
+            // its onPostDialCharWait (Apache-2.0); the DialerCall lookup is the id this callback was made for.
+            // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/telecomm/java/android/telecom/Call.java#L1369-L1378
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/incallui/InCallPresenter.java#L123-L136
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/incallui/PostCharDialogActivity.java#onDisconnect
+            // not ported: onDisconnect (its finish() is the STATE_DISCONNECTED line of onStateChanged above)
+            override fun onPostDialWait(call: Call, remainingPostDialSequence: String) =
+                onPostDialCharWait(id, remainingPostDialSequence)
             override fun onDetailsChanged(call: Call, details: Call.Details) = publish()
             override fun onChildrenChanged(call: Call, children: List<Call>) = publish()
             override fun onParentChanged(call: Call, parent: Call?) = publish()
@@ -173,6 +191,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     fun remove(call: Call) {
         val id = idOf(call) ?: return
         callbacks.remove(id)?.let(call::unregisterCallback)
+        postDialWaits.remove(id)
         // Kept a moment as ended, so the screen can say so instead of
         // vanishing under the user's thumb.
         ended[id] = info(id, call).copy(phase = CallPhase.ENDED)
@@ -265,6 +284,29 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
 
     /** Keypad tones while a key is held, for voice menus. */
     fun tone(id: Int, key: Char?) = calls[id]?.let { if (key == null) it.stopDtmfTone() else it.playDtmfTone(key) }
+
+    /**
+     * A call's wait ";" reached, as LineageOS InCallUI's InCallPresenter#onPostDialCharWait (Apache-2.0): the digits
+     * kept in the call's state, which the call screen asks about. LineageOS opens PostCharDialogActivity when its call
+     * screen is not in front; here the digits wait in the state until the call screen shows.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/incallui/InCallPresenter.java#onPostDialCharWait
+     */
+    private fun onPostDialCharWait(callId: Int, chars: String) {
+        postDialWaits[callId] = chars
+        publish()
+    }
+
+    /**
+     * The user's answer to a wait, as LineageOS InCallUI's TelecomAdapter#postDialContinue (Apache-2.0): the call found
+     * by its id, Telecom told to send the rest of the digits or to drop them; the question goes with the answer.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/incallui/call/TelecomAdapter.java#postDialContinue
+     */
+    fun postDialContinue(callId: Int, proceed: Boolean) {
+        val call = calls[callId] ?: return
+        postDialWaits.remove(callId)
+        call.postDialContinue(proceed)
+        publish()
+    }
 
     /** Takes one person out of the conference to talk to them alone; the others wait on hold. */
     fun split(id: Int) = calls[id]?.splitFromConference()
@@ -364,6 +406,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             encrypted = EncryptedCalls.isEncrypted(context, call),
             video = android.telecom.VideoProfile.isVideo(details.videoState) && call.videoCall != null,
             connecting = connecting,
+            postDialWait = postDialWaits[id],
             subId = details.accountHandle?.let { handle ->
                 runCatching { context.getSystemService(android.telephony.TelephonyManager::class.java).getSubscriptionId(handle) }.getOrNull()
             } ?: -1,

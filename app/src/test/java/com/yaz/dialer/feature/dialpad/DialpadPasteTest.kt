@@ -77,6 +77,35 @@ class DialpadPasteTest : ScreenshotBase() {
         digits().assertInputTextEquals("+33612345678")
     }
 
+    // A number followed by its label alone: libphonenumber's findNumbers finds the number, so the label's letters are
+    // dropped, never read as a vanity number's (isAlphaNumber says yes to it: "mobile" would become 662453). As
+    // PhoneNumberMatcherTest's doTestFindInContext finds a number with words after it, its rawString the number.
+    // https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/test/com/google/i18n/phonenumbers/PhoneNumberMatcherTest.java#assertMatchProperties
+    @Test
+    fun pastedNumberBeforeItsLabel() {
+        dialpad()
+        paste("+33 6 12 34 56 78 (mobile)")
+        digits().assertInputTextEquals("+33612345678")
+    }
+
+    // A conference number with its pauses and code, no word in it: kept whole, as the model keeps what it dials.
+    @Test
+    fun pastedDialStringKeepsItsPauses() {
+        dialpad()
+        paste("+1 650 253 0000,,123456#")
+        digits().assertInputTextEquals("+16502530000,,123456#")
+    }
+
+    // The same among words: the number found, then its post-dial part (Android's extractPostDialPortion of the rest),
+    // the words around them dropped.
+    // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/telephony/java/android/telephony/PhoneNumberUtils.java#extractPostDialPortion
+    @Test
+    fun pastedDialInKeepsItsPauses() {
+        dialpad()
+        paste("Dial-in: +1 650 253 0000,,123456# (code)")
+        digits().assertInputTextEquals("+16502530000,,123456#")
+    }
+
     // Arabic-Indic digits become ASCII digits.
     @Test
     fun pastedUnicodeDigits() {
@@ -85,7 +114,7 @@ class DialpadPasteTest : ScreenshotBase() {
         digits().assertInputTextEquals("123")
     }
 
-    // A vanity number: its letters become the digits of their keys.
+    // A vanity number: no number found in it, so its letters become the digits of their keys.
     @Test
     fun pastedVanityNumber() {
         dialpad()
