@@ -12,12 +12,41 @@ import kotlinx.coroutines.flow.update
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
 import android.os.PersistableBundle
 import android.provider.CallLog
+import android.provider.ContactsContract
+import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+import android.telecom.VideoProfile
+import android.view.Menu
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.content.IntentCompat
+import com.yaz.dialer.feature.call.LocalMenuPane
+import com.yaz.dialer.feature.call.MenuAbove
+import com.yaz.dialer.feature.call.MenuAboveOffset
+import com.yaz.dialer.feature.call.MenuPane
+import com.yaz.dialer.feature.call.menuPane
+import com.yaz.dialer.ui.component.BoldIconButton
+import com.yaz.dialer.ui.component.DropdownMenuGroup
+import com.yaz.dialer.ui.component.DropdownMenuItem
+import com.yaz.dialer.ui.component.DropdownMenuItemContent
+import com.yaz.dialer.ui.component.GlassMenu
+import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
+import com.yaz.dialer.ui.component.SubmenuHeader
+import com.yaz.dialer.ui.component.ValueMenuItem
 import android.telephony.CarrierConfigManager
 import android.telephony.PhoneNumberFormattingTextWatcher
 import android.telephony.PhoneNumberUtils
@@ -64,6 +93,7 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ShapeDefaults
@@ -278,7 +308,9 @@ fun DialpadScreen(
         }
         if (placed()) onClose() else haptics.reject()
     }
-    fun call(target: String) {
+    // [extras]: the call's extras as CallIntentBuilder's build gives them (the account, the subject, the video state),
+    // handed by Dialing.call to Telecom's placeCall as the model's TelecomUtil.placeCall hands its intent's extras.
+    fun call(target: String, extras: Bundle = Bundle()) {
         if (T9.clean(target).isEmpty()) {
             haptics.reject()
             return
@@ -287,7 +319,7 @@ fun DialpadScreen(
             onClose()
             return
         }
-        place { Dialing.call(context, target) }
+        place { Dialing.call(context, target, extras) }
     }
     fun voicemail() = place { Dialing.voicemail(context) }
 
@@ -298,12 +330,48 @@ fun DialpadScreen(
     val eggScope = androidx.compose.runtime.rememberCoroutineScope()
     var wide by remember { mutableStateOf(false) }
 
-    // LineageOS's clearDialpad: the digits emptied.
+    // The account the next call from the dialpad goes over, chosen in Call via (onMenuItemClick); none, Telecom's
+    // default: the model's selectedAccount.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#L204
+    var selectedAccount by remember { mutableStateOf<PhoneAccountHandle?>(null) }
+
+    // LineageOS's clearDialpad: the digits emptied, the account chosen forgotten.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#clearDialpad
     fun clearDialpad() {
         val digits = digitsWidget
         if (digits != null) {
             digits.text.clear()
+        }
+        selectedAccount = null
+    }
+
+    // The dialpad's query as MainSearchController's onDialpadQueryChanged hands it to the search: the digits normalized
+    // (normalizeNumber below) as the query, the digits as they are as the raw number; the search's actions for a dialpad
+    // search (getActions), each row given the raw number, else the query, as SearchAdapter's onBindViewHolder binds them.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#onDialpadQueryChanged
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/SearchAdapter.java#onBindViewHolder
+    // not ported: onDialpadQueryChanged, onBindViewHolder (their steps here), process_quote_emergency_unquote (the eggs and codes are Keys' own)
+    val rawNumber = number
+    val query = normalizeNumber(rawNumber)
+    val searchActions = remember(query) { getActions(context, query, CallInitiationType.DIALPAD) }
+    val actionQuery = if (TextUtils.isEmpty(rawNumber)) query else rawNumber
+
+    // NewSearchFragment's placeCall: the number called with the video state of the row (CallIntentBuilder's
+    // setIsVideoCall), then the dialpad gone as onCallPlacedFromSearch hides it (call's onClose).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#placeCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#placeVoiceCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#placeVideoCall
+    // not ported: CallSpecificAppData, setAllowAssistedDial (the model's logging and assisted dialing, point 31)
+    fun placeCall(phoneNumber: String, position: Int, isVideoCall: Boolean) {
+        call(phoneNumber, CallIntentBuilder().setIsVideoCall(isVideoCall).build())
+    }
+    val rowClickListener = object : RowClickListener {
+        override fun placeVoiceCall(phoneNumber: String, ranking: Int) {
+            placeCall(phoneNumber, ranking, false)
+        }
+
+        override fun placeVideoCall(phoneNumber: String, ranking: Int) {
+            placeCall(phoneNumber, ranking, true)
         }
     }
 
@@ -316,6 +384,9 @@ fun DialpadScreen(
             digitsHint = digitsHint,
             wide = wide,
             matches = matches,
+            searchActions = searchActions,
+            actionQuery = actionQuery,
+            rowClickListener = rowClickListener,
             contactsAllowed = contactsAllowed,
             onAllowContacts = { askContacts.launch(Manifest.permission.READ_CONTACTS) },
             onCall = { call(it) },
@@ -400,18 +471,37 @@ fun DialpadScreen(
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#isDigitsEmpty
     fun isDigitsEmpty(): Boolean = (digitsWidget?.length() ?: 0) == 0
 
-    // The model's handleDialButtonPressed on the digits widget (LastNumberDialed below).
+    // The model's handleDialButtonPressed on the digits widget (LastNumberDialed below), the call built with the account
+    // chosen in Call via (CallIntentBuilder's setPhoneAccountHandle(selectedAccount)).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#handleDialButtonPressed
     fun handleDialButtonPressed() {
         val digits = digitsWidget ?: return
-        redial.handleDialButtonPressed(digits, call = { call(it) }, playTone = { haptics.reject() })
+        redial.handleDialButtonPressed(
+            digits,
+            call = { call(it, CallIntentBuilder().setPhoneAccountHandle(selectedAccount).build()) },
+            playTone = { haptics.reject() }
+        )
+    }
+
+    // The overflow's menu (buildOptionsMenu below), built once as the model builds it when the dialpad shows; shown
+    // while overflowPopupMenuShown (its show and dismiss).
+    val overflowPopupMenu = remember { buildOptionsMenu() }
+    var overflowPopupMenuShown by remember { mutableStateOf(false) }
+    // The note's dialog, started with its arguments (CallSubjectDialog.start), shown while they are set.
+    var callSubjectDialog by remember { mutableStateOf<Bundle?>(null) }
+
+    // LineageOS's onPause: the menu dismissed when the dialpad leaves the screen.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onPause
+    // not ported: onPause (its tone, last number and codes steps are the resume effects above and KeyTones')
+    LifecycleResumeEffect(overflowPopupMenu) {
+        onPauseOrDispose { overflowPopupMenuShown = false }
     }
 
     // LineageOS's onClick: the call button calls (handleDialButtonPressed, after its haptic), Delete takes the digit
-    // before the cursor (keyPressed(KEYCODE_DEL)), a tap on the digits shows the cursor once there are digits. The
-    // view by its id, R.id.*: DIAL_BUTTON, DELETE_BUTTON and DIGITS below.
+    // before the cursor (keyPressed(KEYCODE_DEL)), a tap on the digits shows the cursor once there are digits, the
+    // overflow shows its menu. The view by its id, R.id.*: DIAL_BUTTON, DELETE_BUTTON, DIGITS and DIALPAD_OVERFLOW below.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onClick
     // Its performHapticFeedback(VIRTUAL_KEY) is the app's haptics.tick().
-    // not ported: overflowPopupMenu (its dialpad_overflow branch: the dialpad's menu is point 18)
     fun onClick(view: Char) {
         val resId = view
         if (resId == DIAL_BUTTON) {
@@ -423,6 +513,37 @@ fun DialpadScreen(
             if (!isDigitsEmpty()) {
                 digitsWidget?.isCursorVisible = true
             }
+        } else if (resId == DIALPAD_OVERFLOW) {
+            overflowPopupMenu.show(context, isDigitsEmpty(), selectedAccount)
+            overflowPopupMenuShown = true
+        }
+    }
+
+    // LineageOS's onMenuItemClick: an account of Call via becomes the selected account; Add 2-sec pause and Add wait
+    // put their character in the digits (updateDialString below); Call with a note starts the note's dialog with the
+    // digits, its hideAndClearDialpad done once the dialog finishes (the dialog is drawn in the dialpad).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onMenuItemClick
+    fun onMenuItemClick(item: OptionsMenuItem): Boolean {
+        if (item.groupId == Menu.FIRST) {
+            val intent = checkNotNull(item.intent)
+            selectedAccount = IntentCompat.getParcelableExtra(
+                intent, TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, PhoneAccountHandle::class.java
+            )
+            return true
+        }
+        val digits = digitsWidget ?: return false
+        val resId = item.itemId
+        if (resId == MENU_2S_PAUSE) {
+            updateDialString(digits, PAUSE)
+            return true
+        } else if (resId == MENU_ADD_WAIT) {
+            updateDialString(digits, WAIT)
+            return true
+        } else if (resId == MENU_CALL_WITH_NOTE) {
+            callSubjectDialog = CallSubjectDialog.start(digits.text.toString())
+            return true
+        } else {
+            return false
         }
     }
 
@@ -489,12 +610,25 @@ fun DialpadScreen(
     // DialpadView's setCanDigitsBeEdited, the digits' part: clickable, long clickable, focusable in touch mode, the
     // cursor hidden.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadView.java#setCanDigitsBeEdited
-    // not ported: deleteButton, overflowMenuButton (their visibility: Keys' Delete shows with digits, no menu yet)
+    // not ported: deleteButton, overflowMenuButton (their visibility: Keys' Delete shows with digits, the overflow
+    // follows them, updateMenuOverflowButton below)
     fun setCanDigitsBeEdited(digits: EditText, canBeEdited: Boolean) {
         digits.isClickable = canBeEdited
         digits.isLongClickable = canBeEdited
         digits.isFocusableInTouchMode = canBeEdited
         digits.isCursorVisible = false
+    }
+
+    // LineageOS's updateMenuOverflowButton: the overflow fades in with the first digit and out with the last, then
+    // stays INVISIBLE in its place, so the row never moves; shown at first only with digits (onResume's
+    // isDigitsEmpty() ? INVISIBLE : VISIBLE). AnimUtils' fadeIn and fadeOut, DEFAULT_DURATION the platform's own, are
+    // the overflow's alpha on the theme's default effects spec (the field below).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#updateMenuOverflowButton
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/animation/AnimUtils.java#L40-L118
+    // not ported: fadeIn, fadeOut, onAnimationStart, onAnimationEnd, onAnimationCancel, AnimationCallback, AnimatorListenerAdapter (ViewPropertyAnimator's: animateFloatAsState draws the fade)
+    var overflowMenuButtonVisible by remember { mutableStateOf(number.isNotEmpty()) }
+    fun updateMenuOverflowButton(transitionIn: Boolean) {
+        overflowMenuButtonVisible = transitionIn
     }
 
     // LineageOS's onCreateView, the digits' part: the widget dialpad_view_unthemed.xml's DigitsEditText inflates (its
@@ -514,7 +648,7 @@ fun DialpadScreen(
     // the model's call clears the digits while ours keep them as the dialpad slides away: a second call)
     // not ported: configureKeypadListeners, getDeleteButton, dialpadChooser, FloatingActionButtonController (GlassKeypad,
     // the Delete button and GlassCallButton are Compose's), MotorolaUtils (a Motorola carrier's switch off the grouping)
-    // not ported: invalidateOptionsMenu, updateMenuOverflowButton (no overflow menu yet: point 18),
+    // not ported: invalidateOptionsMenu (the activity's own menu: the dialpad's is the overflow's, built at each show),
     // updateDeleteButtonEnabledState (Delete follows the number), SpecialCharSequenceMgr (afterTextChanged's codes: a
     // code runs only when typed, onKey of Keys below, never from a paste or a link), digitsFilledByIntent (its flag)
     fun onCreateView(context: Context): DigitsEditText {
@@ -547,6 +681,7 @@ fun DialpadScreen(
 
             override fun onTextChanged(input: CharSequence, start: Int, before: Int, changeCount: Int) {
                 if (wasEmptyBeforeTextChange != TextUtils.isEmpty(input)) {
+                    updateMenuOverflowButton(wasEmptyBeforeTextChange)
                     updateDialpadHint()
                 }
 
@@ -604,21 +739,56 @@ fun DialpadScreen(
     // number to open with (`initial`) makes a new one, as the model fills its digits from each new intent.
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/samples/src/main/java/androidx/compose/ui/samples/AndroidViewSample.kt#AndroidViewWithReleaseSample
     // not ported: AndroidViewWithReleaseSample, LifecycleAwareView (the sample's own composable and view)
+    // The digits' row as dialpad_view_unthemed.xml lays it: the overflow (dialpad_overflow, More vert, "More options")
+    // at its start, the digits across the rest; the model's Delete at its end is under the keys here (Keys), its room
+    // kept, so the digits stay centred as the model's sit between its two buttons. The overflow's fade
+    // (updateMenuOverflowButton): faded out, it is neither drawn nor tapped, its place kept (INVISIBLE). Its menu is
+    // composed beside it (DialpadOptionsMenu), shown while overflowPopupMenuShown.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad_view_unthemed.xml#L94-L155
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/values/strings.xml#description_dialpad_overflow
+    // The fade as the digits' emergency line fades (its alpha on the effects spec, drawn while above 0), the button the
+    // kit's icon button as the app's other round icon buttons:
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#L640-L672
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/BoldButtons.kt#BoldIconButton
+    // not ported: BoldIconButton (the kit's, called as it is)
+    val overflowAlpha by animateFloatAsState(
+        if (overflowMenuButtonVisible) 1f else 0f,
+        MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "overflow"
+    )
     val field: @Composable () -> Unit = {
-        key(initial) {
-            AndroidView(
-                factory = { context -> onCreateView(context) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter),
-                update = { view ->
-                    view.setTextColor(digitsTextColor.toArgb())
-                    view.typeface = digitsTypeface
-                    // updateDialpadHint's digits.setContentDescription(hint), null otherwise.
-                    view.contentDescription = digitsContentDescription
-                },
-                onRelease = { view ->
-                    if (digitsWidget === view) digitsWidget = null
+        Box(Modifier.fillMaxWidth().padding(horizontal = PageGutter), contentAlignment = Alignment.Center) {
+            key(initial) {
+                AndroidView(
+                    factory = { context -> onCreateView(context) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = LocalMinimumInteractiveComponentSize.current),
+                    update = { view ->
+                        view.setTextColor(digitsTextColor.toArgb())
+                        view.typeface = digitsTypeface
+                        // updateDialpadHint's digits.setContentDescription(hint), null otherwise.
+                        view.contentDescription = digitsContentDescription
+                    },
+                    onRelease = { view ->
+                        if (digitsWidget === view) digitsWidget = null
+                    }
+                )
+            }
+            if (overflowAlpha > 0f) {
+                BoldIconButton(
+                    onClick = { onClick(DIALPAD_OVERFLOW) },
+                    enabled = overflowMenuButtonVisible,
+                    modifier = Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = overflowAlpha }
+                ) {
+                    Icon(AppIcons.MoreVert, contentDescription = "More options")
                 }
-            )
+            }
+            if (overflowPopupMenuShown) {
+                DialpadOptionsMenu(
+                    popupMenu = overflowPopupMenu,
+                    onMenuItemClick = { onMenuItemClick(it) },
+                    onDismissRequest = { overflowPopupMenuShown = false }
+                )
+            }
         }
     }
 
@@ -643,22 +813,13 @@ fun DialpadScreen(
             onKeyUp = { onPressed(null, false) },
             onHeld = { key ->
                 // The model's long presses first (1 and 0), then the app's own: the key already went in when it went
-                // down; held, it stands for something else in its place.
+                // down; held, it stands for something else in its place. A pause and a wait go in through the
+                // overflow's menu, as the model's (its onLongClick holds no * or #).
                 onLongClick(key) || when {
-                    key == '*' -> {
-                        removePreviousDigitIfPossible('*')
-                        keyPressed(KeyEvent.KEYCODE_COMMA)
-                        true
-                    }
                     // Held alone, # plays the Gran Vals on the keys.
                     key == '#' && TextUtils.equals(digitsWidget?.text, "#") && lit == null -> {
                         clearDialpad()
                         eggScope.launch { GranVals.play { lit = it } }
-                        true
-                    }
-                    key == '#' -> {
-                        removePreviousDigitIfPossible('#')
-                        keyPressed(KeyEvent.KEYCODE_SEMICOLON)
                         true
                     }
                     key in '2'..'9' && TextUtils.equals(digitsWidget?.text, key.toString()) -> {
@@ -682,6 +843,10 @@ fun DialpadScreen(
             onCall = { onClick(DIAL_BUTTON) }
         )
     }
+
+    // The pane the overflow's menu opens above (MenuAbove): the keys with their digits, as a call's menus open above
+    // their sheet (CallControls' MenuPane).
+    val menuPane = remember { MenuPane() }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         wide = maxWidth > 760.dp && maxWidth > maxHeight
@@ -708,11 +873,15 @@ fun DialpadScreen(
                 Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter), verticalAlignment = Alignment.CenterVertically) {
                     suggestions(Modifier.weight(1f).fillMaxSize().then(soft))
                     Spacer(Modifier.width(32.dp))
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { keys() }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Box(Modifier.menuPane(menuPane)) { CompositionLocalProvider(LocalMenuPane provides menuPane) { keys() } }
+                    }
                 }
             } else {
                 suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter).then(soft))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { keys() }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.menuPane(menuPane)) { CompositionLocalProvider(LocalMenuPane provides menuPane) { keys() } }
+                }
             }
             Spacer(Modifier.height(16.dp))
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -729,6 +898,26 @@ fun DialpadScreen(
                 assigning = null
             },
             onDismiss = { assigning = null }
+        )
+    }
+
+    // The note's dialog, started by onMenuItemClick. Its Send & call places the call as mSendAndCallOnClickListener
+    // does (CallIntentBuilder with the dialog's account and subject, through call's place); its finish is then
+    // onMenuItemClick's hideAndClearDialpad (onCallPlacedFromDialpad: the dialpad gone, onClose), unless the call
+    // waits for the call permission, whose answer closes it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/contacts/common/dialog/CallSubjectDialog.java#L139-L151
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#hideAndClearDialpad
+    // not ported: hideAndClearDialpad (onClose is its onCallPlacedFromDialpad)
+    callSubjectDialog?.let { arguments ->
+        CallSubjectDialog(
+            arguments = arguments,
+            finish = {
+                callSubjectDialog = null
+                if (pendingCall == null) onClose()
+            },
+            placeCall = { number, phoneAccountHandle, subject ->
+                call(number, CallIntentBuilder().setPhoneAccountHandle(phoneAccountHandle).setCallSubject(subject).build())
+            }
         )
     }
 }
@@ -799,10 +988,12 @@ internal class LastNumberDialed(
 private const val EMPTY_NUMBER = ""
 
 // The views the model's onClick and onLongClick tell apart by their R.id: GlassKeypad's keys by their character, the
-// call button (dialpad_floating_action_button), Delete (deleteButton) and the digits by a character no key holds.
+// call button (dialpad_floating_action_button), Delete (deleteButton), the digits and the overflow (dialpad_overflow)
+// by a character no key holds.
 private const val DIAL_BUTTON = '\n'
 private const val DELETE_BUTTON = '\b'
 private const val DIGITS = '\u0000'
+private const val DIALPAD_OVERFLOW = '\u0001'
 
 /**
  * DialerKeyListener with Unicode support. Converts any Unicode(e.g. Arabic) characters that represent digits into
@@ -1254,6 +1445,9 @@ private fun Suggestions(
     digitsHint: String,
     wide: Boolean,
     matches: List<T9Match>,
+    searchActions: List<Int>,
+    actionQuery: String,
+    rowClickListener: RowClickListener,
     contactsAllowed: Boolean,
     onAllowContacts: () -> Unit,
     onCall: (String) -> Unit,
@@ -1314,6 +1508,14 @@ private fun Suggestions(
     ) {
         items(matches, key = { "${it.entry.contactId}/${it.entry.digits}" }) { match ->
             MatchRow(match, typed = typed, onCall = { onCall(match.entry.number) })
+        }
+        // The search actions after the rows, in the same list, as SearchCursorManager counts them last; each bound at
+        // its position (getSearchAction(position)) as SearchAdapter's onBindViewHolder binds a SearchActionViewHolder.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/SearchCursorManager.java#getSearchAction
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/SearchCursorManager.java#getRowType
+        // not ported: getSearchAction, getRowType (LazyColumn's items give each action its place after the matches)
+        itemsIndexed(searchActions, key = { _, action -> "action/$action" }) { index, action ->
+            SearchActionViewHolder(action, position = matches.size + index, query = actionQuery, listener = rowClickListener)
         }
     }
 }
@@ -1455,5 +1657,578 @@ internal fun shouldShowEmergencyCallWarning(context: Context): Boolean {
 private fun hasReadPhoneStatePermissions(context: Context): Boolean =
     hasPermission(context, Manifest.permission.READ_PHONE_STATE)
 
-private fun hasPermission(context: Context, permission: String): Boolean =
+internal fun hasPermission(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+// LineageOS's PAUSE and WAIT: a 2-second pause (,) and a wait (;) in the dial string.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#L123-L124
+private const val PAUSE = ','
+private const val WAIT = ';'
+
+/**
+ * Returns true of the newDigit parameter can be added at the current selection point, otherwise returns false. Only
+ * prevents input of WAIT and PAUSE digits at an unsupported position. Fails early if start == -1 or start is larger
+ * than end. LineageOS Dialer's canAddDigit (Apache-2.0, The Android Open Source Project).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#canAddDigit
+ */
+internal fun canAddDigit(digits: CharSequence, start: Int, end: Int, newDigit: Char): Boolean {
+    if (newDigit != WAIT && newDigit != PAUSE) {
+        throw IllegalArgumentException("Should not be called for anything other than PAUSE & WAIT")
+    }
+
+    // False if no selection, or selection is reversed (end < start)
+    if (start == -1 || end < start) {
+        return false
+    }
+
+    // unsupported selection-out-of-bounds state
+    if (start > digits.length || end > digits.length) {
+        return false
+    }
+
+    // Special digit cannot be the first digit
+    if (start == 0) {
+        return false
+    }
+
+    if (newDigit == WAIT) {
+        // preceding char is ';' (WAIT)
+        if (digits[start - 1] == WAIT) {
+            return false
+        }
+
+        // next char is ';' (WAIT)
+        if ((digits.length > end) && (digits[end] == WAIT)) {
+            return false
+        }
+    }
+
+    return true
+}
+
+/**
+ * Updates the dial string (mDigits) after inserting a Pause character (,) or Wait character (;): in place of the
+ * selection, or at the end with none, where canAddDigit allows it. LineageOS Dialer's updateDialString (Apache-2.0, The
+ * Android Open Source Project), its this.digits the dialpad's digits widget given here.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#updateDialString
+ */
+internal fun updateDialString(digitsView: EditText, newDigit: Char) {
+    if (newDigit != WAIT && newDigit != PAUSE) {
+        throw IllegalArgumentException("Not expected for anything other than PAUSE & WAIT")
+    }
+
+    var selectionStart: Int
+    var selectionEnd: Int
+
+    // SpannableStringBuilder editable_text = new SpannableStringBuilder(mDigits.getText());
+    val anchor = digitsView.selectionStart
+    val point = digitsView.selectionEnd
+
+    selectionStart = minOf(anchor, point)
+    selectionEnd = maxOf(anchor, point)
+
+    if (selectionStart == -1) {
+        selectionEnd = digitsView.length()
+        selectionStart = selectionEnd
+    }
+
+    val digits: Editable = digitsView.text
+
+    if (canAddDigit(digits, selectionStart, selectionEnd, newDigit)) {
+        digits.replace(selectionStart, selectionEnd, newDigit.toString())
+
+        if (selectionStart != selectionEnd) {
+            // Unselect: back to a regular cursor, just pass the character inserted.
+            digitsView.setSelection(selectionStart + 1)
+        }
+    }
+}
+
+/**
+ * The overflow's menu, dialpad_options.xml as the model's PopupMenu inflates it: Call via with its submenu, Add 2-sec
+ * pause, Add wait, Call with a note, in that order, each by its id (R.id's call_with, menu_2s_pause, menu_add_wait,
+ * menu_call_with_note) and its title (dialpadview's add_2sec_pause and add_wait, the app's call_via, the contacts'
+ * call_with_a_note); Menu.FIRST the group of the submenu's accounts, each carrying its account in its intent.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/menu/dialpad_options.xml
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/values/strings.xml#add_2sec_pause
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/values/cm_strings.xml#call_via
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contacts/resources/res/values/strings.xml#call_with_a_note
+ */
+internal const val CALL_WITH = 1
+internal const val MENU_2S_PAUSE = 2
+internal const val MENU_ADD_WAIT = 3
+internal const val MENU_CALL_WITH_NOTE = 4
+
+/** A MenuItem of the overflow's menu: its id, title and group, the states show() sets, its intent and its submenu. */
+internal class OptionsMenuItem(val itemId: Int, val title: CharSequence, val groupId: Int = Menu.NONE) {
+    var isEnabled = true
+    var isVisible = true
+    var isChecked = false
+    var intent: Intent? = null
+    val subMenu: MutableList<OptionsMenuItem> = mutableListOf()
+}
+
+/**
+ * Called by the containing Activity to tell this Fragment to build an overflow options menu for display by the
+ * container when appropriate: LineageOS Dialer's buildOptionsMenu (Apache-2.0, The Android Open Source Project), the
+ * PopupMenu it builds with its show(): every item enabled only with digits, Call with a note shown only when an
+ * account calls with a subject (CallUtil's isCallWithSubjectSupported); Call via shown only with more than one account
+ * calling tel: numbers, its submenu listing them by label, the selected account checked, else Telecom's default one.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#buildOptionsMenu
+ * The menu itself is drawn by DialpadOptionsMenu; setGroupCheckable(Menu.FIRST, true, true), one account checked at a
+ * time, is its selectable rows; setOnMenuItemClickListener is its onMenuItemClick.
+ */
+internal fun buildOptionsMenu(): OptionsPopupMenu = OptionsPopupMenu()
+
+internal class OptionsPopupMenu {
+    // popupMenu.inflate(R.menu.dialpad_options)
+    val menu: List<OptionsMenuItem> = listOf(
+        OptionsMenuItem(CALL_WITH, "Call via"),
+        OptionsMenuItem(MENU_2S_PAUSE, "Add 2-sec pause"),
+        OptionsMenuItem(MENU_ADD_WAIT, "Add wait"),
+        OptionsMenuItem(MENU_CALL_WITH_NOTE, "Call with a note")
+    )
+
+    fun show(context: Context, isDigitsEmpty: Boolean, selectedAccount: PhoneAccountHandle?) {
+        val enable = !isDigitsEmpty
+        for (item in menu) {
+            item.isEnabled = enable
+            if (item.itemId == MENU_CALL_WITH_NOTE) {
+                item.isVisible = CallUtil.isCallWithSubjectSupported(context)
+            }
+        }
+
+        val callWithItem = menu.first { it.itemId == CALL_WITH }
+        val accounts: List<PhoneAccount>? = CallUtil.getCallCapablePhoneAccounts(context, PhoneAccount.SCHEME_TEL)
+        if (accounts != null && accounts.size > 1) {
+            val selected: PhoneAccountHandle? = selectedAccount
+                ?: getDefaultOutgoingPhoneAccount(context, PhoneAccount.SCHEME_TEL)
+
+            val callWithMenu = callWithItem.subMenu
+            callWithMenu.clear()
+
+            for (account in accounts) {
+                val handle = account.accountHandle
+                val intent = Intent().putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
+
+                callWithMenu.add(
+                    OptionsMenuItem(Menu.NONE, account.label, groupId = Menu.FIRST).apply {
+                        this.intent = intent
+                        isChecked = handle == selected
+                    }
+                )
+            }
+            callWithItem.isVisible = callWithMenu.any { it.isVisible }
+        } else {
+            callWithItem.isVisible = false
+        }
+    }
+}
+
+/**
+ * The account Telecom calls a scheme with by default, read only with READ_PHONE_STATE: LineageOS Dialer's TelecomUtil
+ * (Apache-2.0, The Android Open Source Project).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#L131-L138
+ * not ported: getTelecomManager (the system service, read here)
+ */
+@SuppressLint("MissingPermission")
+internal fun getDefaultOutgoingPhoneAccount(context: Context, uriScheme: String): PhoneAccountHandle? {
+    if (hasReadPhoneStatePermissions(context)) {
+        return context.getSystemService(TelecomManager::class.java)?.getDefaultOutgoingPhoneAccount(uriScheme)
+    }
+    return null
+}
+
+/**
+ * Creates an intent to start a new outgoing call: LineageOS Dialer's CallIntentBuilder (Apache-2.0, The Android Open
+ * Source Project), its build() giving the extras of the call's intent, which the model's PreCall hands to
+ * TelecomManager.placeCall with the intent's data (TelecomUtil's placeCall), as Dialing.call takes them: the video
+ * state, the account when one is set, the subject when there is one.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/callintent/CallIntentBuilder.java#build
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/callintent/CallIntentBuilder.java#setPhoneAccountHandle
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/callintent/CallIntentBuilder.java#setIsVideoCall
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/callintent/CallIntentBuilder.java#setCallSubject
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#placeCall
+ * not ported: placeCall (Dialing.call places it), getPhoneAccountHandle, isVideoCall (nothing reads them back)
+ * not ported: inCallUiIntentExtras, CallSpecificAppData, setAllowAssistedDial (EXTRA_OUTGOING_CALL_EXTRAS's creation time and initiation type for the model's logging; assisted dialing is point 31), getUri (Dialing makes the number's Uri)
+ */
+internal class CallIntentBuilder {
+    private var phoneAccountHandle: PhoneAccountHandle? = null
+    private var isVideoCall = false
+    private var callSubject: String? = null
+    private val placeCallExtras = Bundle()
+
+    fun setPhoneAccountHandle(accountHandle: PhoneAccountHandle?): CallIntentBuilder {
+        this.phoneAccountHandle = accountHandle
+        return this
+    }
+
+    fun setIsVideoCall(isVideoCall: Boolean): CallIntentBuilder {
+        this.isVideoCall = isVideoCall
+        return this
+    }
+
+    fun setCallSubject(callSubject: String?): CallIntentBuilder {
+        this.callSubject = callSubject
+        return this
+    }
+
+    fun build(): Bundle {
+        val intent = Bundle()
+
+        intent.putInt(
+            TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE,
+            if (isVideoCall) VideoProfile.STATE_BIDIRECTIONAL else VideoProfile.STATE_AUDIO_ONLY
+        )
+
+        if (phoneAccountHandle != null) {
+            intent.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, phoneAccountHandle)
+        }
+
+        if (!TextUtils.isEmpty(callSubject)) {
+            intent.putString(TelecomManager.EXTRA_CALL_SUBJECT, callSubject)
+        }
+
+        intent.putAll(placeCallExtras)
+
+        return intent
+    }
+}
+
+/**
+ * The search actions SearchActionViewHolder shows: LineageOS Dialer's Action (Apache-2.0, The Android Open Source
+ * Project).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/SearchActionViewHolder.java#Action
+ */
+internal object Action {
+    const val INVALID = 0
+
+    /** Opens the prompt to create a new contact. */
+    const val CREATE_NEW_CONTACT = 1
+
+    /** Opens a prompt to add to an existing contact. */
+    const val ADD_TO_CONTACT = 2
+
+    /** Opens the SMS conversation with the default SMS app. */
+    const val SEND_SMS = 3
+
+    /** Attempts to make a VILTE call to the number. */
+    const val MAKE_VILTE_CALL = 4
+
+    /** Places a voice call to the number. */
+    const val MAKE_VOICE_CALL = 5
+}
+
+/** Where a search was started: NewSearchFragment's CallInitiationType, regular search or the dialpad's. */
+internal enum class CallInitiationType { REGULAR_SEARCH, DIALPAD }
+
+/**
+ * Returns a list of search actions to be shown in the search results.
+ *
+ * List will be empty if query is 1 or 0 characters or the query isn't from the Dialpad. For the list of supported
+ * actions, see [Action]. LineageOS Dialer's NewSearchFragment (Apache-2.0, The Android Open Source Project).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#getActions
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#isRegularSearch
+ */
+internal fun getActions(context: Context, query: String?, callInitiationType: CallInitiationType): List<Int> {
+    val isDialableNumber = PhoneNumberUtils.isGlobalPhoneNumber(query)
+    val nonDialableQueryInRegularSearch = isRegularSearch(callInitiationType) && !isDialableNumber
+    if (query == null || TextUtils.isEmpty(query) || query.length == 1 || nonDialableQueryInRegularSearch) {
+        return emptyList()
+    }
+
+    val actions = ArrayList<Int>()
+    if (!isRegularSearch(callInitiationType)) {
+        actions.add(Action.CREATE_NEW_CONTACT)
+        actions.add(Action.ADD_TO_CONTACT)
+    }
+
+    if (isRegularSearch(callInitiationType) && isDialableNumber) {
+        actions.add(Action.MAKE_VOICE_CALL)
+    }
+
+    actions.add(Action.SEND_SMS)
+    if (CallUtil.isVideoEnabled(context)) {
+        actions.add(Action.MAKE_VILTE_CALL)
+    }
+
+    return actions
+}
+
+// Returns true if currently in Regular Search (as opposed to Dialpad Search).
+private fun isRegularSearch(callInitiationType: CallInitiationType): Boolean =
+    callInitiationType == CallInitiationType.REGULAR_SEARCH
+
+/**
+ * Strips a phone number of unnecessary characters (spaces, dashes, etc.): the dialpad's query, as MainSearchController's
+ * onDialpadQueryChanged gives the digits to the search, SmartDialNameMatcher's normalizeNumber keeping the dialpad's
+ * numeric characters (CompositeSmartDialMap's isValidDialpadNumericChar, SmartDialMap's: 0 to 9).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/smartdial/util/SmartDialNameMatcher.java#normalizeNumber
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/smartdial/map/SmartDialMap.java#isValidDialpadNumericChar
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#onDialpadQueryChanged
+ * not ported: onDialpadQueryChanged (DialpadScreen gives the number to normalizeNumber and getActions), getExtraMap (CompositeSmartDialMap's map of the language: its numeric characters are SmartDialMap's 0 to 9 too, so no context is read)
+ */
+internal fun normalizeNumber(number: String, offset: Int = 0): String {
+    val s = StringBuilder()
+    for (i in offset until number.length) {
+        val ch = number[i]
+        if (isValidDialpadNumericChar(ch)) {
+            s.append(ch)
+        }
+    }
+    return s.toString()
+}
+
+private fun isValidDialpadNumericChar(ch: Char): Boolean = '0' <= ch && ch <= '9'
+
+/** Interface of possible actions that can be performed by search elements: LineageOS Dialer's RowClickListener.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/common/RowClickListener.java
+ */
+internal interface RowClickListener {
+
+    /**
+     * Places a traditional voice call.
+     *
+     * @param ranking position in the list relative to the other elements
+     */
+    fun placeVoiceCall(phoneNumber: String, ranking: Int)
+
+    /**
+     * Places an IMS video call.
+     *
+     * @param ranking position in the list relative to the other elements
+     */
+    fun placeVideoCall(phoneNumber: String, ranking: Int)
+}
+
+/**
+ * Utilities for creation of intents in Dialer: LineageOS Dialer's IntentUtil (Apache-2.0, The Android Open Source
+ * Project), the search actions' intents.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/IntentUtil.java
+ */
+private const val SMS_URI_PREFIX = "sms:"
+private const val NO_PHONE_TYPE = -1
+
+private fun getSendSmsIntent(phoneNumber: CharSequence): Intent =
+    Intent(Intent.ACTION_SENDTO, Uri.parse(SMS_URI_PREFIX + phoneNumber))
+
+private fun getNewContactIntent(): Intent =
+    Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+private fun getNewContactIntent(phoneNumber: CharSequence): Intent =
+    getNewContactIntent(null /* name */, phoneNumber /* phoneNumber */, NO_PHONE_TYPE)
+
+private fun getNewContactIntent(name: CharSequence?, phoneNumber: CharSequence?, phoneNumberType: Int): Intent {
+    val intent = getNewContactIntent()
+    populateContactIntent(intent, name, phoneNumber, phoneNumberType)
+    return intent
+}
+
+private fun getAddToExistingContactIntent(): Intent {
+    val intent = Intent(Intent.ACTION_INSERT_OR_EDIT)
+    intent.setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE)
+    return intent
+}
+
+private fun getAddToExistingContactIntent(phoneNumber: CharSequence): Intent =
+    getAddToExistingContactIntent(null /* name */, phoneNumber /* phoneNumber */, NO_PHONE_TYPE)
+
+private fun getAddToExistingContactIntent(name: CharSequence?, phoneNumber: CharSequence?, phoneNumberType: Int): Intent {
+    val intent = getAddToExistingContactIntent()
+    populateContactIntent(intent, name, phoneNumber, phoneNumberType)
+    return intent
+}
+
+private fun populateContactIntent(intent: Intent, name: CharSequence?, phoneNumber: CharSequence?, phoneNumberType: Int) {
+    if (phoneNumber != null) {
+        intent.putExtra(ContactsContract.Intents.Insert.PHONE, phoneNumber)
+    }
+    if (name != null) {
+        intent.putExtra(ContactsContract.Intents.Insert.NAME, name)
+    }
+    if (phoneNumberType != NO_PHONE_TYPE) {
+        intent.putExtra(ContactsContract.Intents.Insert.PHONE_TYPE, phoneNumberType)
+    }
+}
+
+/**
+ * Attempts to start an activity and displays a toast with a provided error message if the activity is not found,
+ * instead of throwing an exception; the default message the model's activity_not_available. DialerUtils' (Apache-2.0,
+ * The Android Open Source Project).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/DialerUtils.java#L60-L111
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/res/values/strings.xml#activity_not_available
+ * not ported: TouchPointManager, shouldWarnForOutgoingWps, placeCallOrMakeToast (its ACTION_CALL branch: the search actions' intents never call)
+ */
+private fun startActivityWithErrorToast(
+    context: Context,
+    intent: Intent,
+    msg: String = "No app for that on this device"
+) {
+    try {
+        context.startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * A search action's row, under the matches in their list: SearchActionViewHolder (Apache-2.0, The Android Open Source
+ * Project), setAction's words and icon for each action, onClick's intent or call (a new contact with the number, the
+ * contacts' insert or edit with it, an SMS to it, a video or a voice call through [listener]); its look
+ * search_action_layout.xml's, the icon in the face's place and the words where the name stands, drawn as the matches'
+ * own rows (MatchRow), the icon in the icons' colour (?colorIcon).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/SearchActionViewHolder.java#setAction
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/SearchActionViewHolder.java#onClick
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/layout/search_action_layout.xml
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/values/strings.xml#search_shortcut_create_new_contact
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/values/strings.xml#search_shortcut_make_voice_call
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/widget/res/values/strings.xml#add_contact_not_available
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#MatchRow
+ * not ported: MatchRow (the matches' row, beside it: only its look comes over)
+ */
+@Composable
+private fun SearchActionViewHolder(action: Int, position: Int, query: String, listener: RowClickListener) {
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+
+    fun setAction(action: Int, query: String): Pair<String, ImageVector> =
+        when (action) {
+            Action.ADD_TO_CONTACT -> "Add to a contact" to AppIcons.PersonAdd
+            Action.CREATE_NEW_CONTACT -> "Create new contact" to AppIcons.PersonAdd
+            Action.MAKE_VILTE_CALL -> "Make video call" to AppIcons.Videocam
+            Action.SEND_SMS -> "Send SMS" to AppIcons.Message
+            Action.MAKE_VOICE_CALL -> "Call $query" to AppIcons.Call
+            else -> throw IllegalStateException("Invalid action: $action")
+        }
+
+    fun onClick() {
+        when (action) {
+            Action.ADD_TO_CONTACT -> {
+                val intent = getAddToExistingContactIntent(query)
+                val errorString = "No contacts app available"
+                startActivityWithErrorToast(context, intent, errorString)
+            }
+
+            Action.CREATE_NEW_CONTACT -> {
+                val intent = getNewContactIntent(query)
+                startActivityWithErrorToast(context, intent)
+            }
+
+            Action.MAKE_VILTE_CALL -> listener.placeVideoCall(query, position)
+
+            Action.SEND_SMS -> {
+                val intent = getSendSmsIntent(query)
+                startActivityWithErrorToast(context, intent)
+            }
+
+            Action.MAKE_VOICE_CALL -> listener.placeVoiceCall(query, position)
+
+            else -> throw IllegalStateException("Invalid action: $action")
+        }
+    }
+
+    val (actionText, actionImage) = setAction(action, query)
+    ZoneSurface(
+        shape = ShapeDefaults.ExtraLarge,
+        onClick = {
+            haptics.tick()
+            onClick()
+        },
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            ZoneSurface(shape = CircleShape, modifier = Modifier.size(44.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(actionImage, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text(
+                actionText,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).padding(start = 14.dp)
+            )
+        }
+    }
+}
+
+/**
+ * The overflow's menu shown, as the model's PopupMenu shows dialpad_options: the kit's GlassMenu above the dialpad's
+ * pane (MenuAbove, as the call screen's menus open above their sheet), its visible items in their order in one group;
+ * an item disabled (no digits) drawn as Material's DropdownMenuItemContent draws one, its click off and its label in
+ * MenuItemColors' disabled text colour; Call via opening its submenu in place, the kit's way (ValueMenuItem's row, then
+ * SubmenuHeader with Back over the accounts as selectable rows, the checked one selected, Back to the menu); a click on
+ * an item handed to onMenuItemClick, then the menu closed, as a PopupMenu closes once an item is clicked.
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/GlassMenu.kt#GlassMenu
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuItemContent
+ * not ported: GlassMenu (the kit's copy in ui/component, called as it is), DropdownMenuItemContent (the kit's row, called as it is: only enabled and the disabled colour come over)
+ */
+@Composable
+private fun DialpadOptionsMenu(
+    popupMenu: OptionsPopupMenu,
+    onMenuItemClick: (OptionsMenuItem) -> Boolean,
+    onDismissRequest: () -> Unit
+) {
+    var callWithMenuShown by remember { mutableStateOf(false) }
+    val callWithItem = popupMenu.menu.first { it.itemId == CALL_WITH }
+    MenuAbove {
+        GlassMenu(
+            expanded = true,
+            onDismissRequest = onDismissRequest,
+            onBack = { if (callWithMenuShown) callWithMenuShown = false else onDismissRequest() },
+            contentOffset = MenuAboveOffset
+        ) {
+            if (callWithMenuShown) {
+                DropdownMenuGroup(index = 0, count = 2) {
+                    SubmenuHeader(title = callWithItem.title.toString(), onBack = { callWithMenuShown = false })
+                }
+                DropdownMenuGroup(index = 1, count = 2) {
+                    callWithItem.subMenu.filter { it.isVisible }.forEach { item ->
+                        SelectableDropdownMenuItem(
+                            selected = item.isChecked,
+                            onClick = {
+                                onMenuItemClick(item)
+                                onDismissRequest()
+                            },
+                            text = item.title.toString()
+                        )
+                    }
+                }
+            } else {
+                DropdownMenuGroup(index = 0, count = 1) {
+                    popupMenu.menu.filter { it.isVisible }.forEach { item ->
+                        when {
+                            !item.isEnabled -> DisabledMenuItem(item.title.toString())
+                            item.itemId == CALL_WITH -> ValueMenuItem(
+                                item.title.toString(),
+                                item.subMenu.firstOrNull { it.isChecked }?.title?.toString().orEmpty()
+                            ) { callWithMenuShown = true }
+                            else -> DropdownMenuItem(
+                                text = item.title.toString(),
+                                onClick = {
+                                    onMenuItemClick(item)
+                                    onDismissRequest()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisabledMenuItem(text: String) {
+    DropdownMenuItemContent(
+        selected = false,
+        interaction = Modifier.clickable(enabled = false, role = Role.Button, onClick = {})
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MenuDefaults.itemColors().disabledTextColor,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+    }
+}

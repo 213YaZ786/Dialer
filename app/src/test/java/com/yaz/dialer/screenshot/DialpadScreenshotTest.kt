@@ -3,16 +3,25 @@ package com.yaz.dialer.screenshot
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.os.PersistableBundle
+import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import android.telephony.CarrierConfigManager
 import android.telephony.ServiceState
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
+import com.yaz.dialer.feature.dialpad.CallSubjectDialog
 import com.yaz.dialer.feature.dialpad.DialpadScreen
+import com.yaz.dialer.feature.dialpad.getDefaultSharedPreferences
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,12 +48,24 @@ class DialpadScreenshotTest : ScreenshotBase() {
         )
     }
 
-    private fun pad(name: String, typed: String, plain: Boolean = false, edge: Boolean = false, interact: () -> Unit = {}) {
+    private fun pad(
+        name: String,
+        typed: String,
+        plain: Boolean = false,
+        edge: Boolean = false,
+        window: Boolean = false,
+        held: Boolean = false,
+        interact: () -> Unit = {}
+    ) {
         val log = Calls.log(compose.activity.packageName)
         val body: @androidx.compose.runtime.Composable () -> Unit = {
             DialpadScreen(initial = typed, onClose = {}, entries = Calls.people, calls = log)
         }
-        if (edge) captureEdge(name, interact = interact, body = body) else capture(name, interact = interact, plain = plain, body = body)
+        if (edge) {
+            captureEdge(name, interact = interact, window = window, held = held, body = body)
+        } else {
+            capture(name, interact = interact, window = window, plain = plain, held = held, body = body)
+        }
     }
 
     @Test
@@ -148,6 +169,77 @@ class DialpadScreenshotTest : ScreenshotBase() {
 
     @Test
     fun wifiTyped() = onNetwork(Protocol.WIFI) { pad("dialpad_wifi_typed", "56") }
+
+    // Requests.md point 18: the overflow's menu and the note's dialog, with two SIMs that send a subject (Robolectric's
+    // ShadowTelecomManager, each enabled as the hidden PhoneAccount.Builder.setIsEnabled marks a SIM's account), the
+    // second Telecom's default; let go after. The menu opens above the keys (Call via with its SIM, Add 2-sec pause, Add
+    // wait, Call with a note); Call with a note opens the dialog with the number, two notes in its history.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#buildOptionsMenu
+    private fun twoSims(draw: () -> Unit) {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val telecom = compose.activity.getSystemService(TelecomManager::class.java)
+        val handles = listOf("1" to "Orange", "2" to "Free").map { (id, label) ->
+            val handle = PhoneAccountHandle(ComponentName("com.android.phone", "com.android.services.telephony.TelephonyConnectionService"), id)
+            val builder = PhoneAccount.builder(handle, label)
+                .setCapabilities(PhoneAccount.CAPABILITY_CALL_PROVIDER or PhoneAccount.CAPABILITY_CALL_SUBJECT)
+                .addSupportedUriScheme(PhoneAccount.SCHEME_TEL)
+            PhoneAccount.Builder::class.java.getMethod("setIsEnabled", Boolean::class.javaPrimitiveType).invoke(builder, true)
+            telecom.registerPhoneAccount(builder.build())
+            handle
+        }
+        shadowOf(telecom).setDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL, handles[1])
+        try {
+            draw()
+        } finally {
+            handles.forEach { telecom.unregisterPhoneAccount(it) }
+            shadowOf(telecom).removeDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL)
+        }
+    }
+
+    private fun openMenu() {
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun menu() = twoSims { pad("dialpad_menu", "0612345678", window = true, interact = ::openMenu) }
+
+    @Test
+    fun menuEdge() = twoSims { pad("dialpad_menu", "0612345678", edge = true, window = true, interact = ::openMenu) }
+
+    // The note's dialog never rests (waitForIdle stays busy while it is open), so it is drawn on a held clock: the
+    // menu's window given frames to lay out, as CallScreenshotTest's frames, then the dialog's frames on the clock
+    // alone, never waiting for idle.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/FoldersScreenshotTest.kt#menuTravel
+    private fun frames(count: Int = 30) = repeat(count) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+    }
+
+    private fun openNote() {
+        compose.onNodeWithContentDescription("More options").performClick()
+        frames()
+        compose.onNodeWithText("Call with a note").performClick()
+        repeat(30) { compose.mainClock.advanceTimeByFrame() }
+    }
+
+    private fun withHistory(draw: () -> Unit) {
+        val prefs = getDefaultSharedPreferences(compose.activity)
+        CallSubjectDialog.saveSubjectHistory(prefs, mutableListOf("On my way", "Running late"))
+        try {
+            draw()
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun note() = twoSims { withHistory { pad("dialpad_note", "0612345678", window = true, held = true, interact = ::openNote) } }
+
+    @Test
+    fun noteEdge() = twoSims {
+        withHistory { pad("dialpad_note", "0612345678", edge = true, window = true, held = true, interact = ::openNote) }
+    }
 
     private companion object {
         const val NO_EMERGENCY = "Emergency calling not available"

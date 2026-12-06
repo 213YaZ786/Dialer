@@ -41,13 +41,16 @@ object Dialing {
         return false
     }
 
-    /** False when the number is empty or the permission is missing. */
-    fun call(context: Context, number: String): Boolean {
+    /**
+     * False when the number is empty or the permission is missing. [extras] go to placeCall as LineageOS's
+     * TelecomUtil.placeCall gives its call intent's extras (the account, the subject, the video state).
+     */
+    fun call(context: Context, number: String, extras: Bundle = Bundle()): Boolean {
         val dialable = number.filter { it.isDigit() || it in "+*#,;" }
         if (dialable.isEmpty() || !canCall(context)) return false
         return runCatching {
             context.getSystemService(TelecomManager::class.java)
-                .placeCall(Uri.fromParts("tel", dialable, null), Bundle())
+                .placeCall(Uri.fromParts("tel", dialable, null), extras)
         }.isSuccess
     }
 
