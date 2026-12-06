@@ -75,6 +75,15 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.util.fastRoundToInt
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -989,24 +998,83 @@ fun routeIcon(kind: AudioRoute.Kind?): ImageVector = when (kind) {
 }
 
 /**
- * A call's menus open above their button, as Material's MenuAnchorPosition.Above places a menu: its first candidate
- * puts the menu's bottom on the anchor's top. The kit's GlassMenu keeps MenuAnchorPosition.Below's order (below first,
- * above when there is no room below); the anchor it is given here is the button with everything under it, down past
- * the window's bottom (its label, Hang up), so there is never room below and the menu goes above. The calls' controls
- * sit in the lower half of the window, always: nothing under them is ever covered.
- * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#MenuAnchorPosition
- * not ported: MenuAnchorPosition (the kit's GlassMenu keeps its own candidates; only Above's order is obtained, through
- * the anchor; Below, Start, End, Left, Right and Custom are not needed)
+ * A call's menus open above the pane that holds their button (the call's sheet, a video call's controls), as Material's
+ * MenuAnchorPosition.Above places a menu: its first candidate puts the menu's bottom on the anchor's top, and the anchor
+ * is the pane, so a menu opened from a button low in the pane covers none of the buttons above it. The kit's GlassMenu
+ * takes as its anchor the layout it is composed in (its Popup's parent) and keeps MenuAnchorPosition.Below's order
+ * (below first, above when there is no room below): MenuAbove lays that layout over the pane, at the pane's bounds
+ * ([LocalMenuPane]), its place read from its coordinates in the placement block as Compose's sample reads them; a pane
+ * sits at the bottom of the window, so there is no room below it and the menu goes above, [MenuAboveOffset]'s 8 dp
+ * between them. Without a pane, the anchor is the place the menu is composed in.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#MenuAnchorPosition
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/samples/src/main/java/androidx/compose/ui/samples/PlacementScopeCoordinatesSample.kt#PlacementScopeCoordinatesSample
+ * not ported: MenuAnchorPosition (the kit's GlassMenu keeps its own candidates: Above's order comes through the anchor), Custom (no custom candidates)
+ * not ported: PlacementScopeCoordinatesSample (a sample: its coordinates read in the placement block come over), FirstItemHalf (the sample's own layout)
  */
 @Composable
 internal fun MenuAbove(content: @Composable () -> Unit) {
-    val windowHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(windowHeight)) { content() }
+    val pane = LocalMenuPane.current
+    Box(
+        Modifier.layout { measurable, constraints ->
+            // The anchor's size: the pane's.
+            val parentBounds = pane?.parentBounds
+            val placeable = measurable.measure(parentBounds?.let { Constraints.fixed(it.width, it.height) } ?: constraints)
+            layout(constraints.minWidth, constraints.minHeight) {
+                // The anchor's place: the pane's top left, from where this layout sits in the window.
+                val coordinates = coordinates
+                if (parentBounds != null && coordinates != null) {
+                    val topLeft = coordinates.positionInWindow().round()
+                    placeable.place(parentBounds.topLeft - topLeft)
+                } else {
+                    placeable.place(0, 0)
+                }
+            }
+        }
+    ) { content() }
 }
 
 /**
+ * The pane a call's menus open above, kept as Compose's Popup keeps its parent: the layout's coordinates handed in each
+ * time it is placed (updateParentLayoutCoordinates), its bounds in the window read from them (updateParentBounds: its
+ * size, its position in the window, rounded), a change of bounds read again by [MenuAbove] (parentBounds a state here,
+ * where the Popup calls updatePosition).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/src/androidMain/kotlin/androidx/compose/ui/window/AndroidPopup.android.kt#updateParentLayoutCoordinates
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/src/androidMain/kotlin/androidx/compose/ui/window/AndroidPopup.android.kt#updateParentBounds
+ * not ported: updatePosition (GlassMenu places the menu), positionOnScreen (a pane is never in a nested popup: positionInWindow)
+ */
+@Stable
+internal class MenuPane {
+    private var parentLayoutCoordinates: LayoutCoordinates? = null
+    var parentBounds: IntRect? by mutableStateOf(null)
+        private set
+
+    fun updateParentLayoutCoordinates(parentLayoutCoordinates: LayoutCoordinates) {
+        this.parentLayoutCoordinates = parentLayoutCoordinates
+        updateParentBounds()
+    }
+
+    fun updateParentBounds() {
+        val coordinates = parentLayoutCoordinates?.takeIf { it.isAttached } ?: return
+        val layoutSize = coordinates.size
+        val position = coordinates.positionInWindow()
+        val layoutPosition = IntOffset(position.x.fastRoundToInt(), position.y.fastRoundToInt())
+        val newParentBounds = IntRect(layoutPosition, layoutSize)
+        if (newParentBounds != parentBounds) {
+            this.parentBounds = newParentBounds
+        }
+    }
+}
+
+/** The pane the menus composed under it open above; none outside a call's panes. */
+internal val LocalMenuPane = staticCompositionLocalOf<MenuPane?> { null }
+
+/** Marks this layout as [pane], as the Popup's own layout hands in its coordinates each time it is placed. */
+internal fun Modifier.menuPane(pane: MenuPane): Modifier =
+    onGloballyPositioned { coordinates -> pane.updateParentLayoutCoordinates(coordinates) }
+
+/**
  * DropdownMenu's offset, added to every candidate of the position (Material's DropdownMenuPositionProvider): 8 dp
- * upward keeps the kit's 8 dp gap between a menu opened above and its button.
+ * upward keeps the kit's 8 dp gap between a menu opened above and its pane.
  */
 internal val MenuAboveOffset = DpOffset(0.dp, (-8).dp)
 
@@ -1014,7 +1082,7 @@ internal val MenuAboveOffset = DpOffset(0.dp, (-8).dp)
  * Where the sound goes, as Frontr opens a choice: the kit's GlassMenu anchored on the button that opened it (its own
  * window, the screen dimmed, a tap outside or Back closes it), one DropdownMenuGroup of SelectableDropdownMenuItems, the
  * phone at the ear, the speaker, each Bluetooth device by its name, a wired headset; the one in use selected, with the
- * check. Above the button, 8 dp from it ([MenuAbove]).
+ * check. Above the button's pane, 8 dp from it ([MenuAbove]).
  * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/GlassMenu.kt#GlassMenu
  * not ported: GlassMenu (the kit's copy in ui/component, called as it is)
  */
@@ -1040,7 +1108,7 @@ internal fun RouteMenu(expanded: Boolean, state: CallsState, onPick: (AudioRoute
  * The buttons that did not get a pill, as Frontr's menus: the kit's GlassMenu over More, a DropdownMenuGroup per
  * group given (an empty one left out), in the callers' order; a button that cannot be used now stays, greyed, the one
  * that is on (a call held) in the selected container. No dangerous action among them, so no row in the error colour.
- * Above More, 8 dp from it ([MenuAbove]): Hang up and the pills' labels stay in sight.
+ * Above the controls' pane, 8 dp from it ([MenuAbove]): every pill, its label and Hang up stay in sight.
  * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/GlassMenu.kt#GlassMenu
  * not ported: GlassMenu (the kit's copy in ui/component, called as it is)
  */

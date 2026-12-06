@@ -4,6 +4,7 @@ import android.content.Context
 import com.yaz.dialer.data.settings.SettingsStore
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
@@ -59,6 +60,14 @@ data class CallInfo(
     val wifi: Boolean = false,
     /** High definition voice (VoLTE, VoNR, Wi-Fi calling). */
     val hd: Boolean = false,
+    /**
+     * A work call and a forwarded one, as CallCardPresenter#updatePrimaryCallState sets isWorkCall (Telecom's
+     * PROPERTY_ENTERPRISE_CALL) and isForwardedNumber (a last forwarded number, or the network's forwarded event).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallCardPresenter.java#updatePrimaryCallState
+     * not ported: updatePrimaryCallState (the presenter's: CallStore builds CallInfo; only its isWorkCall and isForwardedNumber lines come over)
+     */
+    val work: Boolean = false,
+    val forwarded: Boolean = false,
     /** What the network says of the caller's number (STIR/SHAKEN): checked, failed, or not known. */
     val numberCheck: NumberCheck = NumberCheck.NONE,
     /** Over the messaging app's end-to-end encrypted line (a self-managed call), not the phone network. */
@@ -151,6 +160,10 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     private val callbacks = HashMap<Int, Call.Callback>()
     // The digits each call's wait ";" holds back, until the user answers or the call ends.
     private val postDialWaits = HashMap<Int, String>()
+    // Each call's lastForwardedNumber, and the calls whose isCallForwarded is set: the fields DialerCall keeps for its call.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#L143-L144
+    private val lastForwardedNumber = HashMap<Int, String?>()
+    private val forwardedCalls = HashSet<Int>()
     var controls: Controls? = null
 
     fun add(call: Call) {
@@ -177,11 +190,20 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             override fun onParentChanged(call: Call, parent: Call?) = publish()
             override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: List<Call>) = publish()
             override fun onCannedTextResponsesLoaded(call: Call, cannedTextResponses: List<String>) = publish()
-            // A screen effect the other side sent over the messaging app's encrypted line.
+            // A screen effect the other side sent over the messaging app's encrypted line; or the network saying the
+            // call was forwarded, which sets isCallForwarded and updates, as DialerCall's onConnectionEvent does.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#L341-L344
             override fun onConnectionEvent(call: Call, event: String, extras: android.os.Bundle?) {
-                if (event != EVENT_EFFECT) return
-                val kind = extras?.getString(EXTRA_EFFECT)?.let { name -> EFFECTS.firstOrNull { it.name == name } } ?: return
-                _effects.tryEmit(id to kind)
+                when (event) {
+                    EVENT_CALL_FORWARDED -> {
+                        forwardedCalls.add(id)
+                        publish()
+                    }
+                    EVENT_EFFECT -> {
+                        val kind = extras?.getString(EXTRA_EFFECT)?.let { name -> EFFECTS.firstOrNull { it.name == name } } ?: return
+                        _effects.tryEmit(id to kind)
+                    }
+                }
             }
         }
         callbacks[id] = callback
@@ -196,6 +218,8 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         // Kept a moment as ended, so the screen can say so instead of
         // vanishing under the user's thumb.
         ended[id] = info(id, call).copy(phase = CallPhase.ENDED)
+        lastForwardedNumber.remove(id)
+        forwardedCalls.remove(id)
         calls.remove(id)
         publish()
         scope.launch {
@@ -378,8 +402,59 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             .forEach { _ -> if (settings.current.vibrateOnAnswer) buzz() }
     }
 
+    /**
+     * Verifies the call's extras: a bug in the Telephony service can corrupt the bundle, and a
+     * IllegalArgumentException is then thrown under Bundle#containsKey, caught here.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#areCallExtrasCorrupted
+     */
+    private fun areCallExtrasCorrupted(callExtras: Bundle): Boolean {
+        return try {
+            callExtras.containsKey(Connection.EXTRA_CHILD_ADDRESS)
+            false
+        } catch (e: IllegalArgumentException) {
+            true
+        }
+    }
+
+    /**
+     * Reads the call's last forwarded number from its extras, as DialerCall#updateFromCallExtras: it comes in as an
+     * array of strings, the last item chosen, and arrives independently of when the call is set up. Its listeners'
+     * notice is the publish() that reads the call again through info().
+     * Left out: the child address and the call subject (no screen shows them).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#updateFromCallExtras
+     */
+    private fun updateFromCallExtras(id: Int, callExtras: Bundle?) {
+        if (callExtras == null || areCallExtrasCorrupted(callExtras)) {
+            // If the bundle is corrupted, abandon information update: not critical for the dialer to function.
+            return
+        }
+        if (callExtras.containsKey(Connection.EXTRA_LAST_FORWARDED_NUMBER)) {
+            val lastForwardedNumbers = callExtras.getStringArrayList(Connection.EXTRA_LAST_FORWARDED_NUMBER)
+            if (lastForwardedNumbers != null) {
+                var lastForwardedNumber: String? = null
+                if (!lastForwardedNumbers.isEmpty()) {
+                    lastForwardedNumber = lastForwardedNumbers[lastForwardedNumbers.size - 1]
+                }
+                if (lastForwardedNumber != this.lastForwardedNumber[id]) {
+                    this.lastForwardedNumber[id] = lastForwardedNumber
+                }
+            }
+        }
+    }
+
+    /**
+     * The last forwarded number for the call, or null if none specified; and whether the network said it was
+     * forwarded.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#getLastForwardedNumber
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#isCallForwarded
+     */
+    private fun getLastForwardedNumber(id: Int): String? = lastForwardedNumber[id]
+
+    private fun isCallForwarded(id: Int): Boolean = id in forwardedCalls
+
     private fun info(id: Int, call: Call): CallInfo {
         val details = call.details
+        updateFromCallExtras(id, details.extras)
         // Telecom reports a call answered but not yet connected (a self-managed line that calls
         // setActive() only when its media connects) as STATE_RINGING: its ANSWERED state is mapped so
         // (AOSP ParcelableCallUtils.java, https://android.googlesource.com/platform/packages/services/Telecomm/+/refs/heads/main/src/com/android/server/telecom/ParcelableCallUtils.java).
@@ -424,6 +499,10 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             outgoing = details.callDirection == Call.Details.DIRECTION_OUTGOING,
             wifi = details.hasProperty(Call.Details.PROPERTY_WIFI),
             hd = details.hasProperty(Call.Details.PROPERTY_HIGH_DEF_AUDIO),
+            // CallCardPresenter's isWorkCall and isForwardedNumber; its other test of a work call, the contact's
+            // USER_TYPE_WORK, is left out: PhoneBook reads no work profile.
+            work = details.hasProperty(Call.Details.PROPERTY_ENTERPRISE_CALL),
+            forwarded = !getLastForwardedNumber(id).isNullOrEmpty() || isCallForwarded(id),
             encrypted = EncryptedCalls.isEncrypted(context, call),
             video = android.telecom.VideoProfile.isVideo(details.videoState) && call.videoCall != null,
             connecting = connecting,
@@ -493,6 +572,12 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
 
 /** Between this screen and SMS's encrypted line, through Telecom (YAZ.md). */
 private const val EVENT_EFFECT = "com.yaz.call.EFFECT"
+
+/**
+ * The network's event for a call forwarded to this phone, the platform's name as TelephonyManagerCompat holds it.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/compat/telephony/TelephonyManagerCompat.java#L51
+ */
+private const val EVENT_CALL_FORWARDED = "android.telephony.event.EVENT_CALL_FORWARDED"
 private const val EXTRA_EFFECT = "effect"
 
 /** The effects offered in a video call, in the order they are offered. */

@@ -118,7 +118,11 @@ class CallScreenshotTest : ScreenshotBase() {
         outgoing: Boolean = false,
         video: Boolean = false,
         encrypted: Boolean = false,
-        postDialWait: String? = null
+        postDialWait: String? = null,
+        wifi: Boolean = false,
+        hd: Boolean = false,
+        work: Boolean = false,
+        forwarded: Boolean = false
     ) = CallInfo(
         id = id,
         phase = phase,
@@ -137,7 +141,11 @@ class CallScreenshotTest : ScreenshotBase() {
         outgoing = outgoing,
         video = video,
         encrypted = encrypted,
-        postDialWait = postDialWait
+        postDialWait = postDialWait,
+        wifi = wifi,
+        hd = hd,
+        work = work,
+        forwarded = forwarded
     )
 
     private fun calls(vararg calls: CallInfo) = CallsState(calls = calls.toList(), route = routes.first(), routes = routes)
@@ -186,6 +194,15 @@ class CallScreenshotTest : ScreenshotBase() {
     @Test
     fun incoming() = screen("call_incoming", calls(call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER, canReplyByText = true)))
 
+    // A work call forwarded to this phone, ringing: BottomRow's work and forward icons inline before the status words,
+    // as CallCardPresenter sets isWorkCall and isForwardedNumber.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/BottomRow.java#getInfo
+    @Test
+    fun incomingWorkForwarded() = screen(
+        "call_incoming_work_forwarded",
+        calls(call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER, canReplyByText = true, work = true, forwarded = true))
+    )
+
     @Test
     fun incomingNumber() = screen("call_incoming_number", calls(call(1, CallPhase.RINGING, null, STRANGER, canReplyByText = true)))
 
@@ -199,6 +216,16 @@ class CallScreenshotTest : ScreenshotBase() {
 
     @Test
     fun active() = screen("call_active", calls(call(1, CallPhase.ACTIVE, ARABIC, Calls.ARABIC_NUMBER, connectedAgo = OVER_AN_HOUR)))
+
+    // An active call in HD over Wi-Fi calling (requests.md point 33): LineageOS's bottom row, the HD icon inline before
+    // the time, then the top row's Wi-Fi icon and "Wi-Fi calling" in the same line, no capsule; at 200 % and on a 360 dp
+    // phone the line wraps whole.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/BottomRow.java#getInfo
+    @Test
+    fun activeHdWifi() = screen(
+        "call_active_hd_wifi",
+        calls(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = OVER_AN_HOUR, wifi = true, hd = true))
+    )
 
     // The active call reaching a wait ";" (requests.md point 16): the dialog asks whether to send the digits held back,
     // in a window of its own, so the whole screen is taken, as LineageOS's PostCharDialogFragment shows over its call.

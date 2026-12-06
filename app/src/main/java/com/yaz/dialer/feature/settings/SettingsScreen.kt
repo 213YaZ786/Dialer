@@ -322,9 +322,13 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                     iconTint = protectionColor(protection)
                 )
             }
+            // Android's own 2G switch, named as Settings names it ("Allow 2G" and its summary): an installed app cannot
+            // read it (getAllowedNetworkTypesForReason needs READ_PRIVILEGED_PHONE_STATE), so the tile states no level,
+            // the SIMs' network icon beside the SIM tiles, and opens Android's screens.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Settings/lineage-23.0/src/com/android/settings/network/telephony/Enable2gPreferenceController.java#updateState
             simTiles + SettingsActionTile(
-                id = "2g", name = "Turn off 2G", title = "Turn off 2G", icon = AppIcons.Warning,
-                value = "Android's settings", summary = "Keeps fake antennas from pushing your phone onto 2G.",
+                id = "2g", name = "2G", title = "2G", icon = AppIcons.Smartphone,
+                value = "Android's settings", summary = "Allow 2G or not, in Android's SIM settings.",
                 onClick = { openFirst(context, "android.settings.CELLULAR_NETWORK_SECURITY", android.provider.Settings.ACTION_NETWORK_OPERATOR_SETTINGS, android.provider.Settings.ACTION_WIRELESS_SETTINGS) }
             )
         },

@@ -6,9 +6,12 @@ import android.content.ClipboardManager
 import android.os.PersistableBundle
 import android.telephony.CarrierConfigManager
 import android.telephony.ServiceState
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.dialer.core.network.CellWatch
+import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.feature.dialpad.DialpadScreen
 import org.junit.Before
 import org.junit.Test
@@ -16,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSubscriptionManager
 
 /**
  * The dialpad, drawn by the app's own DialpadScreen over Calls' fixed people and calls (its `entries` and `calls`):
@@ -116,6 +120,34 @@ class DialpadScreenshotTest : ScreenshotBase() {
         outOfService()
         pad("dialpad_no_emergency", "", edge = true, interact = warningShown)
     }
+
+    // The network a call would go over, under the digits as the call screen's line (requests.md point 33): its words
+    // alone, in red on 2G, the Wi-Fi icon before "Wi-Fi calling". One SIM (Robolectric's ShadowSubscriptionManager), put
+    // on the network as the debug build's DebugNetworkReceiver does (CellWatch.forced), let go after, as
+    // CallScreenshotTest#twoG.
+    // https://github.com/robolectric/robolectric/blob/master/shadows/framework/src/main/java/org/robolectric/shadows/ShadowSubscriptionManager.java#setActiveSubscriptionInfos
+    private fun onNetwork(protocol: Protocol, draw: () -> Unit) {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val subscriptions = compose.activity.getSystemService(SubscriptionManager::class.java)
+        shadowOf(subscriptions).setActiveSubscriptionInfos(
+            ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder().setId(1).setDisplayName("SIM").buildSubscriptionInfo()
+        )
+        CellWatch.forced.value = protocol
+        try {
+            draw()
+        } finally {
+            CellWatch.forced.value = null
+        }
+    }
+
+    @Test
+    fun twoG() = onNetwork(Protocol.G2) { pad("dialpad_2g", "") }
+
+    @Test
+    fun twoGEdge() = onNetwork(Protocol.G2) { pad("dialpad_2g", "", edge = true) }
+
+    @Test
+    fun wifiTyped() = onNetwork(Protocol.WIFI) { pad("dialpad_wifi_typed", "56") }
 
     private companion object {
         const val NO_EMERGENCY = "Emergency calling not available"

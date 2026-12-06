@@ -104,7 +104,10 @@ import androidx.compose.foundation.layout.width
 import com.yaz.dialer.core.network.CellProtection
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
-import com.yaz.dialer.ui.component.NetworkChip
+import com.yaz.dialer.ui.component.ContactGridBottomRow
+import com.yaz.dialer.ui.component.ContactGridTopRow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.runtime.CompositionLocalProvider
 import com.yaz.dialer.core.call.Participant
 import com.yaz.dialer.core.dial.T9
 import com.yaz.dialer.data.contacts.PhoneBook
@@ -236,23 +239,28 @@ fun CallScreen(
     // keep today's order.
     // https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/res/layout/frag_incall_voice.xml#incall_contact_grid
     val contactGrid = !compact && !poster && !(call.video && call.phase == CallPhase.ACTIVE)
-    // The time and the network the call goes over side by side; the network red on 2G before anything is said.
-    // A FlowRow centred, so the pill goes under the time when they do not fit (a long language, the
+    // One status line, as LineageOS's contact grid: the call's marks inline before the time (the bottom row,
+    // ContactGridBottomRow), the network after it in words (the top row's Wi-Fi icon and words, ContactGridTopRow), in
+    // the line's text; the network in its protection's colour only when old or unprotected, before anything is said.
+    // A FlowRow centred, so the network's words go under the time when they do not fit (a long language, the
     // 200 % font): https://developer.android.com/develop/ui/compose/layouts/flow
     val statusRow: @Composable () -> Unit = {
+        // In the contact grid: Dialer.Incall.TextAppearance, 18sp in textColorSecondary (styles.xml).
+        val style = if (contactGrid) MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface)
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically
         ) {
-            CallStatus(call, large = contactGrid)
+            CallStatus(call, style)
             if (call.encrypted && call.phase != CallPhase.ENDED) {
                 // Over the messaging app's encrypted line: the phone network has nothing to do with it.
                 EncryptedChip()
             } else if (call.phase != CallPhase.ENDED && !compact) {
                 callProtocol(call)?.let { protocol ->
-                    NetworkChip(protocol, CellProtection.protectionOf(protocol), hd = call.hd)
+                    ContactGridTopRow(protocol, CellProtection.protectionOf(protocol), style)
                 }
             }
         }
@@ -322,7 +330,10 @@ fun CallScreen(
         // SizeTransform's spec: the theme's default spatial spring.
         // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
         // not ported: SizeTransform (Compose's own, called with the scheme's spec), expressive (the theme's MotionScheme.expressive(), Theme.kt)
-        ZoneSurface(shape = BottomSheetDefaults.ExpandedShape, modifier = Modifier.fillMaxWidth()) {
+        // The sheet is the pane the controls' menus open above (MenuAbove), never over its buttons.
+        val menuPane = remember { MenuPane() }
+        ZoneSurface(shape = BottomSheetDefaults.ExpandedShape, modifier = Modifier.fillMaxWidth().menuPane(menuPane)) {
+        CompositionLocalProvider(LocalMenuPane provides menuPane) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(14.dp))
         Box(Modifier.padding(horizontal = 12.dp).widthIn(max = 440.dp).fillMaxWidth()) {
@@ -389,6 +400,7 @@ fun CallScreen(
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
         }
+        }
     }
     // The call gone onto 2G: its alert over the top of the screen, outside the column, so the face and the name never
     // shrink or move for it; laid in the screen's whole size, its own height wrapped and aligned at the top.
@@ -450,12 +462,47 @@ private fun PostCharDialog(callId: Int, postDialStr: String, actions: CallStore)
 }
 
 /**
+ * Gets the content of the bottom row, as LineageOS's BottomRow: the timer while the call is active, and before it the
+ * work icon on a work call, the HD icon on a call in high definition that is not forwarded, the forward icon on a
+ * forwarded call. HD as CallCardPresenter reads it for the bottom row: the call active and Telecom's
+ * PROPERTY_HIGH_DEF_AUDIO (CallInfo.hd); its isWorkCall and isForwardedNumber are CallInfo.work and CallInfo.forwarded.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/BottomRow.java#getInfo
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallCardPresenter.java#updatePrimaryCallState
+ * not ported: updatePrimaryCallState (the presenter's: CallStore builds CallInfo; only its isHdAudioCall line comes over)
+ * Left out of Info: label (the status words are CallStatus's, the number stands under the name), isHdAttemptingIconVisible
+ * (CallCardPresenter blinks it on Motorola's carriers only, MotorolaUtils), isSpamIconVisible (no online caller lookup,
+ * by choice), shouldPopulateAccessibilityEvent (Compose's semantics read the line).
+ */
+private object BottomRow {
+
+    /** Content of the bottom row. */
+    class Info(
+        val isTimerVisible: Boolean,
+        val isWorkIconVisible: Boolean,
+        val isHdIconVisible: Boolean,
+        val isForwardIconVisible: Boolean
+    )
+
+    fun getInfo(call: CallInfo): Info {
+        val isTimerVisible = call.phase == CallPhase.ACTIVE
+        val isForwardIconVisible = call.forwarded
+        val isWorkIconVisible = call.work
+        val isHdAudioCall = call.phase == CallPhase.ACTIVE && call.hd
+        val isHdIconVisible = isHdAudioCall && !isForwardIconVisible
+        return Info(isTimerVisible, isWorkIconVisible, isHdIconVisible, isForwardIconVisible)
+    }
+}
+
+/**
  * What is happening, or how long it has lasted, as plain text on the page: it does nothing when
  * touched, so it has no zone. LineageOS Dialer's status line is a bare TextView,
- * https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-21.0/java/com/android/incallui/contactgrid/res/layout/incall_contactgrid_top_row.xml
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/res/layout/incall_contactgrid_top_row.xml
+ * The call's marks before it, as the bottom row lays them (ContactGridBottomRow, from BottomRow.getInfo above); the
+ * timer while the call is active, else the words.
  */
 @Composable
-private fun CallStatus(call: CallInfo, large: Boolean = false) {
+private fun CallStatus(call: CallInfo, style: TextStyle) {
+    val info = BottomRow.getInfo(call)
     val text = when (call.phase) {
         CallPhase.RINGING -> "Incoming call"
         CallPhase.DIALING -> if (call.connecting) "Connecting" else "Calling"
@@ -469,10 +516,7 @@ private fun CallStatus(call: CallInfo, large: Boolean = false) {
     val breathing = rememberInfiniteTransition(label = "hold")
     val breath by breathing.animateFloat(1f, 0.55f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "breath")
     val motionScheme = MaterialTheme.motionScheme
-    // In the contact grid: Dialer.Incall.TextAppearance, 18sp in textColorSecondary (styles.xml).
-    val style = if (large) MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    else MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface)
-    // At least 48 dp tall, centred, so the network pill beside it stays aligned; the words wrap.
+    // At least 48 dp tall, centred, so the network's words beside it stay aligned; the words wrap.
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -481,23 +525,30 @@ private fun CallStatus(call: CallInfo, large: Boolean = false) {
             .graphicsLayer { alpha = if (call.phase == CallPhase.HOLDING) breath else 1f }
             .animateContentSize(motionScheme.defaultSpatialSpec())
     ) {
-        if (call.phase == CallPhase.ACTIVE) {
-            RollingText(text, style)
-        } else {
-            // A status for another: its width follows on the default spatial spring, as the box's animateContentSize
-            // (SizeTransform keeps its clip, only its spec read from the scheme).
-            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
-            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
-            // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
-            AnimatedContent(
-                targetState = text,
-                transitionSpec = {
-                    fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
-                        SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() }
-                },
-                label = "status"
-            ) {
-                Text(it, style = style, textAlign = TextAlign.Center)
+        ContactGridBottomRow(
+            isWorkIconVisible = info.isWorkIconVisible,
+            isHdIconVisible = info.isHdIconVisible,
+            isForwardIconVisible = info.isForwardIconVisible,
+            style = style
+        ) {
+            if (info.isTimerVisible) {
+                RollingText(text, style)
+            } else {
+                // A status for another: its width follows on the default spatial spring, as the box's animateContentSize
+                // (SizeTransform keeps its clip, only its spec read from the scheme).
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+                // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
+                AnimatedContent(
+                    targetState = text,
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
+                            SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() }
+                    },
+                    label = "status"
+                ) {
+                    Text(it, style = style, textAlign = TextAlign.Center)
+                }
             }
         }
     }

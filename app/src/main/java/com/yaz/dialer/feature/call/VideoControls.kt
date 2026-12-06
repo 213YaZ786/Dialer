@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import com.yaz.dialer.ui.component.DropdownMenuGroup
 import com.yaz.dialer.ui.component.DropdownMenuItem
 import com.yaz.dialer.ui.component.GlassMenu
@@ -88,6 +89,9 @@ fun VideoCallLayer(
             }
         )
         Box(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 12.dp, start = 24.dp, end = 24.dp)) { TopLine(call) }
+        // Hang up and the controls are the pane their menus open above (MenuAbove), never over a button.
+        val menuPane = remember { MenuPane() }
+        CompositionLocalProvider(LocalMenuPane provides menuPane) {
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -95,6 +99,7 @@ fun VideoCallLayer(
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(end = 20.dp, bottom = 24.dp)
+                .menuPane(menuPane)
         ) {
             var hangUpAt by remember { mutableStateOf(Offset.Zero) }
             Appear(order = 0) {
@@ -135,6 +140,7 @@ fun VideoCallLayer(
                     ) { open = !open }
                 }
             }
+        }
         }
     }
 }
@@ -244,7 +250,7 @@ private val SmallButton = 52.dp
 /**
  * The effects offered, as Frontr's menus: the kit's GlassMenu on the Effects button (its own window, the screen dimmed,
  * a tap outside or Back closes it), one DropdownMenuGroup, each effect a DropdownMenuItem, its glyph leading and its
- * name, the row centred; the pick ticks (the kit's item). Above the button, 8 dp from it, as every menu of the call
+ * name, the row centred; the pick ticks (the kit's item). Above the controls, 8 dp from them, as every menu of the call
  * ([MenuAbove]).
  * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/GlassMenu.kt#GlassMenu
  * not ported: GlassMenu (the kit's copy in ui/component, called as it is)
