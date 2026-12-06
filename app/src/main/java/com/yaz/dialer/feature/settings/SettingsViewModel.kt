@@ -3,6 +3,9 @@ package com.yaz.dialer.feature.settings
 import androidx.lifecycle.ViewModel
 import com.yaz.dialer.core.call.PrefixRules
 import com.yaz.dialer.core.update.UpdateMode
+import com.yaz.dialer.data.contacts.ContactDisplayPreferences.DisplayOrder
+import com.yaz.dialer.data.contacts.ContactDisplayPreferences.SortOrder
+import com.yaz.dialer.data.contacts.ContactDisplayPreferencesImpl
 import com.yaz.dialer.data.settings.BlockedPrefix
 import com.yaz.dialer.data.settings.PrefixStore
 import com.yaz.dialer.data.settings.AnnounceMode
@@ -38,4 +41,11 @@ class SettingsViewModel(private val store: SettingsStore, private val prefixStor
     fun setVibrateOnAnswer(on: Boolean) = store.update { it.copy(vibrateOnAnswer = on) }
     // Setters like the others (https://developer.android.com/topic/libraries/architecture/viewmodel).
     fun replayGuide() = store.update { it.copy(welcomeSeen = false, dialpadHintSeen = false) }
+
+    // Sort by and Name format, through the model's ContactDisplayPreferencesImpl setters (Apache-2.0, The Android Open
+    // Source Project), backed by this store.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contacts/displaypreference/ContactDisplayPreferencesImpl.java#L57-L72
+    private val contactDisplayPreferences = ContactDisplayPreferencesImpl(store)
+    fun setSortOrder(sortOrder: SortOrder) = contactDisplayPreferences.setSortOrder(sortOrder)
+    fun setDisplayOrder(displayOrder: DisplayOrder) = contactDisplayPreferences.setDisplayOrder(displayOrder)
 }

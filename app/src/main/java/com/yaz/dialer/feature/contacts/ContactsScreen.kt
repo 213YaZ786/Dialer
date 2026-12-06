@@ -4,26 +4,28 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.ContactsContract
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,13 +33,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.core.call.Dialing
 import com.yaz.dialer.core.dial.DialRequests
@@ -46,7 +54,12 @@ import com.yaz.dialer.core.dial.Numbers
 import com.yaz.dialer.ui.component.ChoiceDialog
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.Person
+import com.yaz.dialer.data.contacts.ContactDisplayPreferencesImpl
+import com.yaz.dialer.data.contacts.ContactRow
+import com.yaz.dialer.data.contacts.ContactsCursor
+import com.yaz.dialer.data.contacts.ContactsCursorLoader
 import com.yaz.dialer.data.contacts.PhoneBook
+import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar
@@ -54,21 +67,27 @@ import com.yaz.dialer.ui.component.EmptyZone
 import com.yaz.dialer.ui.component.PillItem
 import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
+import com.yaz.dialer.ui.component.SegmentedGap
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.component.rememberPillMenu
+import com.yaz.dialer.ui.component.segmentedShape
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.theme.customColors
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 /**
- * Everyone in the phone's contacts who has a number, A to Z under their
- * letter, with a search on top: a way to call, not a second contacts app.
- * The green phone calls, a tap opens the calls with them, a long press
- * offers the rest; making or changing a contact opens the Contacts app.
+ * Everyone in the phone's contacts who has a number, as LineageOS Dialer's
+ * contacts tab lists them: "Create new contact" first, then each person
+ * under the letter of the address book index, named and sorted as
+ * Settings' Name format and Sort by choose, with a search on top. A tap
+ * opens the calls with them, a long press offers the rest, Call first;
+ * making or changing a contact opens the Contacts app.
  * The header and the search belong to MainTabs (one for the three tabs, as Fossify Phone's
  * https://github.com/FossifyOrg/Phone activity_main.xml main_menu): this tab filters with its [query] and
  * draws under the header by [padding], as our Contacts' Page(...).
@@ -103,8 +122,25 @@ fun ContactsScreen(
     ) { allowed = book.canRead() }
     LaunchedEffect(allowed) { if (allowed) book.refresh() }
     val people = remember(entries) { People.of(entries.orEmpty()) }
-    val shown = remember(people, query) { People.search(people, query) }
     val context = LocalContext.current
+    // The model's loader, made as ContactsFragment's onCreateLoader makes it, run off the main thread again each time
+    // the phone book or a choice of Name format and Sort by changes; its cursor held only while the tab is drawn.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsFragment.java#L223-L225
+    val settingsStore: SettingsStore = koinInject()
+    val settings by settingsStore.settings.collectAsState()
+    val cursor by produceState<ContactsCursor?>(null, allowed, entries, settings.displayOrder, settings.sortOrder) {
+        if (allowed && entries != null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    ContactsCursorLoader(context, ContactDisplayPreferencesImpl(settingsStore), hasPhoneNumbers = true).loadInBackground()
+                }.getOrNull()
+            }
+        }
+    }
+    // The rows the tab shows (each with its person from the phone book, only those a typed search finds), and the
+    // model's adapter over them, "Create new contact" its first row.
+    val shown = remember(cursor, people, query) { cursor?.let { shownCursor(it, people, query) } }
+    val adapter = remember(shown) { ContactsAdapter(shown?.cursor, Header.ADD_CONTACT) }
     val list = rememberLazyListState()
     // The scroll state goes up to MainTabs: the header's drag and the dock's drag scroll this list.
     val handUp = LocalTabScroll.current
@@ -137,56 +173,55 @@ fun ContactsScreen(
                 icon = AppIcons.Person,
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
-            shown.isEmpty() -> EmptyZone(
+            // A typed search that finds no one, once the cursor is back.
+            query.isNotBlank() && shown != null && shown.cursor.getCount() == 0 -> EmptyZone(
                 title = "No one found",
                 message = "",
                 icon = AppIcons.Search,
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
             else -> Box(Modifier.fillMaxSize()) {
-                val groups = remember(shown) { shown.groupBy { initialOf(it.name) } }
-                // A long list gets the letters at its edge to jump through it.
-                val rail = query.isBlank() && shown.size >= RAIL_FROM
+                // A long list gets the letters at its edge to jump through it, as the tab's list did before
+                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#L146-L196
+                val rail = query.isBlank() && (shown?.cursor?.getCount() ?: 0) >= RAIL_FROM
                 val scope = rememberCoroutineScope()
-                // The list never resizes: the rail's room is kept on both sides whether the letters show or not, so the
-                // cards stay centred under the title and a typed letter moves nothing, as LineageOS Dialer's list keeps
-                // match_parent while its FastScroller is drawn over it, shown or gone (Apache-2.0, The Android Open
-                // Source Project).
+                // The list never resizes: the rail's room is kept at its end whether the letters show or not, so a typed
+                // letter moves nothing, as LineageOS Dialer's list keeps match_parent while its FastScroller is drawn over
+                // it, shown or gone (Apache-2.0, The Android Open Source Project); its start is the rows' header column.
                 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/res/layout/fragment_contacts.xml
-                // The first row one list spacing under the header, as every row under the one above it.
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = RAIL_ROOM, end = RAIL_ROOM, top = padding.calculateTopPadding() + LIST_GAP, bottom = padding.calculateBottomPadding()),
-                    verticalArrangement = Arrangement.spacedBy(LIST_GAP),
+                    contentPadding = PaddingValues(end = RAIL_ROOM, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    groups.forEach { (letter, group) ->
-                        item(key = "letter/$letter") {
-                            // The letter on the cards' gutter: it starts where their face starts.
-                            Text(
-                                letter,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(start = CARD_CONTENT_START, top = 10.dp)
-                            )
-                        }
-                        items(group, key = { "person/${it.id}" }) { person ->
-                            PersonLine(person, onOpen = { onOpenNumber(person.number) })
+                    // The adapter's rows by position, as the model's RecyclerView has onBindViewHolder bind each one it
+                    // shows: the add row first, then each contact's view holder bound, its header shown on its letter's
+                    // first row only, its tile one of the letter's segmented group, a list spacing above each group.
+                    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsAdapter.java#L138-L142
+                    items(adapter.getItemCount(), key = { position -> adapter.getItemKey(position) }) { position ->
+                        if (adapter.getItemViewType(position) == ADD_CONTACT_VIEW_TYPE) {
+                            AddContactViewHolder(top = LIST_GAP)
+                        } else {
+                            val contactViewHolder = remember(adapter, position) {
+                                ContactViewHolder().also { adapter.onBindViewHolder(it, position) }
+                            }
+                            val (index, count) = remember(adapter, position) { adapter.getSegment(position) }
+                            val person = shown?.people?.get(contactViewHolder.contactId)
+                            if (person != null) {
+                                PersonLine(
+                                    contactViewHolder, person, segmentedShape(index, count),
+                                    top = if (index == 0) LIST_GAP else SegmentedGap,
+                                    onOpen = { onOpenNumber(person.number) }
+                                )
+                            }
                         }
                     }
                 }
                 if (rail) {
                     LetterRail(
-                        letters = groups.keys.toList(),
-                        onLetter = { letter ->
-                            var at = 0
-                            for ((l, group) in groups) {
-                                if (l == letter) break
-                                at += 1 + group.size
-                            }
-                            scope.launch { list.scrollToItem(at) }
-                        },
+                        letters = adapter.getHeaders(),
+                        onLetter = { letter -> scope.launch { list.scrollToItem(adapter.getPositionForHeader(letter)) } },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
@@ -201,31 +236,243 @@ fun ContactsScreen(
 private const val RAIL_FROM = 12
 
 /**
- * The list's room on each side: the letter rail's (its 28 dp letters and 6 dp from the edge) with a gap, shown or not.
- * The rail's 48 dp touch lies over the list's end and spills 8 dp onto the cards' end padding (LetterRail).
+ * The list's room at its end: the letter rail's (its 28 dp letters and 6 dp from the edge) with a gap, shown or not.
+ * The rail's 48 dp touch lies over the list's end and spills 8 dp onto the rows' end (LetterRail).
  */
 private val RAIL_ROOM = 40.dp
 
-/** The space between the list's rows, and above its first one. */
+/** The space above each letter's group of rows, and above the add row (add_contact_row's layout_marginTop). */
 private val LIST_GAP = 8.dp
 
-/** Where a card's content starts inside it: its face, and the letters over the cards. */
-private val CARD_CONTENT_START = 14.dp
+// A row's sizes, the model's contactsfragment dimens (Apache-2.0, The Android Open Source Project): header_width,
+// row_height, row_start_padding, row_top_bottom_padding, text_padding_start, text_padding_end; photo_size is
+// ItemLeadingAvatarSize, row_end_margin the rail's room (RAIL_ROOM).
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/values/dimens.xml
+private val HEADER_WIDTH = 56.dp
+private val ROW_HEIGHT = 56.dp
+private val ROW_START_PADDING = 16.dp
+private val ROW_TOP_BOTTOM_PADDING = 8.dp
+private val TEXT_PADDING_START = 16.dp
+private val TEXT_PADDING_END = 8.dp
 
 /**
  * The face of a person in a list, one size in every list of the app (Recents, Contacts): Material 3's list item
- * leading avatar, ListTokens.ItemLeadingAvatarSize, 40 dp (the tokens are internal to material3, so its value here).
+ * leading avatar, ListTokens.ItemLeadingAvatarSize, 40 dp (the tokens are internal to material3, so its value here),
+ * the model's photo_size too.
  * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ListTokens.kt#ItemLeadingAvatarSize
  */
 internal val ItemLeadingAvatarSize = 40.0.dp
 
-/** The letter a name files under; digits and signs under #. */
-private fun initialOf(name: String): String =
-    People.plain(name).firstOrNull()?.takeIf { it.isLetter() }?.uppercase() ?: "#"
+/**
+ * The type of header inserted at position 0 of the list: none, or the row that adds a contact (the tab's). Ported from
+ * LineageOS Dialer (Apache-2.0, The Android Open Source Project):
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsFragment.java#Header
+ */
+internal object Header {
+    const val NONE = 0
 
+    /** Header that allows the user to add a new contact. */
+    const val ADD_CONTACT = 1
+}
+
+// The different row view types shown by the adapter.
+internal const val UNKNOWN_VIEW_TYPE = 0
+internal const val ADD_CONTACT_VIEW_TYPE = 1
+internal const val CONTACT_VIEW_TYPE = 2
+
+/**
+ * List adapter for the union of all contacts associated with every account on the device: position 0 the add contact
+ * row when the tab asks for it, then one row per contact of the cursor, each bound by onBindViewHolder, a row's header
+ * shown only on the first row of its sublist. Ported from LineageOS Dialer (Apache-2.0, The Android Open Source Project):
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsAdapter.java#onBindViewHolder
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsAdapter.java#getItemViewType
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsAdapter.java#getItemCount
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsAdapter.java#getHeaderString
+ * not ported: ContactPhotoManager, loadDialerThumbnailOrPhoto, description_quick_contact_for (the row's photo is the app's ContactAvatar of the phone book's display photo, read with the row's name)
+ * What the Compose list asks besides what RecyclerView asks an adapter: a key per row, a row's place in its letter's
+ * segmented group, the headers for the letter rail and the position where each one starts.
+ */
+internal class ContactsAdapter(private val cursor: ContactsCursor?, private val header: Int) {
+
+    private val rows: List<ContactRow> = cursor?.rows.orEmpty()
+
+    // List of contact sublist headers.
+    private val headers: Array<String> = cursor?.headers ?: emptyArray()
+
+    // Number of contacts that correspond to each header in headers.
+    private val counts: IntArray = cursor?.counts ?: IntArray(0)
+
+    // The rows of the cursor start one position down when the header is inserted.
+    private val offset = if (header != Header.NONE) 1 else 0
+
+    fun onBindViewHolder(contactViewHolder: ContactViewHolder, position: Int) {
+        var cursorPosition = position
+        if (header != Header.NONE) {
+            cursorPosition--
+        }
+        val row = rows[cursorPosition]
+        val name = row.displayName
+        val header = getHeaderString(position)
+        val contactUri = row.contactUri
+
+        // Always show the view holder's header if it's the first item in the list. Otherwise, compare it to the
+        // previous element and only show the anchored header if the row elements fall into the same sublists.
+        val showHeader = position == 0 || header != getHeaderString(position - 1)
+        contactViewHolder.bind(header, name, contactUri, row.contactId, showHeader)
+    }
+
+    /** ADD_CONTACT_VIEW_TYPE when the adapter was made with Header.ADD_CONTACT and the position is 0, else CONTACT_VIEW_TYPE. */
+    fun getItemViewType(position: Int): Int {
+        if (header != Header.NONE && position == 0) {
+            return ADD_CONTACT_VIEW_TYPE
+        }
+        return CONTACT_VIEW_TYPE
+    }
+
+    fun getItemCount(): Int {
+        var count = cursor?.getCount() ?: 0
+        // Manually insert the header if one exists.
+        if (header != Header.NONE) {
+            count++
+        }
+        return count
+    }
+
+    fun getHeaderString(position: Int): String {
+        var at = position
+        if (header != Header.NONE) {
+            if (at == 0) {
+                return "+"
+            }
+            at--
+        }
+
+        var index = -1
+        var sum = 0
+        // The model walks past the counts when they add up to fewer rows than the cursor holds (updateCursor logs it);
+        // the walk stops at the last header instead.
+        while (sum <= at && index + 1 < counts.size) {
+            sum += counts[++index]
+        }
+        return headers.getOrElse(index) { "" }
+    }
+
+    /** A key per row for the Compose list: the add row's, else its contact's id. */
+    fun getItemKey(position: Int): Any =
+        if (getItemViewType(position) == ADD_CONTACT_VIEW_TYPE) "add" else "person/" + rows[position - offset].contactId
+
+    /** The row's index in its header's sublist and the sublist's count: its tile's corners (segmentedShape). */
+    fun getSegment(position: Int): Pair<Int, Int> {
+        val at = position - offset
+        var sum = 0
+        for (count in counts) {
+            if (at < sum + count) {
+                return (at - sum) to count
+            }
+            sum += count
+        }
+        return 0 to 1
+    }
+
+    /** The headers, the letter rail's letters. */
+    fun getHeaders(): List<String> = headers.toList()
+
+    /** The position of a header's first row, where the letter rail scrolls to. */
+    fun getPositionForHeader(headerString: String): Int {
+        var sum = offset
+        for (index in headers.indices) {
+            if (headers[index] == headerString) {
+                return sum
+            }
+            sum += counts[index]
+        }
+        return 0
+    }
+}
+
+/**
+ * View holder for a contact: the header text, the name, the contact's uri and id and whether the header shows, as bind
+ * sets them; PersonLine draws them, the header kept in its column when hidden (View.INVISIBLE). Ported from LineageOS
+ * Dialer (Apache-2.0, The Android Open Source Project):
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactViewHolder.java#bind
+ * not ported: Assert.checkArgument (a crash on an empty name: the loader's selection already leaves a missing one out)
+ * not ported: getPhoto, getHeader, getHeaderView (the views' getters: PersonLine reads the holder's values), onClick (the row's tap is PersonLine's, the number page as before)
+ */
+internal class ContactViewHolder {
+    var headerText: String = ""
+        private set
+    var name: String = ""
+        private set
+    var contactUri: Uri? = null
+        private set
+    var contactId: Long = 0
+        private set
+    var showHeader: Boolean = false
+        private set
+
+    /**
+     * Binds the ViewHolder with relevant data: headerText populates the header view, displayName the name view,
+     * contactUri is the contact's, showHeader whether the header view is shown.
+     */
+    fun bind(headerText: String, displayName: String, contactUri: Uri?, contactId: Long, showHeader: Boolean) {
+        this.contactUri = contactUri
+        this.contactId = contactId
+        this.headerText = headerText
+        name = displayName
+        this.showHeader = showHeader
+    }
+}
+
+/** The cursor the tab shows, and each of its rows' person from the phone book by contact id. */
+internal class ShownContacts(val cursor: ContactsCursor, val people: Map<Long, Person>)
+
+/**
+ * The cursor's rows the tab shows: those whose contact the phone book holds (numbers, photo, look), named as the
+ * cursor names them, and while a search is typed those People.search finds, as the tab searched its people before.
+ * Each header keeps the count of its rows left and a header left with none goes, as the contacts provider counts each
+ * label's rows of the query it answers (getFastScrollingIndexExtras, Apache-2.0, The Android Open Source Project).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_providers_ContactsProvider/lineage-23.0/src/com/android/providers/contacts/ContactsProvider2.java#L8472-L8483
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#L105-L106
+ */
+internal fun shownCursor(cursor: ContactsCursor, people: List<Person>, query: String): ShownContacts {
+    val byId = people.associateBy { it.id }
+    val named = cursor.rows.mapNotNull { row -> byId[row.contactId]?.copy(name = row.displayName) }
+    val found = People.search(named, query).associateBy { it.id }
+    val rows = ArrayList<ContactRow>(found.size)
+    val labels = ArrayList<String>()
+    val counts = ArrayList<Int>()
+    var at = 0
+    for (i in cursor.headers.indices) {
+        var count = 0
+        repeat(cursor.counts.getOrElse(i) { 0 }) {
+            val row = cursor.rows.getOrNull(at++)
+            if (row != null && row.contactId in found) {
+                rows += row
+                count++
+            }
+        }
+        if (count > 0) {
+            labels += cursor.headers[i]
+            counts += count
+        }
+    }
+    return ShownContacts(ContactsCursor(rows, labels.toTypedArray(), counts.toIntArray()), found)
+}
+
+/**
+ * One contact's row, the model's contact_row.xml: the header in its column at the start (header.xml: the letter, bold in
+ * the accent colour, centred, kept with its width but unseen on the other rows of its letter), then the click target,
+ * the photo and the name, here one tile of its letter's segmented group (the kit's segmentedShape). The name wraps whole
+ * on the lines it needs where the model ellipsizes it (the kit's WholeText, as in the rest of the app). A tap opens the
+ * calls with them; held, the menu as before: Call (which number first asked when there are several), Send a message,
+ * Open in Contacts. Ported from LineageOS Dialer (Apache-2.0, The Android Open Source Project) and the tab's row before:
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/contact_row.xml
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/header.xml
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#PersonLine
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PersonLine(person: Person, onOpen: () -> Unit, subtitle: String? = null, saved: Boolean = true) {
+internal fun PersonLine(contactViewHolder: ContactViewHolder, person: Person, shape: Shape, top: Dp, onOpen: () -> Unit, saved: Boolean = true) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val dial: DialRequests = koinInject()
@@ -248,58 +495,122 @@ fun PersonLine(person: Person, onOpen: () -> Unit, subtitle: String? = null, sav
             if (!Dialing.call(context, number)) dial.open(number)
         }
     }
-    Box(Modifier.widthIn(max = 640.dp).fillMaxWidth().then(menu.tracker)) {
-        // A card on the page: Material 3's extra large corner (ShapeDefaults,
-        // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
-        val shape = ShapeDefaults.ExtraLarge
-        ZoneSurface(
-            shape = shape,
-            modifier = Modifier.fillMaxWidth().clip(shape).combinedClickable(
-                onClickLabel = "Open",
-                onLongClickLabel = "More",
-                onClick = {
-                    haptics.tick()
-                    onOpen()
-                },
-                onLongClick = menu::open
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(top = top)
+    ) {
+        // The header column: header_width wide at least, the row's height at least, the letter centred in it; hidden,
+        // it keeps its width and leaves TalkBack's reading, as a view INVISIBLE.
+        Box(Modifier.widthIn(min = HEADER_WIDTH).heightIn(min = ROW_HEIGHT), contentAlignment = Alignment.Center) {
+            Text(
+                contactViewHolder.headerText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = if (contactViewHolder.showHeader) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }
             )
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = CARD_CONTENT_START, end = 10.dp, top = 10.dp, bottom = 10.dp)) {
-                ContactAvatar(person.name, person.photo, ItemLeadingAvatarSize, look = person.look)
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    // The name wraps whole on the lines it needs, never cut nor ellipsised, the card growing in height:
-                    // the kit's WholeText, as Frontr's folder rows let their name wrap.
-                    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WholeText(person.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
-                        if (person.starred) {
-                            Spacer(Modifier.width(6.dp))
-                            Icon(AppIcons.Star, contentDescription = "Favorite", tint = customColors().star.accent, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    subtitle?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
-                }
-                // The call circle as large as Material's minimum target, so the whole target is the circle's own: a touch
-                // beside a smaller one would land on the card first.
-                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
-                ZoneSurface(shape = CircleShape, onClick = ::call, modifier = Modifier.size(LocalMinimumInteractiveComponentSize.current)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
-                    }
+        }
+        Box(Modifier.weight(1f).then(menu.tracker)) {
+            ZoneSurface(
+                shape = shape,
+                modifier = Modifier.fillMaxWidth().heightIn(min = ROW_HEIGHT).clip(shape).combinedClickable(
+                    onClickLabel = "Open",
+                    onLongClickLabel = "More",
+                    onClick = {
+                        haptics.tick()
+                        onOpen()
+                    },
+                    onLongClick = menu::open
+                )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = ROW_START_PADDING, top = ROW_TOP_BOTTOM_PADDING, bottom = ROW_TOP_BOTTOM_PADDING)
+                ) {
+                    ContactAvatar(contactViewHolder.name, person.photo, ItemLeadingAvatarSize, look = person.look)
+                    WholeText(
+                        contactViewHolder.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f).padding(start = TEXT_PADDING_START, end = TEXT_PADDING_END)
+                    )
                 }
             }
-        }
-        PillMenu(
-            menu,
-            listOfNotNull(
-                PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, customColors().answer.accent) { call() },
-                PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) },
-                if (!saved) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, person.number) } else null,
-                if (saved) PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, person.id) } else null
+            PillMenu(
+                menu,
+                listOfNotNull(
+                    PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, customColors().answer.accent) { call() },
+                    PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) },
+                    if (!saved) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, person.number) } else null,
+                    if (saved) PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, person.id) } else null
+                )
             )
-        )
+        }
+    }
+}
+
+/**
+ * The add contact row, first in the list, as add_contact_row.xml lays it: the header column left empty, the add-person
+ * icon in the photo's place tinted as the icons, "Create new contact" where the names stand, one tile of its own. Its
+ * click opens the system's new contact screen, or says in a toast that no contacts app takes it. Ported from LineageOS
+ * Dialer (Apache-2.0, The Android Open Source Project):
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/AddContactViewHolder.java#onClick
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/add_contact_row.xml
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/widget/res/values/strings.xml
+ */
+@Composable
+private fun AddContactViewHolder(top: Dp) {
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    fun onClick() {
+        haptics.tick()
+        startActivityWithErrorToast(context, getNewContactIntent(), "No contacts app available")
+    }
+    val shape = segmentedShape(0, 1)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(top = top)
+    ) {
+        // layout_marginStart="@dimen/header_width": the header column, empty on this row.
+        Spacer(Modifier.width(HEADER_WIDTH))
+        ZoneSurface(
+            shape = shape,
+            modifier = Modifier.weight(1f).heightIn(min = ROW_HEIGHT).clip(shape).clickable(role = Role.Button) { onClick() }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = ROW_START_PADDING, top = ROW_TOP_BOTTOM_PADDING, bottom = ROW_TOP_BOTTOM_PADDING)
+            ) {
+                Box(Modifier.size(ItemLeadingAvatarSize), contentAlignment = Alignment.Center) {
+                    Icon(AppIcons.PersonAdd, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                WholeText(
+                    "Create new contact",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f).padding(start = TEXT_PADDING_START, end = TEXT_PADDING_END)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The system's screen for a new contact, IntentUtil's (Apache-2.0, The Android Open Source Project):
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/IntentUtil.java#getNewContactIntent
+ */
+private fun getNewContactIntent(): Intent =
+    Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+/**
+ * Attempts to start an activity and displays a toast with a provided error message if the activity is not found,
+ * instead of throwing an exception. DialerUtils' (Apache-2.0, The Android Open Source Project):
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/DialerUtils.java#L64-L111
+ * not ported: TouchPointManager, shouldWarnForOutgoingWps, placeCallOrMakeToast (its ACTION_CALL branch: a new contact's intent never calls)
+ */
+private fun startActivityWithErrorToast(context: Context, intent: Intent, msg: String) {
+    try {
+        context.startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 }
 

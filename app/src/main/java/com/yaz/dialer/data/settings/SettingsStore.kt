@@ -4,6 +4,7 @@ import android.content.Context
 import com.yaz.dialer.core.call.ScreeningPrefs
 import com.yaz.dialer.core.common.writeTextAtomically
 import com.yaz.dialer.core.update.UpdateMode
+import com.yaz.dialer.data.contacts.ContactDisplayPreferences
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,7 +70,11 @@ data class Settings(
     /** Numbers the user said are not sales calls: they ring, whatever the range. Never in Android's blocked list. */
     val salesAllowed: Set<String> = emptySet(),
     /** Held keys 2 to 9 of the dialpad call these numbers. */
-    val speedDial: Map<Int, String> = emptyMap()
+    val speedDial: Map<Int, String> = emptyMap(),
+    /** Name format of the contacts: first name first (PRIMARY) or last name first, ContactDisplayPreferences. */
+    val displayOrder: ContactDisplayPreferences.DisplayOrder = ContactDisplayPreferences.DisplayOrder.PRIMARY,
+    /** Sort order of the contacts: by first name (BY_PRIMARY) or by last name, ContactDisplayPreferences. */
+    val sortOrder: ContactDisplayPreferences.SortOrder = ContactDisplayPreferences.SortOrder.BY_PRIMARY
 )
 
 /**

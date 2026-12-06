@@ -21,6 +21,7 @@ import com.yaz.dialer.core.call.CallsState
 import com.yaz.dialer.core.calllog.CallEntry
 import com.yaz.dialer.core.dial.PhoneEntry
 import com.yaz.dialer.core.dial.T9
+import com.yaz.dialer.data.contacts.ContactDisplayPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.core.context.GlobalContext
 import com.yaz.dialer.navigation.MainTabs
@@ -63,8 +64,40 @@ class TabsScreenshotTest : ScreenshotBase() {
         val body: @androidx.compose.runtime.Composable () -> Unit = {
             MainTabs(onOpenSettings = {}, onOpenNumber = {}, onShowNumber = { _, _ -> }, shownCalls = calls, contacts = contacts)
         }
-        if (edge) captureEdge(name, interact = interact, window = window, held = true, body = body)
-        else capture(name, interact = interact, window = window, plain = plain, held = true, body = body)
+        // The contacts tab names, sorts and files its people by Android's contacts provider (ContactsCursorLoader): the
+        // stand-in answers for these people, and each picture waits for its rows.
+        val people = contacts.orEmpty()
+        // The rows come once the loader is back, as the model's fragment fills its list in onLoadFinished.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLoadFinished
+        val shown: () -> Unit = if (tab == TopDestination.CONTACTS && people.isNotEmpty()) {
+            ContactsStandIn.serve(people)
+            val rows = 1 + people.distinctBy { it.contactId }.size
+            fun() {
+                listed(rows)
+                interact()
+            }
+        } else interact
+        if (edge) captureEdge(name, interact = shown, window = window, held = true, body = body)
+        else capture(name, interact = shown, window = window, plain = plain, held = true, body = body)
+    }
+
+    // The loader runs off the main thread: with the clock held, frames are laid out one by one until the contacts list
+    // (the vertical list holding "Create new contact") counts the add row and every person, its CollectionInfo, as
+    // Compose's lazy lists tell their count to accessibility services.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyList.kt
+    private fun listed(rows: Int) {
+        val list = hasScrollToIndexAction() and hasAnyDescendant(hasText("Create new contact"))
+        val end = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < end) {
+            val counted = compose.onAllNodes(list).fetchSemanticsNodes().any {
+                it.config.getOrNull(SemanticsProperties.CollectionInfo)?.let { info -> info.rowCount == rows && info.columnCount == 1 } == true
+            }
+            if (counted) break
+            Thread.sleep(5)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        frames(5)
     }
 
     // A call going on, laid in CallStore's state as its publish() lays Telecom's calls (the private _state set by
@@ -261,4 +294,15 @@ class TabsScreenshotTest : ScreenshotBase() {
 
     @Test
     fun contactsRailEdge() = tabs("tabs_contacts_rail", TopDestination.CONTACTS, log, many, edge = true)
+
+    // Settings' Sort by and Name format both on the last name, as the model's display options set them
+    // (ContactDisplayPreferences): the names family name first, filed under its letter.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/xml/display_options_settings.xml
+    @Test
+    fun contactsLastName() {
+        settings.update {
+            it.copy(sortOrder = ContactDisplayPreferences.SortOrder.BY_ALTERNATIVE, displayOrder = ContactDisplayPreferences.DisplayOrder.ALTERNATIVE)
+        }
+        tabs("tabs_contacts_lastname", TopDestination.CONTACTS, log, many)
+    }
 }

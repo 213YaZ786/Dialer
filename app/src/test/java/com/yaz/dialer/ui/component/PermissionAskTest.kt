@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
@@ -20,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.feature.contacts.ContactsScreen
 import com.yaz.dialer.feature.recents.RecentsScreen
 import com.yaz.dialer.screenshot.Calls
+import com.yaz.dialer.screenshot.ContactsStandIn
 import com.yaz.dialer.screenshot.ScreenshotBase
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassGround
@@ -165,6 +167,10 @@ class PermissionAskTest : ScreenshotBase() {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.waitForIdle()
         compose.onNodeWithText(refused).assertDoesNotExist()
+        // The contacts tab's rows come once its loader is back from Android's provider (the stand-in), off the main
+        // thread, as the model's fragment fills its list in onLoadFinished: the name is awaited, then asserted.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLoadFinished
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(name).assertExists()
     }
 
@@ -185,8 +191,10 @@ class PermissionAskTest : ScreenshotBase() {
     fun contactsOpensAndroidsPageAfterAFinalRefusal() = opensAndroidsPage(people, contacts)
 
     @Test
-    fun contactsShowsTheListComingBackAllowed() =
+    fun contactsShowsTheListComingBackAllowed() {
+        ContactsStandIn.serve(Calls.people)
         showsTheListComingBack(people, contacts, "Contacts not allowed", "Marie-Christine Delacroix-Beaumont de la Tour-d'Auvergne")
+    }
 
     private companion object {
         // PackageManager's ACTION_REQUEST_PERMISSIONS and its two extras, hidden system API names (Activity.requestPermissions

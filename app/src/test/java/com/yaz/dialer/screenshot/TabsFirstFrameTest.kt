@@ -115,7 +115,12 @@ class TabsFirstFrameTest : ScreenshotBase() {
     @Test
     fun recents() = check(TopDestination.RECENTS, "recents", listOf(hasText("All"), hasText("Missed")))
 
-    // Contacts opens on the letter M and Marie-Christine.
+    // Contacts opens on "Create new contact", its first row from the first frame (the model's adapter counts it before
+    // the loader's cursor is back), then the letter M and Marie-Christine once the rows come.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsAdapter.java#getItemCount
     @Test
-    fun contacts() = check(TopDestination.CONTACTS, "contacts", listOf(hasText("M"), hasText("Marie-Christine", substring = true)))
+    fun contacts() = check(
+        TopDestination.CONTACTS, "contacts",
+        listOf(hasText("Create new contact"), hasText("M"), hasText("Marie-Christine", substring = true))
+    )
 }

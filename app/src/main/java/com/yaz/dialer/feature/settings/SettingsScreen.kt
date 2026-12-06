@@ -78,6 +78,8 @@ import com.yaz.dialer.core.system.AdvancedProtection
 import com.yaz.dialer.core.update.StoreLink
 import com.yaz.dialer.core.update.UpdateMode
 import com.yaz.dialer.core.update.Updates
+import com.yaz.dialer.data.contacts.ContactDisplayPreferences.DisplayOrder
+import com.yaz.dialer.data.contacts.ContactDisplayPreferences.SortOrder
 import com.yaz.dialer.data.settings.AnnounceMode
 import com.yaz.dialer.data.settings.PrefixAction
 import com.yaz.dialer.data.settings.ThemeMode
@@ -112,7 +114,7 @@ import com.yaz.dialer.ui.theme.textScaleLabel
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
-private enum class OpenDialog { NONE, THEME, TEXT_SIZE, UPDATES, ANNOUNCE, NOT_SALES, PREFIXES, ADD_PREFIX }
+private enum class OpenDialog { NONE, THEME, TEXT_SIZE, UPDATES, ANNOUNCE, NOT_SALES, PREFIXES, ADD_PREFIX, SORT_ORDER, DISPLAY_ORDER }
 
 /** The groups of settings: folded one under another on a phone, a list and the open one's page on a wide window. */
 private val CALLS = SettingsSection("calls", "Calls", AppIcons.Call)
@@ -370,6 +372,19 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 value = textScaleLabel(settings.textScale),
                 summary = textScaleLabel(settings.textScale) + ", on top of Android's font size",
                 onClick = { dialog = OpenDialog.TEXT_SIZE }
+            ),
+            // The model's display options, their titles and the choice as summary (ListPreference's "%s"): how the
+            // contacts are sorted and how their names read (ContactDisplayPreferences, read by the contacts tab).
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/xml/display_options_settings.xml
+            SettingsActionTile(
+                id = "sortBy", name = "Sort by", title = "Sort by", icon = AppIcons.Group,
+                value = sortOrderLabel(settings.sortOrder), summary = sortOrderLabel(settings.sortOrder),
+                onClick = { dialog = OpenDialog.SORT_ORDER }
+            ),
+            SettingsActionTile(
+                id = "nameFormat", name = "Name format", title = "Name format", icon = AppIcons.Person,
+                value = displayOrderLabel(settings.displayOrder), summary = displayOrderLabel(settings.displayOrder),
+                onClick = { dialog = OpenDialog.DISPLAY_ORDER }
             )
         ),
         ABOUT to listOfNotNull(
@@ -501,6 +516,20 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
             onPick = viewModel::setAnnounce,
             onDismiss = { dialog = OpenDialog.NONE }
         )
+        OpenDialog.SORT_ORDER -> ChoiceDialog(
+            title = "Sort by",
+            options = SortOrder.entries.map { it to sortOrderLabel(it) },
+            selected = settings.sortOrder,
+            onPick = viewModel::setSortOrder,
+            onDismiss = { dialog = OpenDialog.NONE }
+        )
+        OpenDialog.DISPLAY_ORDER -> ChoiceDialog(
+            title = "Name format",
+            options = DisplayOrder.entries.map { it to displayOrderLabel(it) },
+            selected = settings.displayOrder,
+            onPick = viewModel::setDisplayOrder,
+            onDismiss = { dialog = OpenDialog.NONE }
+        )
         OpenDialog.NOT_SALES -> ZoneAlertDialog(
             onDismissRequest = { dialog = OpenDialog.NONE },
             title = { Text("Not sales calls") },
@@ -602,6 +631,23 @@ private fun openFirst(context: Context, vararg actions: String) {
 /** An Android settings screen; some phones leave one out, then nothing happens. */
 private fun open(context: Context, intent: Intent) {
     runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+// The display options' entries, the model's words for its SortOrder and DisplayOrder values: display_options_sort_by_
+// given_name and _family_name, display_options_view_given_name_first and _family_name_first (Apache-2.0, The Android
+// Open Source Project); a label per value as themeLabel's.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contacts/displaypreference/res/values/strings.xml
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contacts/displaypreference/ContactDisplayPreferences.java#L104-L112
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contacts/displaypreference/ContactDisplayPreferences.java#L67-L74
+// https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/settings/SettingsScreen.kt#themeLabel
+private fun sortOrderLabel(sortOrder: SortOrder): String = when (sortOrder) {
+    SortOrder.BY_PRIMARY -> "First name"
+    SortOrder.BY_ALTERNATIVE -> "Last name"
+}
+
+private fun displayOrderLabel(displayOrder: DisplayOrder): String = when (displayOrder) {
+    DisplayOrder.PRIMARY -> "First name first"
+    DisplayOrder.ALTERNATIVE -> "Last name first"
 }
 
 private fun themeLabel(mode: ThemeMode): String = when (mode) {
