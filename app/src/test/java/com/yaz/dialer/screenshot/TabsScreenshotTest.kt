@@ -1,6 +1,11 @@
 package com.yaz.dialer.screenshot
 
 import android.Manifest
+import android.content.ComponentName
+import android.graphics.Color
+import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -204,6 +209,41 @@ class TabsScreenshotTest : ScreenshotBase() {
 
     @Test
     fun recentsEdge() = tabs("tabs_recents", TopDestination.RECENTS, log, Calls.people, edge = true)
+
+    // Requests.md point 30: two SIMs, each its own colour (Robolectric's ShadowTelecomManager, each enabled as the
+    // hidden PhoneAccount.Builder.setIsEnabled marks a SIM's account, READ_PHONE_STATE granted), as DialpadScreenshotTest's
+    // twoSims; let go after. The calls over them (Calls.simLog): the marks after the kind's glyph (HD, Wi-Fi, video,
+    // RTT, assisted dialing), the SIM's label in its colour under the line, "Free via ..." for the call through another
+    // number, the days under Today, Yesterday and Older.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/PhoneCallDetailsHelper.java#setPhoneCallDetails
+    private fun twoSims(draw: () -> Unit) {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val telecom = compose.activity.getSystemService(TelecomManager::class.java)
+        val handles = listOf(
+            Triple("1", "Orange", Color.rgb(255, 121, 0)),
+            Triple("2", "Free", Color.rgb(205, 30, 37))
+        ).map { (id, label, color) ->
+            val handle = PhoneAccountHandle(ComponentName.unflattenFromString(Calls.SIM_SERVICE)!!, id)
+            val builder = PhoneAccount.builder(handle, label)
+                .setCapabilities(PhoneAccount.CAPABILITY_CALL_PROVIDER)
+                .addSupportedUriScheme(PhoneAccount.SCHEME_TEL)
+                .setHighlightColor(color)
+            PhoneAccount.Builder::class.java.getMethod("setIsEnabled", Boolean::class.javaPrimitiveType).invoke(builder, true)
+            telecom.registerPhoneAccount(builder.build())
+            handle
+        }
+        try {
+            draw()
+        } finally {
+            handles.forEach { telecom.unregisterPhoneAccount(it) }
+        }
+    }
+
+    @Test
+    fun recentsSims() = twoSims { tabs("tabs_recents_sims", TopDestination.RECENTS, Calls.simLog(), Calls.people) }
+
+    @Test
+    fun recentsSimsEdge() = twoSims { tabs("tabs_recents_sims", TopDestination.RECENTS, Calls.simLog(), Calls.people, edge = true) }
 
     // The list's end (requests.md point 20): "Clear call history" under the last card, as the number page ends with
     // "Delete this history". Every missed call seen, so nothing rings and the clock may run while the list scrolls:

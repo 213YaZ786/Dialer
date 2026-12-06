@@ -31,7 +31,14 @@ data class CallEntry(
     /** For a blocked call: why Android's call log says it was (CallLog.Calls.BLOCK_REASON_*), 0 when not blocked. */
     val blockReason: Int = 0,
     /** For a call a screening app turned away: its package (CALL_SCREENING_COMPONENT_NAME), else null. */
-    val screenedBy: String? = null
+    val screenedBy: String? = null,
+    // The call's account, its features and the number it came through, as LineageOS's PhoneCallDetails keeps them from
+    // the call log's PHONE_ACCOUNT_COMPONENT_NAME, PHONE_ACCOUNT_ID, FEATURES and VIA_NUMBER (CallLogAdapter's loadData).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/PhoneCallDetails.java#accountComponentName
+    val accountComponentName: String? = null,
+    val accountId: String? = null,
+    val features: Int = 0,
+    val viaNumber: String? = null
 ) {
     /** The digits, to compare numbers written differently. */
     val key: String get() = if (hidden) "hidden" else T9.clean(number)
@@ -62,7 +69,14 @@ object CallGrouping {
         for (entry in entries.sortedByDescending(CallEntry::date)) {
             val day = Instant.ofEpochMilli(entry.date).atZone(zone).toLocalDate()
             val run = current
-            if (run != null && day == currentDay && sameNumber(run.last(), entry)) {
+            // As LineageOS's addGroups, a call joins the group only over the same account and with the same assisted
+            // dialing, so a group's account label and marks are each of its calls'.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogGroupBuilder.java#addGroups
+            // not ported: addGroups (its steps are this loop's), equalNumbers (sameNumber), areBothNotVoicemail, areBothNotBlocked, areBothBlocked, the callback actions and GroupCreator (Recents folds the calls of one number and day as they come)
+            if (run != null && day == currentDay && sameNumber(run.last(), entry) &&
+                isSameAccount(run.last().accountComponentName, entry.accountComponentName, run.last().accountId, entry.accountId) &&
+                meetsAssistedDialingGroupingCriteria(run.last().features, entry.features)
+            ) {
                 run += entry
                 continue
             }
@@ -80,4 +94,31 @@ object CallGrouping {
     }
 
     fun sameDigits(a: String, b: String): Boolean = T9.sameDigits(a, b)
+
+    /**
+     * TextUtils.equals of the two names and of the two ids, as Kotlin's == on two strings or nulls (the same test,
+     * and it runs in the plain JVM tests, where Android's TextUtils answers false).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogGroupBuilder.java#isSameAccount
+     */
+    private fun isSameAccount(name1: String?, name2: String?, id1: String?, id2: String?): Boolean =
+        name1 == name2 && id1 == id2
+
+    /**
+     * Only group calls that were assisted dialed with other calls that were assisted dialed: the model's
+     * TelephonyManagerCompat.FEATURES_ASSISTED_DIALING bit of both the same.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogGroupBuilder.java#meetsAssistedDialingGroupingCriteria
+     */
+    private fun meetsAssistedDialingGroupingCriteria(groupFeatures: Int, callFeatures: Int): Boolean {
+        val groupAssisted = (groupFeatures and FEATURES_ASSISTED_DIALING)
+        val callAssisted = (callFeatures and FEATURES_ASSISTED_DIALING)
+
+        return groupAssisted == callAssisted
+    }
 }
+
+/**
+ * Indicates the call underwent Assisted Dialing; typically set as a feature available from the CallLog: LineageOS's
+ * TelephonyManagerCompat.FEATURES_ASSISTED_DIALING.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/compat/telephony/TelephonyManagerCompat.java#L68-L72
+ */
+const val FEATURES_ASSISTED_DIALING: Int = 1 shl 4

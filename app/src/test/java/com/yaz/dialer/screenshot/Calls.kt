@@ -3,6 +3,7 @@ package com.yaz.dialer.screenshot
 import android.provider.CallLog
 import com.yaz.dialer.core.calllog.CallEntry
 import com.yaz.dialer.core.calllog.CallKind
+import com.yaz.dialer.core.calllog.FEATURES_ASSISTED_DIALING
 import com.yaz.dialer.core.dial.PhoneEntry
 import com.yaz.dialer.core.dial.T9
 
@@ -41,10 +42,36 @@ internal object Calls {
 
     private fun call(
         id: Long, number: String, kind: CallKind, ago: Long, duration: Long = 0, isNew: Boolean = false,
-        name: String? = null, hidden: Boolean = false, blockReason: Int = 0, screenedBy: String? = null
+        name: String? = null, hidden: Boolean = false, blockReason: Int = 0, screenedBy: String? = null,
+        sim: String? = null, features: Int = 0, via: String? = null
     ) = CallEntry(
         id = id, number = number, cachedName = name, kind = kind, date = FIXED_NOW - ago, duration = duration,
-        isNew = isNew, location = null, hidden = hidden, blockReason = blockReason, screenedBy = screenedBy
+        isNew = isNew, location = null, hidden = hidden, blockReason = blockReason, screenedBy = screenedBy,
+        accountComponentName = sim?.let { SIM_SERVICE }, accountId = sim, features = features, viaNumber = via
+    )
+
+    /** The SIMs' connection service, as the call log names a call's account (PHONE_ACCOUNT_COMPONENT_NAME). */
+    const val SIM_SERVICE = "com.android.phone/com.android.services.telephony.TelephonyConnectionService"
+
+    /**
+     * Calls over two SIMs ("1" and "2") with the features the call log keeps (requests.md point 30): HD over Wi-Fi, a
+     * video call, a call with no feature, RTT yesterday, an assisted dialing call and one that came through another
+     * number, older; today, yesterday and older, so each day header shows once. Fixed calls handed to the real list,
+     * as Frontr's PostCardScreenshotTest hands fixed posts to the real card.
+     * https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt#PostCardScreenshotTest
+     */
+    fun simLog(): List<CallEntry> = listOf(
+        call(1, "+33698765432", CallKind.INCOMING, 20 * MINUTE, duration = 300, name = "Joëlle Martin", sim = "1",
+            features = CallLog.Calls.FEATURES_HD_CALL or CallLog.Calls.FEATURES_WIFI),
+        call(2, "+79161234567", CallKind.OUTGOING, 2 * HOUR, duration = 95, name = "Valentina Ivanova", sim = "2",
+            features = CallLog.Calls.FEATURES_VIDEO or CallLog.Calls.FEATURES_HD_CALL),
+        call(3, "+33611223344", CallKind.MISSED, 3 * HOUR, sim = "1"),
+        call(4, "+393331234567", CallKind.OUTGOING, DAY + 2 * HOUR, duration = 40, name = "Sofia Rossi", sim = "2",
+            features = CallLog.Calls.FEATURES_RTT),
+        call(5, "+819012345678", CallKind.OUTGOING, 3 * DAY, duration = 610, name = "Kenji Watanabe", sim = "1",
+            features = FEATURES_ASSISTED_DIALING),
+        call(6, "+213661234567", CallKind.INCOMING, 5 * DAY, duration = 75, name = "Amazigh Ait Ali", sim = "2",
+            via = "+33123456789")
     )
 
     /**

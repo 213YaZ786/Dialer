@@ -18,11 +18,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
@@ -92,7 +94,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -110,6 +111,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -123,6 +125,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -136,12 +140,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.yaz.dialer.R
 import com.yaz.dialer.core.call.Dialing
 import com.yaz.dialer.core.dial.KeyTones
 import com.yaz.dialer.core.dial.T9
 import com.yaz.dialer.core.network.CellProtection
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
+import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.ContactGridTopRow
 import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.ReadableMinSize
@@ -288,6 +294,11 @@ fun DialpadScreen(
             .toList()
     }
     val matches = remember(number, entries, recent) { T9.search(number, entries + recent) }
+    // The phone book's rows behind the matches (their type, label, lookup key, carrier presence), read off the main
+    // thread as the model's SearchContactsCursorLoader loads its cursor, again whenever the phone book changes.
+    val searchCursor by produceState(emptyMap<String, SearchCursorRow>(), entries, contactsAllowed) {
+        value = if (contactsAllowed) withContext(Dispatchers.IO) { loadInBackground(context) } else emptyMap()
+    }
 
     // Held 2 to 9: the number given to that key, or the choice of one.
     val settings: SettingsStore = koinInject()
@@ -384,12 +395,12 @@ fun DialpadScreen(
             digitsHint = digitsHint,
             wide = wide,
             matches = matches,
+            searchCursor = searchCursor,
             searchActions = searchActions,
             actionQuery = actionQuery,
             rowClickListener = rowClickListener,
             contactsAllowed = contactsAllowed,
             onAllowContacts = { askContacts.launch(Manifest.permission.READ_CONTACTS) },
-            onCall = { call(it) },
             modifier = modifier
         )
     }
@@ -1581,12 +1592,12 @@ private fun Suggestions(
     digitsHint: String,
     wide: Boolean,
     matches: List<T9Match>,
+    searchCursor: Map<String, SearchCursorRow>,
     searchActions: List<Int>,
     actionQuery: String,
     rowClickListener: RowClickListener,
     contactsAllowed: Boolean,
     onAllowContacts: () -> Unit,
-    onCall: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (!contactsAllowed) {
@@ -1642,8 +1653,22 @@ private fun Suggestions(
         verticalArrangement = Arrangement.spacedBy(10.dp, if (wide) Alignment.Top else Alignment.Bottom),
         contentPadding = PaddingValues(vertical = 8.dp)
     ) {
-        items(matches, key = { "${it.entry.contactId}/${it.entry.digits}" }) { match ->
-            MatchRow(match, typed = typed, onCall = { onCall(match.entry.number) })
+        // Each match bound with its phone book row at its position, as SearchAdapter's onBindViewHolder binds a
+        // SearchContactViewHolder; the lookup keys in the matches' order for shouldShowPhoto's look at the row before
+        // (a number from the call log, or a row not read yet, keyed by its own contact). The rows in the list's order, the
+        // best match first: on a phone, where the list stands from the bottom up, the photo and the name stay on the row
+        // next to the digits, the one always in view.
+        val rows = matches.map { searchCursor["${it.entry.contactId}/${it.entry.digits}"] }
+        val lookupKeys = matches.mapIndexed { i, match -> rows[i]?.lookupKey ?: "contact/${match.entry.contactId}" }
+        itemsIndexed(matches, key = { _, match -> "${match.entry.contactId}/${match.entry.digits}" }) { position, match ->
+            SearchContactViewHolder(
+                match,
+                cursor = rows[position],
+                position = position,
+                showPhoto = shouldShowPhoto(lookupKeys, position),
+                query = typed,
+                listener = rowClickListener
+            )
         }
         // The search actions after the rows, in the same list, as SearchCursorManager counts them last; each bound at
         // its position (getSearchAction(position)) as SearchAdapter's onBindViewHolder binds a SearchActionViewHolder.
@@ -1656,53 +1681,260 @@ private fun Suggestions(
     }
 }
 
+/**
+ * A contact row of the dialpad's matches, drawn as a pane of the app's glass: LineageOS Dialer's
+ * SearchContactViewHolder (Apache-2.0, The Android Open Source Project, The LineageOS Project).
+ * bind: the name, then the number's type and the number (call_subject_type_and_number; the number alone when the type
+ * is empty), the query in them shown in the accent as the app's T9 marks it (highlightName, highlightNumber, where the
+ * model's QueryBoldingUtil bolds it). The photo beside the first number of a contact only ([showPhoto],
+ * shouldShowPhoto): its other numbers keep the photo's room empty and drop the name, the model's photo INVISIBLE and
+ * name GONE. The face is the app's ContactAvatar of the phone book's photo, the provider's own read back and sampled to
+ * the size shown (the model's ContactPhotoManager loads its PHOTO_THUMBNAIL_URI).
+ * setCallToAction: nothing, or the video camera at the row's end when the carrier says the number takes video calls
+ * (getCallToAction), the icon in the icons' colour (?colorIcon), its description description_search_video_call.
+ * onClick: the row places a voice call, the call to action a video call, through the [listener] at the row's position.
+ * A number from the call log no contact holds (the app's "Recent call", contact id below 0) keeps its number as its name,
+ * no type and the default face.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#bind
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#setCallToAction
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#onClick
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/common/res/layout/search_contact_row.xml
+ * not ported: bind, setCallToAction, onClick (their steps are this composable's, in their order)
+ * not ported: getContactUri (the QuickContactBadge's lookup uri: the face is no tap of its own, the row calls)
+ */
 @Composable
-private fun MatchRow(match: T9Match, typed: String, onCall: () -> Unit) {
+private fun SearchContactViewHolder(
+    match: T9Match,
+    cursor: SearchCursorRow?,
+    position: Int,
+    showPhoto: Boolean,
+    query: String,
+    listener: RowClickListener
+) {
+    val context = LocalContext.current
     val haptics = rememberHaptics()
+    val accent = MaterialTheme.colorScheme.primary
+    val number = match.entry.number
+    val name = match.entry.name
+    val recent = match.entry.contactId < 0
+    val label = if (cursor == null) "" else getLabel(context.resources, cursor.phoneType, cursor.phoneLabel)
+    val numberWithQueryBolded = if (match.inName) AnnotatedString(number) else highlightNumber(number, query, accent)
+    val secondaryInfo = when {
+        recent -> AnnotatedString("Recent call")
+        TextUtils.isEmpty(label) -> numberWithQueryBolded
+        else -> {
+            val info = stringResource(R.string.call_subject_type_and_number, label, number)
+            val at = info.lastIndexOf(number)
+            if (at < 0) {
+                AnnotatedString(info)
+            } else {
+                buildAnnotatedString {
+                    append(info.substring(0, at))
+                    append(numberWithQueryBolded)
+                    append(info.substring(at + number.length))
+                }
+            }
+        }
+    }
+    val nameWithQueryBolded = when {
+        recent -> highlightNumber(name, query, accent)
+        match.inName -> highlightName(name, query, accent)
+        else -> AnnotatedString(name)
+    }
+    val currentAction = getCallToAction(cursor?.carrierPresence ?: 0)
     ZoneSurface(
         shape = ShapeDefaults.ExtraLarge,
         onClick = {
             haptics.tick()
-            onCall()
+            listener.placeVoiceCall(number, position)
         },
         modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            ZoneSurface(shape = CircleShape, modifier = Modifier.size(44.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        match.entry.name.firstOrNull { it.isLetter() }?.uppercase() ?: "#",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+            if (showPhoto) {
+                ContactAvatar(if (recent) null else name, match.entry.photo, 44.dp, look = match.entry.look)
+            } else {
+                // The photo INVISIBLE: its room kept, nothing drawn.
+                Spacer(Modifier.size(44.dp))
             }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                val accent = MaterialTheme.colorScheme.primary
+                if (showPhoto) {
+                    Text(nameWithQueryBolded, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Text(
-                    when {
-                        match.entry.contactId < 0 -> highlightNumber(match.entry.name, typed, accent)
-                        match.inName -> highlightName(match.entry.name, typed, accent)
-                        else -> AnnotatedString(match.entry.name)
-                    },
-                    style = MaterialTheme.typography.titleMedium,
+                    secondaryInfo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    when {
-                        match.entry.contactId < 0 -> AnnotatedString("Recent call")
-                        match.inName -> AnnotatedString(match.entry.number)
-                        else -> highlightNumber(match.entry.number, typed, accent)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
             }
-            Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
+            when (currentAction) {
+                CallToAction.NONE -> {}
+                CallToAction.VIDEO_CALL -> {
+                    // The call to action's own target, a transparent circle of Material's least touch size in the pane.
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(LocalMinimumInteractiveComponentSize.current)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                haptics.tick()
+                                listener.placeVideoCall(number, position)
+                            }
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.quantum_ic_videocam_vd_white_24),
+                            contentDescription = stringResource(R.string.description_search_video_call),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+/**
+ * The columns of the phone book's rows the dialpad's matches read, with their indexes: LineageOS Dialer's Projections
+ * (Apache-2.0, The Android Open Source Project), CP2_PROJECTION, the names in the primary display order the app shows.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/common/Projections.java
+ * not ported: MIME_TYPE, COMPANY_NAME, NICKNAME (their columns are commented out of the model's projection, never read)
+ * not ported: CP2_PROJECTION_ALTERNATIVE (the alternative display order: the app's names are the primary ones, as PhoneBook reads them)
+ * not ported: DATA_PROJECTION (the directories' search, not the dialpad's)
+ */
+internal object Projections {
+    const val ID = 0
+    const val PHONE_TYPE = 1
+    const val PHONE_LABEL = 2
+    const val PHONE_NUMBER = 3
+    const val DISPLAY_NAME = 4
+    const val PHOTO_ID = 5
+    const val PHOTO_URI = 6
+    const val LOOKUP_KEY = 7
+    const val CARRIER_PRESENCE = 8
+    const val CONTACT_ID = 9
+    const val SORT_KEY = 10
+    const val SORT_ALTERNATIVE = 11
+
+    val CP2_PROJECTION = arrayOf(
+        Phone._ID, // 0
+        Phone.TYPE, // 1
+        Phone.LABEL, // 2
+        Phone.NUMBER, // 3
+        Phone.DISPLAY_NAME_PRIMARY, // 4
+        Phone.PHOTO_ID, // 5
+        Phone.PHOTO_THUMBNAIL_URI, // 6
+        Phone.LOOKUP_KEY, // 7
+        Phone.CARRIER_PRESENCE, // 8
+        Phone.CONTACT_ID, // 9
+        Phone.SORT_KEY_PRIMARY, // 10
+        Phone.SORT_KEY_ALTERNATIVE // 11
+    )
+}
+
+/**
+ * One row of the phone book's cursor, the columns SearchContactViewHolder's bind, getLabel, shouldShowPhoto and
+ * getCallToAction read from it at the row's position (PHONE_TYPE, PHONE_LABEL, LOOKUP_KEY, CARRIER_PRESENCE).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/common/Projections.java
+ */
+internal class SearchCursorRow(
+    val phoneType: Int,
+    val phoneLabel: String?,
+    val lookupKey: String,
+    val carrierPresence: Int
+)
+
+/**
+ * The phone book's rows behind the matches, keyed by contact and digits as PhoneBook keys its entries (its first row
+ * for a number saved twice): LineageOS Dialer's SearchContactsCursorLoader (Apache-2.0, The Android Open Source
+ * Project), loadInBackground's nothing without the contacts permission, the query over CP2_PROJECTION where a row has a
+ * name and a number (getWhere), read once per phone book change in place of a cursor per query; the matching and its
+ * order are the app's T9 (the model's SmartDialCursorLoader).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactsCursorLoader.java#loadInBackground
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactsCursorLoader.java#getWhere
+ * not ported: buildUri, getProjection, getSortKey (the filter uri and the sort: T9 filters and orders the matches)
+ * not ported: regularSearchLoadInBackground, dialpadSearchLoadInBackground (the app's T9 searches the phone book PhoneBook holds)
+ * not ported: SmartDialCursor, RegularSearchCursor, newInstance, convertSmartDialCursorToSearchCursor (the header and merged cursors: LazyColumn lists the matches)
+ */
+internal fun loadInBackground(context: Context): Map<String, SearchCursorRow> {
+    if (!hasContactsReadPermissions(context)) {
+        return emptyMap()
+    }
+    return runCatching {
+        context.contentResolver.query(Phone.CONTENT_URI, Projections.CP2_PROJECTION, getWhere(), null, null)?.use { cursor ->
+            val rows = HashMap<String, SearchCursorRow>()
+            while (cursor.moveToNext()) {
+                val number = cursor.getString(Projections.PHONE_NUMBER) ?: continue
+                val lookupKey = cursor.getString(Projections.LOOKUP_KEY) ?: continue
+                rows.putIfAbsent(
+                    "${cursor.getLong(Projections.CONTACT_ID)}/${T9.clean(number)}",
+                    SearchCursorRow(
+                        phoneType = cursor.getInt(Projections.PHONE_TYPE),
+                        phoneLabel = cursor.getString(Projections.PHONE_LABEL),
+                        lookupKey = lookupKey,
+                        carrierPresence = cursor.getInt(Projections.CARRIER_PRESENCE)
+                    )
+                )
+            }
+            rows
+        }
+    }.getOrNull().orEmpty()
+}
+
+/** https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactsCursorLoader.java#getWhere */
+private fun getWhere(): String {
+    var where = Projections.CP2_PROJECTION[Projections.DISPLAY_NAME] + " IS NOT NULL"
+    where += " AND " + Phone.NUMBER + " IS NOT NULL"
+    return where
+}
+
+/**
+ * The number's type as the phone book names it ("Mobile", "Work", a custom label): SearchContactViewHolder's getLabel,
+ * Phone.getTypeLabel, an empty label in place of "Custom" when a custom type has no label.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#getLabel
+ */
+internal fun getLabel(resources: Resources, numberType: Int, numberLabel: String?): String {
+    // Returns empty label instead of "custom" if the custom label is empty.
+    if (numberType == Phone.TYPE_CUSTOM && numberLabel.isNullOrEmpty()) {
+        return ""
+    }
+    return Phone.getTypeLabel(resources, numberType, numberLabel).toString()
+}
+
+/**
+ * Show the contact photo next to only the first number if a contact has multiple numbers: SearchContactViewHolder's
+ * shouldShowPhoto, the lookup key of the row against the one before it, the first row always.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#shouldShowPhoto
+ */
+internal fun shouldShowPhoto(lookupKeys: List<String>, currentPosition: Int): Boolean {
+    val currentLookupKey = lookupKeys[currentPosition]
+    if (currentPosition > 0) {
+        val previousLookupKey = lookupKeys[currentPosition - 1]
+        return currentLookupKey != previousLookupKey
+    }
+    return true
+}
+
+/**
+ * The different types of actions that can be shown at a row's end: SearchContactViewHolder's CallToAction.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#L52-L61
+ */
+internal object CallToAction {
+    const val NONE = 0
+    const val VIDEO_CALL = 1
+}
+
+/**
+ * A video call when the carrier says the number takes one (Phone.CARRIER_PRESENCE_VT_CAPABLE), else nothing:
+ * SearchContactViewHolder's getCallToAction.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#L179-L188
+ */
+internal fun getCallToAction(carrierPresence: Int): Int {
+    if ((carrierPresence and Phone.CARRIER_PRESENCE_VT_CAPABLE) == 1) {
+        return CallToAction.VIDEO_CALL
+    }
+    return CallToAction.NONE
 }
 
 /** The name with the letters the typed keys stand for, at the start of the word they matched, in [accent]. */
@@ -2216,7 +2448,7 @@ private fun startActivityWithErrorToast(
  * Project), setAction's words and icon for each action, onClick's intent or call (a new contact with the number, the
  * contacts' insert or edit with it, an SMS to it, a video or a voice call through [listener]); its look
  * search_action_layout.xml's, the icon in the face's place and the words where the name stands, drawn as the matches'
- * own rows (MatchRow), the icon in the icons' colour (?colorIcon).
+ * own rows (SearchContactViewHolder, MatchRow before it), the icon in the icons' colour (?colorIcon).
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/SearchActionViewHolder.java#setAction
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/SearchActionViewHolder.java#onClick
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/layout/search_action_layout.xml

@@ -60,4 +60,30 @@ class CallGroupingTest {
         assertFalse(CallGrouping.sameDigits("112", "0112"))
         assertFalse(CallGrouping.sameDigits("", ""))
     }
+
+    // LineageOS's addGroups (CallLogGroupBuilder, Apache-2.0): a call joins a group only over the same account
+    // (isSameAccount) and with the same assisted dialing (meetsAssistedDialingGroupingCriteria).
+    private fun over(id: Long, account: String?, features: Int = 0) =
+        CallEntry(
+            id, "0611111111", null, CallKind.INCOMING, at(1, 10 + id.toInt()), 0, false, null, false,
+            accountComponentName = account?.let { "com.android.phone/com.android.services.telephony.TelephonyConnectionService" },
+            accountId = account,
+            features = features
+        )
+
+    @Test
+    fun anotherSimBreaksTheFold() {
+        val groups = CallGrouping.sections(listOf(over(1, "1"), over(2, "1"), over(3, "2")), zone).single().groups
+        assertEquals(listOf(1, 2), groups.map { it.count })
+        assertEquals("2", groups[0].first.accountId)
+    }
+
+    @Test
+    fun assistedDialingBreaksTheFold() {
+        val groups = CallGrouping.sections(listOf(over(1, "1"), over(2, "1", FEATURES_ASSISTED_DIALING)), zone).single().groups
+        assertEquals(2, groups.size)
+        // Another feature (HD) keeps the calls together.
+        val hd = CallGrouping.sections(listOf(over(1, "1"), over(2, "1", android.provider.CallLog.Calls.FEATURES_HD_CALL)), zone)
+        assertEquals(1, hd.single().groups.size)
+    }
 }

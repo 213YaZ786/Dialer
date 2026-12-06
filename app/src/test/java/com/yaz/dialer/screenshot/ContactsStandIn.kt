@@ -8,6 +8,7 @@ import android.icu.text.AlphabeticIndex
 import android.net.Uri
 import android.os.Bundle
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Contacts
 import com.yaz.dialer.core.dial.PhoneEntry
 import org.robolectric.Robolectric
@@ -41,6 +42,9 @@ class ContactsStandIn : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?
     ): Cursor? {
+        if (uri == Phone.CONTENT_URI && phones.isNotEmpty()) {
+            return phoneRows(projection)
+        }
         if (uri.pathSegments.firstOrNull() != "contacts" || !uri.getBooleanQueryParameter(Contacts.EXTRA_ADDRESS_BOOK_INDEX, false)) {
             return null
         }
@@ -93,6 +97,39 @@ class ContactsStandIn : ContentProvider() {
         return cursor
     }
 
+    // The phone book's rows (Phone.CONTENT_URI, the dialpad's matches as SearchContactsCursorLoader reads them): one row
+    // per number served, in the columns asked, the lookup key one per contact, as the provider's PHONES case answers
+    // from its data view (the phone mimetype's rows, setTablesAndProjectionMapForData's columns).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_providers_ContactsProvider/lineage-23.0/src/com/android/providers/contacts/ContactsProvider2.java#L7006-L7018
+    private fun phoneRows(projection: Array<out String>?): Cursor {
+        val columns = projection ?: arrayOf(Phone._ID, Phone.NUMBER)
+        val cursor = MatrixCursor(columns)
+        phones.forEachIndexed { i, phone ->
+            val entry = phone.entry
+            cursor.addRow(
+                columns.map<String, Any?> { column ->
+                    when (column) {
+                        Phone._ID -> i + 1L
+                        Phone.TYPE -> phone.type
+                        Phone.LABEL -> phone.label
+                        Phone.NUMBER -> entry.number
+                        Phone.DISPLAY_NAME_PRIMARY -> entry.name
+                        Phone.PHOTO_ID -> 0L
+                        Phone.PHOTO_URI, Phone.PHOTO_THUMBNAIL_URI -> entry.photo
+                        Phone.LOOKUP_KEY -> "stand-in-${entry.contactId}"
+                        Phone.CARRIER_PRESENCE -> phone.carrierPresence
+                        Phone.CONTACT_ID -> entry.contactId
+                        Phone.STARRED -> if (entry.starred) 1 else 0
+                        Phone.SORT_KEY_PRIMARY -> entry.name
+                        Phone.SORT_KEY_ALTERNATIVE -> join(entry.name)
+                        else -> null
+                    }
+                }.toTypedArray()
+            )
+        }
+        return cursor
+    }
+
     override fun getType(uri: Uri): String? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
@@ -100,10 +137,21 @@ class ContactsStandIn : ContentProvider() {
 
     private class Contact(val id: Long, val primary: String, val alternative: String, val sortKey: String)
 
+    /**
+     * One number of the phone book: its entry, its type (Phone.TYPE_*), a custom label, its carrier presence, the
+     * columns of a phone row the provider keeps (ContactsContract.CommonDataKinds.Phone).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_providers_ContactsProvider/lineage-23.0/src/com/android/providers/contacts/ContactsProvider2.java#L7006-L7018
+     */
+    class StandInPhone(val entry: PhoneEntry, val type: Int, val label: String? = null, val carrierPresence: Int = 0)
+
     companion object {
         /** The people the stand-in serves, as PhoneBook's entries: one row per contact id. */
         @Volatile
         var people: List<PhoneEntry> = emptyList()
+
+        /** The phone book's numbers with their type, label and carrier presence; none: Phone.CONTENT_URI gets no cursor. */
+        @Volatile
+        var phones: List<StandInPhone> = emptyList()
 
         /** Registers the stand-in for these people. */
         fun serve(entries: List<PhoneEntry>) {

@@ -133,10 +133,14 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         // BLOCK_REASON and CALL_SCREENING_COMPONENT_NAME are written by Telecom for a call it turned
         // away (AOSP Telecom CallScreeningServiceFilter.disallowCall and CallLogManager), as the
         // LineageOS Dialer reads them for a blocked call.
+        // PHONE_ACCOUNT_ID, FEATURES and VIA_NUMBER after them, as LineageOS's CallLogQuery reads them beside
+        // PHONE_ACCOUNT_COMPONENT_NAME: the row's account label and marks (Recents' LastCallBubble).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumbercache/CallLogQuery.java#PROJECTION
         val columns = arrayOf(
             Calls._ID, Calls.NUMBER, Calls.CACHED_NAME, Calls.TYPE, Calls.DATE, Calls.DURATION,
             Calls.NEW, Calls.GEOCODED_LOCATION, Calls.NUMBER_PRESENTATION, Calls.PHONE_ACCOUNT_COMPONENT_NAME,
-            Calls.BLOCK_REASON, Calls.CALL_SCREENING_COMPONENT_NAME
+            Calls.BLOCK_REASON, Calls.CALL_SCREENING_COMPONENT_NAME, Calls.PHONE_ACCOUNT_ID, Calls.FEATURES,
+            Calls.VIA_NUMBER
         )
         val uri = Calls.CONTENT_URI.buildUpon().appendQueryParameter(Calls.LIMIT_PARAM_KEY, LIMIT.toString()).build()
         context.contentResolver.query(uri, columns, null, null, "${Calls.DATE} DESC")?.use { c ->
@@ -164,7 +168,13 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
                             hidden = c.getInt(8) != Calls.PRESENTATION_ALLOWED || number.isBlank(),
                             encrypted = com.yaz.dialer.core.call.EncryptedCalls.isEncrypted(context, c.getString(9)),
                             blockReason = if (kind == CallKind.BLOCKED) c.getInt(10) else 0,
-                            screenedBy = android.content.ComponentName.unflattenFromString(c.getString(11).orEmpty())?.packageName
+                            screenedBy = android.content.ComponentName.unflattenFromString(c.getString(11).orEmpty())?.packageName,
+                            // CallLogAdapter's loadData: details.accountComponentName, accountId, features, viaNumber.
+                            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#L800-L815
+                            accountComponentName = c.getString(9),
+                            accountId = c.getString(12),
+                            features = c.getInt(13),
+                            viaNumber = c.getString(14)
                         )
                     )
                 }

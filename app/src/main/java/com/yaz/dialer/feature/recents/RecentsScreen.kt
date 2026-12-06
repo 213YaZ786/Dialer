@@ -60,8 +60,11 @@ import com.yaz.dialer.core.dial.Numbers
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.ui.component.SearchPill
 import com.yaz.dialer.ui.component.PageGutter
+import com.yaz.dialer.R
 import com.yaz.dialer.data.calllog.CallHistory
+import com.yaz.dialer.data.calllog.CallLogCache
 import com.yaz.dialer.data.contacts.PhoneBook
+import androidx.compose.ui.res.stringResource
 import com.yaz.dialer.data.contacts.PhoneIndex
 import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.feature.main.LocalTabScroll
@@ -111,12 +114,17 @@ fun RecentsScreen(
     val book: PhoneBook = koinInject()
     val haptics = rememberHaptics()
     var allowed by remember { mutableStateOf(history.canRead()) }
+    // The accounts' labels and colours asked of Telecom once each, forgotten when the list pauses, as CallLogAdapter's
+    // pauseCache resets its CallLogCache.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#pauseCache
+    val context = LocalContext.current
+    val callLogCache = remember(context) { CallLogCache(context) }
     // Read again on each return, as SMS's conversations read the role again: the call log allowed in Android's page
     // for the app shows at once.
     // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationsScreen
     LifecycleResumeEffect(Unit) {
         allowed = history.canRead()
-        onPauseOrDispose { }
+        onPauseOrDispose { callLogCache.reset() }
     }
     // Asked while Android still asks; refused for good, the dialog says so and opens Android's page for the app, as
     // SMS's place and microphone (ui/component/PermissionHelp.kt).
@@ -240,23 +248,36 @@ fun RecentsScreen(
                             // Project).
                             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyItemScope.kt#animateItem
                             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                            // The day group headers, Today, Yesterday and Older, as LineageOS's CallLogAdapter shows one
+                            // above a row whose day group is not the previous row's (DAY_GROUP_NONE before the first):
+                            // each group's day group from the date of its first call and the time now, as
+                            // CallLogGroupBuilder's addGroups reads System.currentTimeMillis.
+                            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#L768-L780
+                            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#getPreviousDayGroup
+                            // not ported: getPreviousDayGroup, moveToPreviousNonHiddenRow (the previous section's group is kept in previousGroup; the rows waiting for Undo are already out of the list)
+                            val currentTime = System.currentTimeMillis()
+                            var previousGroup = DAY_GROUP_NONE
                             sections.forEach { section ->
-                                item(key = "day/${section.day}") {
-                                    // The day on the cards' gutter: it starts where their face starts.
-                                    Text(
-                                        dayLabel(section.day),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = motionScheme.defaultEffectsSpec(),
-                                            placementSpec = motionScheme.defaultSpatialSpec(),
-                                            fadeOutSpec = motionScheme.defaultEffectsSpec()
-                                        ).then(wide).padding(start = CARD_CONTENT_START, top = 12.dp, bottom = 2.dp)
-                                    )
+                                val currentDayGroup = getDayGroup(section.groups.first().first.date, currentTime)
+                                if (currentDayGroup != previousGroup) {
+                                    item(key = "day/$currentDayGroup") {
+                                        // The day group on the cards' gutter: it starts where their face starts.
+                                        Text(
+                                            getGroupDescription(currentDayGroup),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                                placementSpec = motionScheme.defaultSpatialSpec(),
+                                                fadeOutSpec = motionScheme.defaultEffectsSpec()
+                                            ).then(wide).padding(start = CARD_CONTENT_START, top = 12.dp, bottom = 2.dp)
+                                        )
+                                    }
                                 }
+                                previousGroup = currentDayGroup
                                 val line: @Composable (CallGroup, Modifier) -> Unit = { group, m ->
                                     CallLine(
-                                        group, index, salesAllowed = settings.salesAllowed,
+                                        group, index, salesAllowed = settings.salesAllowed, callLogCache = callLogCache,
                                         onOpen = { onOpenNumber(group.first.number) },
                                         onDelete = { undo.delete(group.calls.map { it.id }) },
                                         onNotSales = { number, allow -> settingsStore.update { it.copy(salesAllowed = com.yaz.dialer.core.call.ScreeningRules.withAllowed(it.salesAllowed, number, allow)) } },
@@ -381,7 +402,7 @@ private fun Filters(missedOnly: Boolean, onChange: (Boolean) -> Unit) {
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CallLine(
-    group: CallGroup, index: PhoneIndex, salesAllowed: Set<String>,
+    group: CallGroup, index: PhoneIndex, salesAllowed: Set<String>, callLogCache: CallLogCache,
     onOpen: () -> Unit, onDelete: () -> Unit, onNotSales: (String, Boolean) -> Unit,
     /** The card's outer size: a column's width, or a grid cell's. */
     modifier: Modifier = Modifier.widthIn(max = LINE_WIDTH).fillMaxWidth(),
@@ -492,7 +513,7 @@ private fun CallLine(
                             )
                         }
                     }
-                    LastCallBubble(group, why, allowedNow, Modifier.fillMaxWidth())
+                    LastCallBubble(group, why, allowedNow, callLogCache, Modifier.fillMaxWidth())
                 }
                 Spacer(Modifier.width(6.dp))
                 // The call circle as large as Material's minimum target, so the whole target is the circle's own: a touch
@@ -563,6 +584,25 @@ private fun CallLine(
             confirmBlock = false
             NumberActions.block(context, call.number)
         }
+    }
+}
+
+/**
+ * Determines the description for a day group: LineageOS Dialer's CallLogAdapter (Apache-2.0, The Android Open Source
+ * Project), its call_log_header_today, _yesterday and _other, read through Compose's stringResource.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#getGroupDescription
+ *
+ * @param group The day group to retrieve the description for.
+ * @return The day group description.
+ */
+@Composable
+private fun getGroupDescription(group: Int): String {
+    return if (group == DAY_GROUP_TODAY) {
+        stringResource(R.string.call_log_header_today)
+    } else if (group == DAY_GROUP_YESTERDAY) {
+        stringResource(R.string.call_log_header_yesterday)
+    } else {
+        stringResource(R.string.call_log_header_other)
     }
 }
 

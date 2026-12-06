@@ -23,4 +23,22 @@
     <string name="incall_vibrate_hangup_title">Vibrate on hang up</string>
     <string name="incall_vibrate_45_title">Vibrate every minute</string>
     <string name="incall_vibrate_45_summary">Vibrates at the 45 second mark of every minute during outgoing calls</string>
+
+    <!-- Recents' day headers and a row's account line, LineageOS Dialer's (Apache-2.0, The Android Open Source Project):
+         the call log's headers above calls which occurred today, yesterday and two days or more ago, and the account
+         label with the number the call came through.
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/values/strings.xml#call_log_header_today
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/values/strings.xml#call_log_via_number -->
+    <string name="call_log_header_today">Today</string>
+    <string name="call_log_header_yesterday">Yesterday</string>
+    <string name="call_log_header_other">Older</string>
+    <string name="call_log_via_number">via %1$s</string>
+    <string name="call_log_via_number_phone_account">%1$s via %2$s</string>
+
+    <!-- The dialpad's matches: a number's type before it, and the video call to action, LineageOS Dialer's
+         (Apache-2.0, The Android Open Source Project).
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/theme/common/res/values/strings.xml#call_subject_type_and_number
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contacts/resources/res/values/strings.xml#description_search_video_call -->
+    <string name="call_subject_type_and_number">%1$s %2$s</string>
+    <string name="description_search_video_call">Video call</string>
 </resources>

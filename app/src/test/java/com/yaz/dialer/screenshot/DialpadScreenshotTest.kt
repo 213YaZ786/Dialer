@@ -4,7 +4,19 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
 import android.os.PersistableBundle
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import com.yaz.dialer.core.dial.PhoneEntry
+import com.yaz.dialer.core.dial.T9
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
@@ -55,11 +67,12 @@ class DialpadScreenshotTest : ScreenshotBase() {
         edge: Boolean = false,
         window: Boolean = false,
         held: Boolean = false,
+        entries: List<PhoneEntry> = Calls.people,
         interact: () -> Unit = {}
     ) {
         val log = Calls.log(compose.activity.packageName)
         val body: @androidx.compose.runtime.Composable () -> Unit = {
-            DialpadScreen(initial = typed, onClose = {}, entries = Calls.people, calls = log)
+            DialpadScreen(initial = typed, onClose = {}, entries = entries, calls = log)
         }
         if (edge) {
             captureEdge(name, interact = interact, window = window, held = held, body = body)
@@ -80,6 +93,80 @@ class DialpadScreenshotTest : ScreenshotBase() {
 
     @Test
     fun typedEdge() = pad("dialpad_typed", "56", edge = true)
+
+    // Requests.md point 29: the matches as SearchContactViewHolder binds them, with the phone book's rows (the stand-in
+    // answering Phone.CONTENT_URI as SearchContactsCursorLoader asks it): a contact with two numbers, her photo (a
+    // gradient, no face) beside the first only, the second keeping its room; each number's type before it (Mobile, Work,
+    // a custom label); the video camera at the end of the number the carrier says takes video calls.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#bind
+    private val linaPhoto = "content://com.android.contacts/display_photo/20"
+
+    private val lina = listOf("+33711223344", "+33144556677").map { number ->
+        PhoneEntry(contactId = 20, name = "Lina Haddad", number = number, digits = T9.clean(number), photo = linaPhoto, starred = false)
+    }
+
+    private val book = Calls.people + lina
+
+    private fun withPhoneBook(draw: () -> Unit) {
+        ContactsStandIn.phones = book.map { entry ->
+            when (entry.number) {
+                "+33711223344" -> ContactsStandIn.StandInPhone(entry, Phone.TYPE_MOBILE, carrierPresence = Phone.CARRIER_PRESENCE_VT_CAPABLE)
+                "+33144556677" -> ContactsStandIn.StandInPhone(entry, Phone.TYPE_WORK)
+                "+393331234567" -> ContactsStandIn.StandInPhone(entry, Phone.TYPE_CUSTOM, label = "Barca")
+                else -> ContactsStandIn.StandInPhone(entry, Phone.TYPE_MOBILE)
+            }
+        }
+        ContactsStandIn.serve(book)
+        shadowOf(compose.activity.contentResolver).registerInputStreamSupplier(Uri.parse(linaPhoto)) {
+            ByteArrayInputStream(gradientPhoto())
+        }
+        try {
+            draw()
+        } finally {
+            ContactsStandIn.phones = emptyList()
+            ContactsStandIn.people = emptyList()
+        }
+    }
+
+    // A face's photo with no face, as the tablet's seeded contacts carry: a diagonal gradient, PNG.
+    private fun gradientPhoto(): ByteArray {
+        val bitmap = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+        val paint = Paint().apply {
+            shader = LinearGradient(0f, 0f, 192f, 192f, Color.rgb(0, 150, 136), Color.rgb(255, 193, 7), Shader.TileMode.CLAMP)
+        }
+        Canvas(bitmap).drawRect(0f, 0f, 192f, 192f, paint)
+        return ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+    }
+
+    // The rows are read off the main thread (the label shows once they are), the photo decoded off it too: the picture
+    // waits for the best match's label (the row by the digits, the one always in view; at 200 % the others may stand
+    // out of it), then gives the decoder a few rounds.
+    private val rowsRead: () -> Unit = {
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Mobile", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        repeat(10) {
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+    }
+
+    // "546" spells "Lin": Lina Haddad by her name, her two numbers.
+    @Test
+    fun typedPhoto() = withPhoneBook { pad("dialpad_typed_photo", "546", entries = book, interact = rowsRead) }
+
+    @Test
+    fun typedPhotoEdge() = withPhoneBook { pad("dialpad_typed_photo", "546", edge = true, entries = book, interact = rowsRead) }
+
+    // "4567" inside numbers: each number's type before it (a custom one, Barca), the typed digits marked in it.
+    @Test
+    fun typedNumber() = withPhoneBook { pad("dialpad_typed_number", "4567", entries = book, interact = rowsRead) }
+
+    @Test
+    fun typedNumberEdge() = withPhoneBook { pad("dialpad_typed_number", "4567", edge = true, entries = book, interact = rowsRead) }
 
     // A code longer than the width holds at 24 sp: the digits shrink to LineageOS's minimum, then their start is cut
     // and their end stays in view, as ResizingTextEditText

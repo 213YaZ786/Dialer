@@ -19,8 +19,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Today's date in the phone's zone, as OpenJDK's LocalDate.now(Clock): the clock's instant read once, taken as a date
@@ -39,6 +41,54 @@ fun dayLabel(day: LocalDate, today: LocalDate = today()): String = when {
     day.isAfter(today.minusDays(7)) -> day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
     day.year == today.year -> day.format(DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()))
     else -> day.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))
+}
+
+/**
+ * Recents' day groups, LineageOS Dialer's CallLogGroupBuilder (Apache-2.0, The Android Open Source Project): the calls
+ * which occurred "Today", "Yesterday", or "Older" (Recents' headers, getGroupDescription), and DAY_GROUP_NONE when
+ * there is no previous day group (the start of the list).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogGroupBuilder.java#L45-L56
+ */
+const val DAY_GROUP_NONE = -1
+/** Day grouping for calls which occurred today. */
+const val DAY_GROUP_TODAY = 0
+/** Day grouping for calls which occurred yesterday. */
+const val DAY_GROUP_YESTERDAY = 1
+/** Day grouping for calls which occurred before last week. */
+const val DAY_GROUP_OTHER = 2
+
+/**
+ * Given a call date and the current date, determine which date group the call belongs in: CallLogGroupBuilder's
+ * getDayGroup on contacts' DateUtils.getDayDifference. The model's TIME_ZONE is ZoneId.systemDefault() read once
+ * when its class loads; here [timeZone] is read at each call by default, so a zone changed while the app runs moves the
+ * groups with it, as today() reads it.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogGroupBuilder.java#getDayGroup
+ *
+ * @param date The call date.
+ * @param now The current date.
+ * @return The date group the call belongs in.
+ */
+fun getDayGroup(date: Long, now: Long, timeZone: ZoneId = ZoneId.systemDefault()): Int {
+    val days = getDayDifference(timeZone, date, now)
+
+    return if (days == 0) {
+        DAY_GROUP_TODAY
+    } else if (days == 1) {
+        DAY_GROUP_YESTERDAY
+    } else {
+        DAY_GROUP_OTHER
+    }
+}
+
+/**
+ * Determine the difference, in days between two dates: the absolute number of calendar days between their dates in
+ * [timeZone].
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/contacts/common/util/DateUtils.java#getDayDifference
+ */
+fun getDayDifference(timeZone: ZoneId, date1: Long, date2: Long): Int {
+    val localDate1 = Instant.ofEpochMilli(date1).atZone(timeZone).toLocalDate()
+    val localDate2 = Instant.ofEpochMilli(date2).atZone(timeZone).toLocalDate()
+    return abs(ChronoUnit.DAYS.between(localDate2, localDate1).toInt())
 }
 
 /** The time of day, in 24 hours or with AM and PM as the phone is set. */
