@@ -1,12 +1,17 @@
 package com.yaz.dialer.feature.dialpad
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 import android.Manifest
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.provider.CallLog
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import android.view.textclassifier.TextClassifier
@@ -54,6 +59,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.forEachChangeReversed
 import androidx.compose.foundation.text.input.insert
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -179,6 +185,23 @@ fun DialpadScreen(
     // "Recent call", the number from yesterday's delivery is two digits away.
     val history: CallHistory = koinInject()
     LaunchedEffect(Unit) { history.refresh() }
+    // Redial (LastNumberDialed below): the last number called, queried each time the dialpad shows as the model's
+    // onResume does, freed when it leaves as its onPause does.
+    val redial = remember(history) {
+        LastNumberDialed(
+            hasCallLogReadPermissions = history::canRead,
+            getLastOutgoingCall = { CallLog.Calls.getLastOutgoingCall(context) }
+        )
+    }
+    val redialScope = androidx.compose.runtime.rememberCoroutineScope()
+    LifecycleResumeEffect(redial) {
+        // Query the last dialed number. Do it first because hitting the DB is 'slow'. This call is asynchronous.
+        val query = redialScope.launch { redial.queryLastOutgoingCall() }
+        onPauseOrDispose {
+            query.cancel()
+            redial.clear()
+        }
+    }
     val recent = remember(calls, entries) {
         val index = PhoneIndex(entries)
         calls.asSequence().filter { !it.hidden && index.find(it.key) == null }
@@ -361,7 +384,8 @@ fun DialpadScreen(
             onSos = { emergency -> place { Dialing.call(context, emergency) } },
             onDelete = { keyPressed(KEYCODE_DEL) },
             onClear = { digits.clearText() },
-            onCall = { call(number) }
+            // No digits: the last number dialled comes back into them; a second press calls it.
+            onCall = { redial.handleDialButtonPressed(digits, call = { call(it) }, playTone = { haptics.reject() }) }
         )
     }
 
@@ -420,6 +444,67 @@ fun DialpadScreen(
         )
     }
 }
+
+// LineageOS Dialer's redial (Apache-2.0, The Android Open Source Project): the call button with no digits recalls the
+// last number dialled into the digits, the cursor at their end, and a second press calls it; with none it refuses. The
+// number is asked each time the dialpad shows (its onResume) and freed before each query and when it leaves (its
+// onPause), read off the main thread as the activity's getLastOutgoingCall reads CallLog.Calls.getLastOutgoingCall, and
+// only with the call log's permission.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#handleDialButtonPressed
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#handleDialButtonClickWithEmptyDigits
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#queryLastOutgoingCall
+// not ported: phoneIsCdma, isPhoneInUse, newFlashIntent (the CDMA flash: CDMA networks are shut down)
+// not ported: updateDeleteButtonEnabledState (Delete follows the digits by itself)
+// Its playTone(TONE_PROP_NACK) is the app's refusal, as call() refuses (haptics.reject); its PreCall.start and
+// hideAndClearDialpad are call(), which places the call and closes the dialpad.
+internal class LastNumberDialed(
+    private val hasCallLogReadPermissions: () -> Boolean,
+    private val getLastOutgoingCall: () -> String
+) {
+    var lastNumberDialed: String = EMPTY_NUMBER
+        private set
+
+    // Since we are going to query again, free stale number (its onPause).
+    fun clear() {
+        lastNumberDialed = EMPTY_NUMBER
+    }
+
+    suspend fun queryLastOutgoingCall() {
+        lastNumberDialed = EMPTY_NUMBER
+        if (!hasCallLogReadPermissions()) {
+            return
+        }
+        val number = withContext(Dispatchers.IO) { runCatching { getLastOutgoingCall() }.getOrDefault(EMPTY_NUMBER) }
+        // If the dialpad has already left since this query started there is no point doing anything here.
+        if (!currentCoroutineContext().isActive) {
+            return
+        }
+        lastNumberDialed = number
+    }
+
+    fun handleDialButtonPressed(digits: TextFieldState, call: (String) -> Unit, playTone: () -> Unit) {
+        if (digits.text.isEmpty()) { // No number entered.
+            // No real call made, so treat it as a click
+            handleDialButtonClickWithEmptyDigits(digits, playTone)
+        } else {
+            val number = digits.text.toString()
+            call(number)
+        }
+    }
+
+    fun handleDialButtonClickWithEmptyDigits(digits: TextFieldState, playTone: () -> Unit) {
+        if (lastNumberDialed.isNotEmpty()) {
+            // Recall the last number dialed, and move the cursor to the end of the digits string, so you'll be able
+            // to delete digits using the Delete button (just as if you had typed the number manually).
+            digits.setTextAndPlaceCursorAtEnd(lastNumberDialed)
+        } else {
+            // There's no "last number dialed" or the background query is still running.
+            playTone()
+        }
+    }
+}
+
+private const val EMPTY_NUMBER = ""
 
 // LineageOS Dialer's DigitsEditText (Apache-2.0, The Android Open Source Project): the number as a text the keys and
 // Android's own text toolbar edit, never the soft keyboard (setShowSoftInputOnFocus(false)). In Compose a
