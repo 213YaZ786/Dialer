@@ -1,0 +1,11 @@
+New
+Call with no number typed brings back the last number dialled.
+Speaker from the call's notification.
+Edit a number before calling, from its page or a long press.
+Clear call history at the end of Recents.
+Answer a video call as audio only.
+The dialpad warns when emergency calls cannot go through.
+
+Fixes
+Colours follow your theme; answer and hang up stay green and red.
+Bigger touch targets, names shown whole, nothing hides under the dialpad button.
