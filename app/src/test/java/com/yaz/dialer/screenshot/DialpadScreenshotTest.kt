@@ -3,7 +3,12 @@ package com.yaz.dialer.screenshot
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.PersistableBundle
+import android.telephony.CarrierConfigManager
+import android.telephony.ServiceState
+import android.telephony.TelephonyManager
 import android.view.textclassifier.TextClassifier
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.feature.dialpad.DialpadScreen
 import org.junit.Before
@@ -32,12 +37,12 @@ class DialpadScreenshotTest : ScreenshotBase() {
         )
     }
 
-    private fun pad(name: String, typed: String, plain: Boolean = false, edge: Boolean = false) {
+    private fun pad(name: String, typed: String, plain: Boolean = false, edge: Boolean = false, interact: () -> Unit = {}) {
         val log = Calls.log(compose.activity.packageName)
         val body: @androidx.compose.runtime.Composable () -> Unit = {
             DialpadScreen(initial = typed, onClose = {}, entries = Calls.people, calls = log)
         }
-        if (edge) captureEdge(name, body = body) else capture(name, plain = plain, body = body)
+        if (edge) captureEdge(name, interact = interact, body = body) else capture(name, interact = interact, plain = plain, body = body)
     }
 
     @Test
@@ -91,5 +96,37 @@ class DialpadScreenshotTest : ScreenshotBase() {
     fun pasteEdge() {
         phoneClip()
         pad("dialpad_paste", "", edge = true)
+    }
+
+    // Out of service on a carrier that asks for the warning (requests.md point 28): the empty dialpad's hint reads
+    // "Emergency calling not available", whole at 200 % and on a 360 dp phone (its autoSize). The carrier config and the
+    // service state are Robolectric's ShadowTelephonyManager's; the hint is asked off the main thread, so the picture
+    // waits for it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#updateDialpadHint
+    private fun outOfService() {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val telephony = shadowOf(compose.activity.getSystemService(TelephonyManager::class.java))
+        telephony.setCarrierConfig(PersistableBundle().apply { putInt(CarrierConfigManager.KEY_EMERGENCY_NOTIFICATION_DELAY_INT, 0) })
+        telephony.setServiceState(ServiceState().apply { setState(ServiceState.STATE_OUT_OF_SERVICE) })
+    }
+
+    private val warningShown: () -> Unit = {
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(NO_EMERGENCY).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun noEmergency() {
+        outOfService()
+        pad("dialpad_no_emergency", "", interact = warningShown)
+    }
+
+    @Test
+    fun noEmergencyEdge() {
+        outOfService()
+        pad("dialpad_no_emergency", "", edge = true, interact = warningShown)
+    }
+
+    private companion object {
+        const val NO_EMERGENCY = "Emergency calling not available"
     }
 }

@@ -189,6 +189,11 @@ class CallScreenshotTest : ScreenshotBase() {
     @Test
     fun incomingNumber() = screen("call_incoming_number", calls(call(1, CallPhase.RINGING, null, STRANGER, canReplyByText = true)))
 
+    // A ringing video call (requests.md point 23): Audio only beside Message, LineageOS InCallUI's ANSWER_VIDEO_AS_AUDIO.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#ANSWER_VIDEO_AS_AUDIO
+    @Test
+    fun incomingVideo() = screen("call_incoming_video", calls(call(1, CallPhase.RINGING, KENJI, KENJI_NUMBER, canReplyByText = true, video = true)))
+
     @Test
     fun dialing() = screen("call_dialing", calls(call(1, CallPhase.DIALING, LONGEST, Calls.LONG_NUMBER, outgoing = true)))
 

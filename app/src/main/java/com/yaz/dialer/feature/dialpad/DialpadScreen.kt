@@ -7,13 +7,24 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.PersistableBundle
 import android.provider.CallLog
+import android.telephony.CarrierConfigManager
 import android.telephony.PhoneNumberUtils
+import android.telephony.ServiceState
+import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
 import android.view.textclassifier.TextClassifier
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -92,6 +103,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -202,6 +215,47 @@ fun DialpadScreen(
             redial.clear()
         }
     }
+
+    // The hint, LineageOS Dialer's updateDialpadHint (Apache-2.0, The Android Open Source Project): with no digits,
+    // "Emergency calling not available" as the hint and as the digits' content description while
+    // shouldShowEmergencyCallWarning, else the app's own hint and no description. Its digitsHint gone under typed digits
+    // is Suggestions' own (the hint shows only with none typed); the description goes with the first digit, where the
+    // model's stays until its next update. Asked off the main thread, the newest ask winning: its getCarrierConfig and
+    // getServiceState are binder calls.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#updateDialpadHint
+    var emergencyCallWarning by remember { mutableStateOf(false) }
+    val hintUpdates = remember { MutableStateFlow(0) }
+    LaunchedEffect(hintUpdates) {
+        hintUpdates.collectLatest {
+            emergencyCallWarning = withContext(Dispatchers.IO) { shouldShowEmergencyCallWarning(context) }
+        }
+    }
+    fun updateDialpadHint() = hintUpdates.update { it + 1 }
+    val digitsHint = if (emergencyCallWarning) "Emergency calling not available" else "Type a number or a name"
+    val digitsContentDescription = digitsHint.takeIf { emergencyCallWarning && number.isEmpty() }
+    // The hint updated each time the dialpad shows (its onResume) and at each change of the service state while it
+    // shows, as SystemUI's TelephonyListenerManager (Apache-2.0) keeps its one TelephonyCallback registered on the main
+    // executor while a listener wants it and unregisters it once none does: here the one listener is the dialpad shown
+    // with READ_PHONE_STATE held (without it the warning never shows), nothing left registered once it leaves.
+    // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/packages/SystemUI/src/com/android/systemui/telephony/TelephonyListenerManager.java#updateListening
+    LifecycleResumeEffect(context) {
+        val telephonyManager: TelephonyManager? = context.getSystemService(TelephonyManager::class.java)
+        val telephonyCallback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
+            override fun onServiceStateChanged(serviceState: ServiceState) = updateDialpadHint()
+        }
+        var listening = false
+        fun updateListening(hasAnyListeners: Boolean) {
+            if (!listening && hasAnyListeners && telephonyManager != null) {
+                listening = runCatching { telephonyManager.registerTelephonyCallback(context.mainExecutor, telephonyCallback) }.isSuccess
+            } else if (listening && !hasAnyListeners && telephonyManager != null) {
+                runCatching { telephonyManager.unregisterTelephonyCallback(telephonyCallback) }
+                listening = false
+            }
+        }
+        updateListening(hasAnyListeners = hasReadPhoneStatePermissions(context))
+        updateDialpadHint()
+        onPauseOrDispose { updateListening(hasAnyListeners = false) }
+    }
     val recent = remember(calls, entries) {
         val index = PhoneIndex(entries)
         calls.asSequence().filter { !it.hidden && index.find(it.key) == null }
@@ -256,6 +310,7 @@ fun DialpadScreen(
         if (shownEgg != null && shownEgg != DialEgg.SNAKE) EggStage(shownEgg, onDone = { egg = null }, modifier = modifier)
         else Suggestions(
             typed = number,
+            digitsHint = digitsHint,
             wide = wide,
             matches = matches,
             contactsAllowed = contactsAllowed,
@@ -328,6 +383,7 @@ fun DialpadScreen(
             iso = iso,
             keyListener = keyListener,
             cursorVisible = cursorVisible,
+            digitsContentDescription = digitsContentDescription,
             lit = lit,
             onKey = { key ->
                 keyPressed(key)
@@ -528,6 +584,7 @@ private fun DigitsEditText(
     iso: String,
     keyListener: InputTransformation,
     cursorVisible: Boolean,
+    contentDescription: String?,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -562,7 +619,10 @@ private fun DigitsEditText(
     DisableSoftKeyboard {
         BasicTextField(
             state = digits,
-            modifier = Modifier.fillMaxWidth(),
+            // updateDialpadHint's digits.setContentDescription(hint), none otherwise (its setContentDescription(null)).
+            modifier = Modifier.fillMaxWidth().then(
+                if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier
+            ),
             inputTransformation = keyListener,
             textStyle = style.copy(
                 fontSize = textSize,
@@ -790,6 +850,7 @@ private fun Keys(
     iso: String,
     keyListener: InputTransformation,
     cursorVisible: Boolean,
+    digitsContentDescription: String?,
     lit: Char?,
     onKey: (Char) -> Unit,
     onKeyUp: () -> Unit,
@@ -807,7 +868,7 @@ private fun Keys(
         // The number, a field the keys write into. Before anything is typed, Voicemail and SOS stand over it, and Paste
         // when the clipboard holds a phone number; around them a long press is the field's, Android's Paste.
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-            DigitsEditText(digits, number, iso, keyListener, cursorVisible, onClick)
+            DigitsEditText(digits, number, iso, keyListener, cursorVisible, digitsContentDescription, onClick)
             if (number.isEmpty()) {
                 // Centred, a pill goes under the others when they do not fit (the 200 % font), as the call screen's
                 // status row: https://developer.android.com/develop/ui/compose/layouts/flow
@@ -900,6 +961,7 @@ private fun paste(context: Context): String? {
 @Composable
 private fun Suggestions(
     typed: String,
+    digitsHint: String,
     wide: Boolean,
     matches: List<T9Match>,
     contactsAllowed: Boolean,
@@ -943,7 +1005,7 @@ private fun Suggestions(
             // not ported: StepBased (Compose's own, called as it is)
             val style = MaterialTheme.typography.bodyLarge
             Text(
-                "Type a number or a name",
+                digitsHint,
                 style = style,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -1063,3 +1125,45 @@ private fun isEmergency(context: Context, number: String): Boolean {
     return runCatching { context.getSystemService(TelephonyManager::class.java).isEmergencyNumber(number) }.getOrNull()
         ?: (number in KnownEmergency)
 }
+
+/**
+ * Only show the "emergency call not available" warning when on wifi call and carrier requires it: LineageOS Dialer's
+ * DialpadFragment#shouldShowEmergencyCallWarning (Apache-2.0, The Android Open Source Project), kept apart so its cases
+ * are tested. Its switch's default throws an AssertionError on an unknown state; here an unknown state, or none read,
+ * is false, the hint left as it is. Binder calls: asked off the main thread (updateDialpadHint in DialpadScreen).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#shouldShowEmergencyCallWarning
+ * Its KEY_EMERGENCY_NOTIFICATION_DELAY_INT, a hidden key copied there, is CarrierConfigManager's own since API 30.
+ */
+@SuppressLint("MissingPermission")
+internal fun shouldShowEmergencyCallWarning(context: Context): Boolean {
+    if (!hasReadPhoneStatePermissions(context)) {
+        return false
+    }
+    val telephonyManager = context.getSystemService(TelephonyManager::class.java) ?: return false
+    val config: PersistableBundle? = runCatching { telephonyManager.carrierConfig }.getOrNull()
+    // A delay of -1 means wifi emergency call is available/the warning is not required.
+    if (config == null || config.getInt(CarrierConfigManager.KEY_EMERGENCY_NOTIFICATION_DELAY_INT, -1) == -1) {
+        return false
+    }
+
+    // TelephonyManager.getVoiceNetworkType() Doesn't always return NETWORK_TYPE_IWLAN when on wifi.
+    // other wifi calling checks are hidden API. Emergency calling is not available without service
+    // regardless of the wifi state so this check is omitted.
+
+    return when (runCatching { telephonyManager.serviceState }.getOrNull()?.state) {
+        ServiceState.STATE_OUT_OF_SERVICE,
+        ServiceState.STATE_POWER_OFF -> true
+        ServiceState.STATE_EMERGENCY_ONLY,
+        ServiceState.STATE_IN_SERVICE -> false
+        else -> false
+    }
+}
+
+// LineageOS Dialer's PermissionsUtil (Apache-2.0): READ_PHONE_STATE held, checked as its hasPermission checks one.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#hasReadPhoneStatePermissions
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#hasPermission
+private fun hasReadPhoneStatePermissions(context: Context): Boolean =
+    hasPermission(context, Manifest.permission.READ_PHONE_STATE)
+
+private fun hasPermission(context: Context, permission: String): Boolean =
+    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED

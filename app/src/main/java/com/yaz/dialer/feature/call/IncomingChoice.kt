@@ -18,6 +18,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,15 +69,17 @@ import kotlinx.coroutines.launch
  * spatial, default spatial, fast effects).
  * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IncomingChoice(
-    onAnswer: () -> Unit,
+    onAnswer: (answerVideoAsAudio: Boolean) -> Unit,
     onDecline: () -> Unit,
     onWave: (GlassWave) -> Unit,
     onMessage: (() -> Unit)? = null,
     onSilence: (() -> Unit)? = null,
     silenced: Boolean = false,
-    onEndAndAnswer: (() -> Unit)? = null
+    onEndAndAnswer: (() -> Unit)? = null,
+    isVideoCall: Boolean = false
 ) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
@@ -99,7 +103,7 @@ fun IncomingChoice(
     )
     val motionScheme = MaterialTheme.motionScheme
 
-    fun choose(answer: Boolean) {
+    fun choose(answer: Boolean, answerVideoAsAudio: Boolean = false) {
         if (chosen != null) return
         chosen = answer
         haptics.done()
@@ -110,23 +114,44 @@ fun IncomingChoice(
             launch { other.animateTo(0f, motionScheme.fastEffectsSpec()) }
             val swell = if (answer) answerSwell else declineSwell
             swell.animateTo(1.16f, motionScheme.fastSpatialSpec())
-            if (answer) onAnswer() else onDecline()
+            if (answer) onAnswer(answerVideoAsAudio) else onDecline()
             swell.animateTo(1f, motionScheme.defaultSpatialSpec())
+        }
+    }
+
+    // LineageOS InCallUI's AnswerFragment#acceptCallByUser (Apache-2.0): the call accepted once, as audio or as it was
+    // offered; its buttonAcceptClicked is choose's [chosen], its answerScreenDelegate.onAnswer(answerVideoAsAudio) this
+    // screen's onAnswer. Its LogUtil line is left out: the app logs nothing of a call.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#acceptCallByUser
+    fun acceptCallByUser(answerVideoAsAudio: Boolean) {
+        if (chosen == null) {
+            choose(answer = true, answerVideoAsAudio = answerVideoAsAudio)
         }
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
     // Quieter choices above: write back instead, or just stop the ringing
-    // and let the call go to voicemail by itself.
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(ControlGap),
-        modifier = Modifier.graphicsLayer {
+    // and let the call go to voicemail by itself. Centred, a control goes under the others when they do not fit (the
+    // 200 % font with a video call's Audio only), as the call screen's status row and the dialpad's pills:
+    // https://developer.android.com/develop/ui/compose/layouts/flow
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(ControlGap, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp).graphicsLayer {
             val f = minOf(answerFade.value, declineFade.value)
             alpha = f
         }
     ) {
         if (onMessage != null) {
             CallControl(AppIcons.Message, "Message", on = false, order = 0, onClick = onMessage)
+        }
+        if (isVideoCall) {
+            // A ringing video call answered as audio: LineageOS InCallUI's ANSWER_VIDEO_AS_AUDIO (Apache-2.0), the
+            // secondary behaviour its initSecondaryButton gives a video call: its icon quantum_ic_videocam_off, its
+            // content description and accessibility label the control's words, its performAction acceptCallByUser(true).
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#ANSWER_VIDEO_AS_AUDIO
+            // not ported: hintText (the swipe hint of its answer method; these controls are tapped)
+            CallControl(AppIcons.VideocamOff, "Audio only", on = false, order = 1, onClick = { acceptCallByUser(true /* answerVideoAsAudio */) })
         }
         if (onEndAndAnswer != null) {
             // With a call going on, Answer holds it; this ends it instead.
@@ -174,7 +199,7 @@ fun IncomingChoice(
             swell = answerSwell.value * (1f + 0.04f * breath),
             fade = answerFade.value,
             onCenter = { answerAt = it },
-            onClick = { choose(true) }
+            onClick = { acceptCallByUser(false /* answerVideoAsAudio */) }
         )
     }
     }

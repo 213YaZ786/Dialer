@@ -347,7 +347,7 @@ fun CallScreen(
             ) { panel ->
                 when (panel) {
                     Panel.RINGING -> IncomingChoice(
-                        onAnswer = { actions.answer(call.id) },
+                        onAnswer = { answerVideoAsAudio -> actions.onAnswerCallback(call.id, answerVideoAsAudio) },
                         onDecline = { actions.decline(call.id) },
                         onWave = { wave = it },
                         onMessage = { replying = true }.takeIf { call.canReplyByText },
@@ -355,7 +355,8 @@ fun CallScreen(
                         silenced = silenced,
                         onEndAndAnswer = { actions.endAndAnswer(call.id) }.takeIf {
                             state.calls.any { it.id != call.id && it.phase != CallPhase.ENDED && it.phase != CallPhase.RINGING }
-                        }
+                        },
+                        isVideoCall = call.video
                     )
                     Panel.REPLY -> Replies(
                         replies = call.replies,

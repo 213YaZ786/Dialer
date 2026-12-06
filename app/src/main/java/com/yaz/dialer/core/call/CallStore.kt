@@ -11,6 +11,7 @@ import android.telecom.Call
 import android.telecom.Connection
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telecom.VideoProfile
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import java.util.Locale
@@ -208,11 +209,31 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         _state.update { it.copy(muted = muted, route = route, routes = routes) }
     }
 
-    /** Answered as it was offered: a video call stays a video call. */
-    fun answer(id: Int) = calls[id]?.let {
+    /**
+     * Answered with [videoState], by default as it was offered: a video call stays a video call. LineageOS InCallUI's
+     * DialerCall#answer (Apache-2.0): answer(int) hands the video state to Telecom, answer() takes the call's own.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#answer
+     * Its LogUtil line is left out: the app logs nothing of a call.
+     */
+    fun answer(id: Int, videoState: Int = calls[id]?.details?.videoState ?: VideoProfile.STATE_AUDIO_ONLY) = calls[id]?.let { telecomCall ->
         answeredHere.add(id)
-        it.answer(it.details.videoState)
+        telecomCall.answer(videoState)
         publish()
+    }
+
+    /**
+     * The answer screen's choice, as LineageOS InCallUI's AnswerScreenPresenter#onAnswerCallback (Apache-2.0) answers
+     * the call its AnswerFragment#acceptCallByUser accepted: as audio, VideoProfile.STATE_AUDIO_ONLY, or as offered.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/AnswerScreenPresenter.java#onAnswerCallback
+     * not ported: acceptVideoRequestAsAudio, acceptVideoRequest (its video upgrade request branch: CallInfo carries no
+     * upgrade request, the call screen offers no Video yet)
+     */
+    fun onAnswerCallback(id: Int, answerVideoAsAudio: Boolean) {
+        if (answerVideoAsAudio) {
+            answer(id, VideoProfile.STATE_AUDIO_ONLY)
+        } else {
+            answer(id)
+        }
     }
 
     /**
