@@ -6,6 +6,7 @@ import com.yaz.dialer.ui.component.drawGlassWave
 import androidx.compose.ui.draw.drawWithContent
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -482,7 +483,19 @@ private fun CallStatus(call: CallInfo, large: Boolean = false) {
         if (call.phase == CallPhase.ACTIVE) {
             RollingText(text, style)
         } else {
-            AnimatedContent(targetState = text, transitionSpec = { fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) }, label = "status") {
+            // A status for another: its width follows on the default spatial spring, as the box's animateContentSize
+            // (SizeTransform keeps its clip, only its spec read from the scheme).
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+            // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
+            AnimatedContent(
+                targetState = text,
+                transitionSpec = {
+                    fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
+                        SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() }
+                },
+                label = "status"
+            ) {
                 Text(it, style = style, textAlign = TextAlign.Center)
             }
         }
@@ -492,7 +505,11 @@ private fun CallStatus(call: CallInfo, large: Boolean = false) {
 /** Each character on its own wheel: a digit that changes rolls up into the next one. */
 @Composable
 internal fun RollingText(text: String, style: androidx.compose.ui.text.TextStyle) {
-    // Each digit moves on the scheme's default spatial spring and fades on its effects springs.
+    // Each digit moves on the scheme's default spatial spring and fades on its effects springs; a digit of another width
+    // takes its room on the same spring (SizeTransform keeps its clip, only its spec read from the scheme).
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+    // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
     val motionScheme = MaterialTheme.motionScheme
     Row(Modifier.clipToBounds()) {
         text.forEachIndexed { index, char ->
@@ -502,7 +519,8 @@ internal fun RollingText(text: String, style: androidx.compose.ui.text.TextStyle
                     targetState = char,
                     transitionSpec = {
                         (slideInVertically(motionScheme.defaultSpatialSpec()) { it } + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
-                            (slideOutVertically(motionScheme.defaultSpatialSpec()) { -it } + fadeOut(motionScheme.fastEffectsSpec()))
+                            (slideOutVertically(motionScheme.defaultSpatialSpec()) { -it } + fadeOut(motionScheme.fastEffectsSpec())) using
+                            SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() }
                     },
                     label = "digit"
                 ) { c -> Text(c.toString(), style = style) }

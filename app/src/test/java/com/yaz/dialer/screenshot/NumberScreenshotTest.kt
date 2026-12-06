@@ -12,7 +12,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.feature.recents.NumberScreen
-import com.yaz.dialer.navigation.ReadableScroll
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,8 +25,9 @@ import org.robolectric.annotation.GraphicsMode
  * `contacts`): the longest name with a call over an hour, an Arabic name, a hidden number, and a blocked sales call.
  * Written as Frontr's SettingsScreenshotTest draws the real screen
  * https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest
- * inside ReadableScroll, as DialerApp's number route sits in the NavHost. The clock is held: a missed call not seen
- * yet rings for ever.
+ * bare, as DialerApp's number route draws it in the NavHost (no ReadableScroll: only the Settings route has one), in
+ * ScreenshotBase's frame, MainActivity's DialerSurface, as TabsScreenshotTest draws MainTabs. The clock is held: a missed
+ * call not seen yet rings for ever.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -44,7 +44,7 @@ class NumberScreenshotTest : ScreenshotBase() {
     private fun page(name: String, number: String, plain: Boolean = false, edge: Boolean = false, interact: () -> Unit = {}) {
         val log = Calls.log(compose.activity.packageName)
         val body: @androidx.compose.runtime.Composable () -> Unit = {
-            ReadableScroll { NumberScreen(number = number, onBack = {}, everyCall = log, contacts = Calls.people) }
+            NumberScreen(number = number, onBack = {}, everyCall = log, contacts = Calls.people)
         }
         if (edge) captureEdge(name, interact = interact, held = true, body = body) else capture(name, plain = plain, held = true, body = body)
     }

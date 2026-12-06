@@ -1,6 +1,7 @@
 package com.yaz.dialer.ui.component
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -70,7 +71,20 @@ fun NetworkChip(protocol: Protocol, protection: Protection, modifier: Modifier =
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
             Box(Modifier.size(8.dp).background(color, CircleShape))
             Spacer(Modifier.width(8.dp))
-            AnimatedContent(targetState = words, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "network") { text ->
+            // A small part: its words cross on the theme's fast effects spec, the chip's width follows on the fast
+            // spatial one (SizeTransform keeps its clip, only its spec read from the scheme).
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+            // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
+            val motionScheme = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = words,
+                transitionSpec = {
+                    fadeIn(motionScheme.fastEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
+                        SizeTransform { _, _ -> motionScheme.fastSpatialSpec() }
+                },
+                label = "network"
+            ) { text ->
                 Text(
                     text,
                     style = MaterialTheme.typography.labelLarge,

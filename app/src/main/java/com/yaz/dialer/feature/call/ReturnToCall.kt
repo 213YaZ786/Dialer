@@ -45,10 +45,15 @@ import org.koin.compose.koinInject
 @Composable
 fun ReturnToCall(modifier: Modifier = Modifier) {
     val call = ongoingCall()
+    // The pane grows on the theme's default spatial spring, its fades the effects specs (in on the default one, out on
+    // the fast one).
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
+    val motionScheme = MaterialTheme.motionScheme
     AnimatedVisibility(
         visible = call != null,
-        enter = scaleIn(initialScale = 0.8f) + fadeIn(),
-        exit = scaleOut(targetScale = 0.8f) + fadeOut(),
+        enter = scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.8f) + fadeIn(motionScheme.defaultEffectsSpec()),
+        exit = scaleOut(motionScheme.defaultSpatialSpec(), targetScale = 0.8f) + fadeOut(motionScheme.fastEffectsSpec()),
         modifier = modifier
     ) {
         var last by remember { mutableStateOf<CallInfo?>(null) }

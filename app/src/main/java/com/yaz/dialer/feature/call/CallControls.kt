@@ -2,6 +2,7 @@ package com.yaz.dialer.feature.call
 
 import android.telephony.TelephonyManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.widthIn
@@ -357,11 +358,17 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
                             drawCircle(wash, radius = hypot(size.width, size.height) / 2f * fill.coerceAtMost(1.05f), alpha = fill.coerceIn(0f, 1f))
                         }
                     }
+                    // A small part: the icon's room follows on the fast spatial spring, as its scale (SizeTransform keeps
+                    // its clip, only its spec read from the scheme).
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+                    // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
                     AnimatedContent(
                         targetState = button.icon,
                         transitionSpec = {
                             (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
-                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motionScheme.fastEffectsSpec()))
+                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motionScheme.fastEffectsSpec())) using
+                                SizeTransform { _, _ -> motionScheme.fastSpatialSpec() }
                         },
                         label = "icon"
                     ) { shown ->
@@ -376,9 +383,17 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
                 button.extra()
             }
             Spacer(Modifier.height(8.dp))
+            // A small part: the label's room follows on the fast spatial spring (SizeTransform keeps its clip, only its
+            // spec read from the scheme).
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+            // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
             AnimatedContent(
                 targetState = button.label,
-                transitionSpec = { fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) },
+                transitionSpec = {
+                    fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
+                        SizeTransform { _, _ -> motionScheme.fastSpatialSpec() }
+                },
                 contentAlignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxWidth(),
                 label = "label"
@@ -891,11 +906,17 @@ fun CallControl(
                             drawCircle(wash, radius = size.minDimension / 2f * fill.coerceAtMost(1.05f), alpha = fill.coerceIn(0f, 1f))
                         }
                     }
+                    // A small part: the icon's room follows on the fast spatial spring, as its scale (SizeTransform keeps
+                    // its clip, only its spec read from the scheme).
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+                    // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
                     AnimatedContent(
                         targetState = icon,
                         transitionSpec = {
                             (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
-                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motionScheme.fastEffectsSpec()))
+                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motionScheme.fastEffectsSpec())) using
+                                SizeTransform { _, _ -> motionScheme.fastSpatialSpec() }
                         },
                         label = "icon"
                     ) { shown ->
@@ -911,9 +932,17 @@ fun CallControl(
             }
             if (labelShown) {
                 Spacer(Modifier.height(8.dp))
+                // A small part: the label's room follows on the fast spatial spring (SizeTransform keeps its clip, only
+                // its spec read from the scheme).
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+                // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
                 AnimatedContent(
                     targetState = label,
-                    transitionSpec = { fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) },
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
+                            SizeTransform { _, _ -> motionScheme.fastSpatialSpec() }
+                    },
                     contentAlignment = Alignment.TopCenter,
                     label = "label"
                 ) { text ->

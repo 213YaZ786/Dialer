@@ -1,7 +1,6 @@
 package com.yaz.dialer.feature.recents
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,8 +47,12 @@ fun RhythmCard(rhythm: Rhythm, hourLabel: (Int) -> String) {
     val empty = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     // Missed calls in hang up red as the theme's custom colour, a tint on the surface (CustomColors.kt).
     val missedTint = customColors().hangUp.accent
+    // The bars rise across the whole card: the theme's slow spatial spring, the scheme's spring for large moves.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
+    val motionScheme = MaterialTheme.motionScheme
     val grow = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { grow.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 120f)) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, motionScheme.slowSpatialSpec()) }
     // A card on the page: Material 3's extra large corner (ShapeDefaults,
     // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
     ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.fillMaxWidth()) {

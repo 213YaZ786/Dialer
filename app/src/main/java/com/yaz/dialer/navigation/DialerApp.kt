@@ -382,6 +382,10 @@ internal fun MainTabs(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val side = WidthClass.of(maxWidth).usesSideDock
+        // The whole page slides: the theme's default spatial spring, in place of the pager's own default spring.
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+        // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
+        val motionScheme = MaterialTheme.motionScheme
 
         fun go(index: Int) {
             // Firm: moving to another tab is taking the whole screen
@@ -389,7 +393,7 @@ internal fun MainTabs(
             if (index != pager.currentPage) haptics.firm()
             // Tabs slide on every width, as Contacts' (the user, 2026-10-30): pages are swiped there too.
             // Compose Pager's animateScrollToPage, https://developer.android.com/develop/ui/compose/layouts/pager
-            scope.launch { pager.animateScrollToPage(index) }
+            scope.launch { pager.animateScrollToPage(index, animationSpec = motionScheme.defaultSpatialSpec()) }
         }
 
         // Predictive back: the tabs shrink under the finger while the gesture

@@ -112,10 +112,15 @@ fun rememberUndoDelete(history: CallHistory): UndoDelete {
 @Composable
 fun BoxScope.UndoBar(undo: UndoDelete, bottom: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
+    // The bar slides on the theme's default spatial spring, its fades the effects specs (in on the default one, out on
+    // the fast one).
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
+    val motionScheme = MaterialTheme.motionScheme
     AnimatedVisibility(
         visible = undo.waiting != null,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter = slideInVertically(motionScheme.defaultSpatialSpec()) { it } + fadeIn(motionScheme.defaultEffectsSpec()),
+        exit = slideOutVertically(motionScheme.defaultSpatialSpec()) { it } + fadeOut(motionScheme.fastEffectsSpec()),
         modifier = modifier.align(Alignment.BottomCenter).padding(bottom = bottom, start = PageGutter, end = PageGutter)
     ) {
         FloatingPane(shape = CircleShape) {

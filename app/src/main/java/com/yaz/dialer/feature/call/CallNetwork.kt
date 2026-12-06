@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -132,7 +133,19 @@ fun NetworkAlertBanner(call: CallInfo, protocol: Protocol?) {
     ) {
         var last by remember { mutableStateOf(NetworkAlert.Change.DOWN) }
         shown?.let { last = it }
-        AnimatedContent(last, transitionSpec = { fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) }, label = "alert") { change ->
+        // One alert for another: the banner's height follows on the default spatial spring, as its entrance (SizeTransform
+        // keeps its clip, only its spec read from the scheme).
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
+        // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
+        AnimatedContent(
+            last,
+            transitionSpec = {
+                fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
+                    SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() }
+            },
+            label = "alert"
+        ) { change ->
             Alert(change, protocol, onClose = {
                 haptics.tick()
                 shown = null

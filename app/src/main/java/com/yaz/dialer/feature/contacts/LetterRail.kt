@@ -66,12 +66,16 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
     val fit = (room / natural).coerceIn(0.5f, 1f)
     val letterStyle = base.copy(fontSize = base.fontSize * fit, lineHeight = base.lineHeight * fit)
     Row(verticalAlignment = Alignment.Top) {
-        // The letter under the finger, large, level with it.
+        // The letter under the finger, large, level with it. A small part: it pops on the theme's fast spatial spring,
+        // its fades the effects specs (in on the default one, out on the fast one).
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+        // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
+        val motionScheme = MaterialTheme.motionScheme
         Box(Modifier.widthIn(min = 64.dp)) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = touched != null,
-                enter = scaleIn(initialScale = 0.6f) + fadeIn(),
-                exit = scaleOut(targetScale = 0.6f) + fadeOut(),
+                enter = scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(motionScheme.defaultEffectsSpec()),
+                exit = scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(motionScheme.fastEffectsSpec()),
                 modifier = Modifier.offset { IntOffset(0, (fingerY - with(density) { 28.dp.toPx() }).roundToInt()) }
             ) {
                 var last by remember { mutableStateOf("") }
