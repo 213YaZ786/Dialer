@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +73,10 @@ import com.yaz.dialer.ui.component.NewDot
 import com.yaz.dialer.ui.component.PillItem
 import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
+import com.yaz.dialer.ui.component.BoldButton
+import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.WholeText
+import com.yaz.dialer.ui.component.ZoneAlertDialog
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPermissionAsk
@@ -153,6 +158,8 @@ fun RecentsScreen(
 
     val settingsStore: com.yaz.dialer.data.settings.SettingsStore = koinInject()
     val settings by settingsStore.settings.collectAsState()
+    // "Clear call history?" asked (the button at the list's end).
+    var confirmClear by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // The list's items come and go on the theme's motion scheme (its animateItem below).
     val motionScheme = MaterialTheme.motionScheme
@@ -284,12 +291,67 @@ fun RecentsScreen(
                                     }
                                 }
                             }
+                            // The whole history cleared from the list's end, after its last card: LineageOS's call log
+                            // keeps it in its options menu (call_log_options.xml, delete_all, opening ClearCallLogDialog);
+                            // Dialer has no menu there, so the list ends with it as the number page ends with "Delete
+                            // this history": the same QuietButton, its icon and gap for the button's height as Material
+                            // sizes them, 16 dp under the last card (the list's own spacing counted in), and the same
+                            // animateItem on the theme's MotionScheme.expressive() specs, the fades on defaultEffectsSpec,
+                            // the move on defaultSpatialSpec.
+                            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/menu/call_log_options.xml#delete_all
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Button.kt#iconSizeFor
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyItemScope.kt#animateItem
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                            // not ported: iconSizeFor (Material's own, called for ButtonDefaults.MinHeight), animateItem (Compose's own, called with the scheme's specs), expressive (the theme's MotionScheme.expressive(), Theme.kt)
+                            // Only under the whole history: under Missed or a search it would read as clearing what is shown.
+                            if (sections.isNotEmpty() && !missedOnly && query.isBlank()) {
+                                item(key = "clear") {
+                                    Column(Modifier.animateItem(
+                                        fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                        placementSpec = motionScheme.defaultSpatialSpec(),
+                                        fadeOutSpec = motionScheme.defaultEffectsSpec()
+                                    ).then(wide), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Spacer(Modifier.height(16.dp - gap))
+                                        QuietButton(onClick = { confirmClear = true }) {
+                                            Icon(AppIcons.Delete, contentDescription = null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)))
+                                            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight)))
+                                            Text("Clear call history")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
             }
         }
         UndoBar(undo, bottom = padding.calculateBottomPadding() + 8.dp)
       }
+
+    if (confirmClear) {
+        // LineageOS's ClearCallLogDialog.onCreateDialog: its title, its one line, Cancel and the confirmation, cancelable;
+        // the confirmation cancels the missed call notifications and runs ClearCallLogWorker off the main thread
+        // (CallHistory.clearCallLog). A delete waiting behind the Undo bar is done first, so no Undo stays up over an
+        // emptied list. Drawn by the kit's ZoneAlertDialog, Material's AlertDialog and its slots (onDismissRequest,
+        // title, text, confirmButton, dismissButton), its window dropping touches while another app's window covers it
+        // (refuseObscuredTaps, a dangerous confirmation).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/ClearCallLogDialog.java#onCreateDialog
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AlertDialog.kt#AlertDialog
+        // not ported: onCreateDialog (as a function of its own: Compose draws the dialog here while confirmClear holds), ProgressDialog (the clear is quick and the list empties as the log's observer reads it again), setIconAttribute (the app's dialogs are a title and one line), AlertDialog (Material's own, drawn by ZoneAlertDialog)
+        ZoneAlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear call history?") },
+            text = { Text("Every call is deleted from this phone's history.") },
+            confirmButton = {
+                BoldButton(filled = true, onClick = {
+                    confirmClear = false
+                    undo.commit()
+                    history.clearCallLog()
+                }) { Text("Clear") }
+            },
+            dismissButton = { QuietButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            refuseObscuredTaps = true
+        )
+    }
 }
 
 /** All calls, or only the missed ones: two pills at the head of the list. */
@@ -474,6 +536,15 @@ private fun CallLine(
                     add(PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, answerTint) { callBack() })
                     add(PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, call.number) })
                     add(PillItem(AppIcons.Copy, "Copy number", PillMotion.BOUNCE) { NumberActions.copy(context, call.number) })
+                    // Edit number before call, right after Copy as the model's context menu adds it, for a number that
+                    // can be dialled (canEditBeforeCall, below): onMenuItemClick's ACTION_DIAL with the number becomes
+                    // our own dialpad opened on it through DialRequests, the cursor at its end (the dialpad's field
+                    // starts with its selection there).
+                    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogListItemViewHolder.java#onMenuItemClick
+                    // not ported: onMenuItemClick (the kit's menu: each PillItem holds its own action)
+                    if (canEditBeforeCall(call.number, call.hidden)) {
+                        add(PillItem(AppIcons.Dialpad, "Edit before call", PillMotion.BOUNCE) { dial.open(call.number) })
+                    }
                     if (contact == null) {
                         add(PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, call.number) })
                     }
@@ -500,3 +571,38 @@ private const val SEEN_AFTER_MS = 2500L
 
 /** Where a card's content starts inside it: its face, and the days over the cards. */
 private val CARD_CONTENT_START = 12.dp
+
+/**
+ * Whether a number can be put in the dialpad to be changed before the call, Recents' long press and the number page
+ * alike. LineageOS's onCreateContextMenu: "The edit number before call does not show up if any of the conditions
+ * apply: 1) Number cannot be called 2) Number is the voicemail number 3) Number is a SIP address". [hidden] is the call
+ * log's presentation not allowed or its number empty (CallHistory's CallEntry.hidden), canPlaceCallsTo's first two tests.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogListItemViewHolder.java#L966-L1031
+ * not ported: onCreateContextMenu (the kit's PillMenu lists the items, CallLine above), isVoicemailNumber (CallLogCache
+ * asks TelecomManager.isVoiceMailNumber with the call's phone account, which CallEntry does not keep)
+ */
+internal fun canEditBeforeCall(number: String, hidden: Boolean): Boolean =
+    canPlaceCallsTo(number, hidden) && !isSipNumber(number)
+
+/**
+ * PhoneNumberHelper's test of a number that can be called, its presentation and emptiness read as [hidden].
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumberutil/PhoneNumberHelper.java#canPlaceCallsTo
+ */
+private fun canPlaceCallsTo(number: CharSequence, hidden: Boolean): Boolean =
+    !hidden && number.isNotEmpty() && !isLegacyUnknownNumbers(number)
+
+/** https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumberutil/PhoneNumberHelper.java#isSipNumber */
+private fun isSipNumber(number: CharSequence?): Boolean = number != null && isUriNumber(number.toString())
+
+/** https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumberutil/PhoneNumberHelper.java#isLegacyUnknownNumbers */
+private fun isLegacyUnknownNumbers(number: CharSequence?): Boolean =
+    number != null && LEGACY_UNKNOWN_NUMBERS.contains(number.toString())
+
+private val LEGACY_UNKNOWN_NUMBERS: Set<String> = hashSetOf("-1", "-2", "-3")
+
+/**
+ * Note we allow either "@" or "%40" to indicate a URI, in case the passed-in string is URI-escaped. (Neither "@" nor
+ * "%40" will ever be found in a legal PSTN number.)
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumberutil/PhoneNumberHelper.java#isUriNumber
+ */
+private fun isUriNumber(number: String?): Boolean = number != null && (number.contains("@") || number.contains("%40"))

@@ -9,7 +9,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CallLog.Calls
 import android.telecom.TelecomManager
+import androidx.annotation.WorkerThread
 import androidx.core.content.ContextCompat
+import com.yaz.dialer.core.call.MissedCallNotifier
 import com.yaz.dialer.core.calllog.CallEntry
 import com.yaz.dialer.core.calllog.CallKind
 import kotlinx.coroutines.CoroutineScope
@@ -90,6 +92,43 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         }
     }
 
+    /**
+     * Takes every call out of the log, once the user said yes to Recents' "Clear call history?". LineageOS Dialer's
+     * ClearCallLogDialog, its positive button: CallLogNotificationsService.cancelAllMissedCalls(context), then
+     * clearCallLogTask.executeSerial, which runs ClearCallLogWorker off the main thread.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/ClearCallLogDialog.java#ClearCallLogWorker
+     * The work goes on in the app's scope, not the screen's, so it completes even if the user moves away from the
+     * screen (Android's coroutines best practices, "an external scope").
+     * https://developer.android.com/kotlin/coroutines/coroutines-best-practices
+     */
+    fun clearCallLog() {
+        if (!granted(Manifest.permission.WRITE_CALL_LOG)) return
+        cancelAllMissedCalls()
+        scope.launch(Dispatchers.IO) { runCatching { ClearCallLogWorker(context).doInBackground() } }
+    }
+
+    /**
+     * LineageOS Dialer's CallLogNotificationsService.cancelAllMissedCalls: its CancelAllMissedCallsWorker run on a
+     * background thread, doInBackground(context) calling cancelAllMissedCallsBackground.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#cancelAllMissedCalls
+     */
+    fun cancelAllMissedCalls() {
+        scope.launch(Dispatchers.IO) { runCatching { cancelAllMissedCallsBackground() } }
+    }
+
+    /**
+     * CallLogNotificationsService.cancelAllMissedCallsBackground: the app's missed call notification cancelled
+     * (MissedCallNotificationCanceller.cancelAll: our MissedCallNotifier shown with no call cancels it), then Telecom's
+     * count of missed calls reset (TelecomUtil.cancelMissedCallsNotification), as the app's CallActionReceiver.clearMissed.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#cancelAllMissedCallsBackground
+     * not ported: markAllMissedCallsInCallLogAsRead (the rows are deleted right after by ClearCallLogWorker)
+     */
+    @WorkerThread
+    private fun cancelAllMissedCallsBackground() {
+        MissedCallNotifier(context).show(0, null)
+        context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification()
+    }
+
     private fun load(): List<CallEntry> = runCatching {
         // BLOCK_REASON and CALL_SCREENING_COMPONENT_NAME are written by Telecom for a call it turned
         // away (AOSP Telecom CallScreeningServiceFilter.disallowCall and CallLogManager), as the
@@ -136,5 +175,22 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
     private companion object {
         /** About a year of calls for most people; older ones stay in the log, unseen here. */
         const val LIMIT = 1000
+    }
+}
+
+/**
+ * LineageOS Dialer's ClearCallLogWorker (Apache-2.0, The Android Open Source Project, The LineageOS Project): every row
+ * of Android's call log deleted, then the change told to whoever follows the log (CallHistory's observer reads it
+ * again, empty). Called off the main thread ([CallHistory.clearCallLog]), as the model's doInBackground.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/ClearCallLogDialog.java#ClearCallLogWorker
+ * not ported: getCachedNumberLookupService, clearAllCacheEntries (PhoneNumberCache keeps the answers of an outside
+ * lookup service; Dialer asks none, and the only names it holds, PrivateNames, come from the Contacts app, not the log)
+ */
+class ClearCallLogWorker(private val appContext: Context) {
+
+    @WorkerThread
+    fun doInBackground() {
+        appContext.contentResolver.delete(Calls.CONTENT_URI, null, null)
+        appContext.contentResolver.notifyChange(Calls.CONTENT_URI, null)
     }
 }

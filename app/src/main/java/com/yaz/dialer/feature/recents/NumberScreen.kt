@@ -65,7 +65,6 @@ import com.yaz.dialer.feature.settings.PrefixDialog
 import com.yaz.dialer.feature.settings.rememberPrefixRegion
 import com.yaz.dialer.core.calllog.CallGrouping
 import com.yaz.dialer.core.calllog.Rhythms
-import com.yaz.dialer.core.dial.DialRequests
 import com.yaz.dialer.core.dial.NumberActions
 import com.yaz.dialer.core.dial.Numbers
 import com.yaz.dialer.core.dial.T9
@@ -97,6 +96,9 @@ import org.koin.compose.koinInject
 @Composable
 fun NumberScreen(
     number: String, onBack: () -> Unit,
+    // The number put in the dialpad, which comes up in front of this page (Edit before call, Call without the call
+    // permission): the navigation's to do, so a page another app opened never leaves the dialpad behind it.
+    onDial: (String) -> Unit,
     // The call log and the phone's contacts as the stores read them; a screenshot test gives fixed ones here, the
     // phone's stores being empty on the JVM, as Contacts' ContactScreen takes `shown`.
     everyCall: List<com.yaz.dialer.core.calllog.CallEntry> = koinInject<CallHistory>().entries.collectAsState().value,
@@ -105,7 +107,6 @@ fun NumberScreen(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val history: CallHistory = koinInject()
-    val dial: DialRequests = koinInject()
     LaunchedEffect(Unit) { history.refresh() }
     // One call deleted waits a few seconds for "Undo" before the log is touched (UndoDelete).
     val undo = rememberUndoDelete(history)
@@ -209,24 +210,32 @@ fun NumberScreen(
                             contactId = contact?.contactId,
                             onCall = {
                                 haptics.firm()
-                                if (!Dialing.call(context, number)) {
-                                    dial.open(number)
-                                    onBack()
-                                }
+                                // Without the call permission the number waits in the dialpad, in front.
+                                if (!Dialing.call(context, number)) onDial(number)
                             },
-                            // Blocking is Dialer's own tile, appended to the shared flow.
-                            extra = if (NumberActions.canBlock(context)) {
-                                listOf(
-                                    PersonActionSpec(AppIcons.Block, if (blocked) "Unblock" else "Block", tint = MaterialTheme.colorScheme.error) {
+                            // Dialer's own tiles, appended to the shared flow. First Edit before call, right after Copy as
+                            // the model's call details footer sets its edit beside copy (hidden with it for an empty
+                            // number, its setPhoneNumber; here also for a number that cannot be dialled, as Recents'
+                            // long press, canEditBeforeCall): its onClick's ACTION_DIAL with the number becomes our own
+                            // dialpad opened on it, in front, the cursor at its end ([onDial]).
+                            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calldetails/CallDetailsFooterViewHolder.java#onClick
+                            // not ported: onClick (as one listener for every footer view: each tile holds its own action)
+                            // Then blocking.
+                            extra = buildList {
+                                if (canEditBeforeCall(number, hidden)) {
+                                    add(PersonActionSpec(AppIcons.Dialpad, "Edit before call") { onDial(number) })
+                                }
+                                if (NumberActions.canBlock(context)) {
+                                    add(PersonActionSpec(AppIcons.Block, if (blocked) "Unblock" else "Block", tint = MaterialTheme.colorScheme.error) {
                                         if (blocked) {
                                             NumberActions.unblock(context, number)
                                             blocked = NumberActions.isBlocked(context, number)
                                         } else {
                                             confirmBlock = true
                                         }
-                                    }
-                                )
-                            } else emptyList()
+                                    })
+                                }
+                            }
                         )
                         // A whole range of spam numbers (not an official sales range): the start of this number,
                         // only for a fixed, internet or service line (PrefixRules.offersRange), never a mobile.

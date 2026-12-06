@@ -117,7 +117,7 @@ import com.yaz.dialer.feature.settings.SettingsScreen
 import com.yaz.dialer.ui.component.DockClearance
 import com.yaz.dialer.ui.component.DockItem
 import com.yaz.dialer.ui.component.FloatingDock
-import com.yaz.dialer.ui.component.LocalDockPadding
+import com.yaz.dialer.feature.main.LocalListEnd
 import com.yaz.dialer.ui.component.LocalFrameScroll
 import com.yaz.dialer.feature.main.LocalTabScroll
 import androidx.activity.compose.BackHandler
@@ -218,7 +218,18 @@ private fun DialerNavHost(navController: NavHostController) {
         ) { entry ->
             NumberScreen(
                 number = entry.arguments?.getString("n").orEmpty(),
-                onBack = { leaveNumber() }
+                onBack = { leaveNumber() },
+                // The dialpad in front with the number, as LineageOS's call details start the dialer on ACTION_DIAL
+                // (CallDetailsFooterViewHolder.onClick): the page is popped back to the tabs, which open the dialpad
+                // with it, without moving the task back, so a page another app opened never leaves the dialpad behind
+                // that app. The dialpad then counts as that app's own dial request: closing it gives the screen back.
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calldetails/CallDetailsFooterViewHolder.java#onClick
+                // not ported: onClick (NumberScreen's tiles hold the actions; here the dialpad's way in)
+                onDial = { number ->
+                    dial.open(number, outside = numberFromOutside)
+                    numberFromOutside = false
+                    navController.popBackStack()
+                }
             )
         }
         composable(Routes.SETTINGS) {
@@ -538,8 +549,10 @@ internal fun MainTabs(
             // Where the margins around the readable column are wide enough,
             // the pill sits in the left one and the column stays centred.
             val clearsPill = maxWidth - ReadableWidth >= SideDockClearance * 2
+            // The dialpad button rests this far above the navigation bar until moved; the lists end over it (listEnd).
+            val buttonAbove = 24.dp
             Box(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalDockPadding provides navigationBar) {
+                CompositionLocalProvider(LocalListEnd provides listEnd(navigationBar, buttonAbove)) {
                     pages(
                         Modifier
                             .fillMaxSize()
@@ -558,12 +571,14 @@ internal fun MainTabs(
                         )
                     }
                     HintDim(hint)
-                    MovableDialpadButton(onClick = { dialpad = "" }, above = 24.dp, demo = hint)
+                    MovableDialpadButton(onClick = { dialpad = "" }, above = buttonAbove, demo = hint)
                 }
             }
         } else {
+            // The dialpad button rests just above the dock until moved; the lists end over it, so over the dock too (listEnd).
+            val buttonAbove = DockClearance + 4.dp
             Box(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalDockPadding provides DockClearance + navigationBar) {
+                CompositionLocalProvider(LocalListEnd provides listEnd(navigationBar, buttonAbove)) {
                     pages(Modifier.fillMaxSize().then(tabsSource))
                 }
                 CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
@@ -577,7 +592,7 @@ internal fun MainTabs(
                     }
                     HintDim(hint)
                     // At the thumb's side, just above the dock, until moved.
-                    MovableDialpadButton(onClick = { dialpad = "" }, above = DockClearance + 4.dp, demo = hint)
+                    MovableDialpadButton(onClick = { dialpad = "" }, above = buttonAbove, demo = hint)
                 }
             }
         }
@@ -822,3 +837,21 @@ private fun HintCard(modifier: Modifier) {
 }
 
 private val ButtonSize = 64.dp
+
+/**
+ * Where every tab's content ends above the bottom edge (TabFrame's LocalListEnd): FabSpacing over the dialpad button
+ * resting [above] the navigation bar, [ButtonSize] tall; on a phone the dock lies under the button, so it is cleared
+ * too. Material's Scaffold places its FAB at fabOffsetFromBottom, the bottom bar's height + the FAB's height +
+ * FabSpacing, and lays what must stay clear of the FAB (its snackbar) over that offset; the lists end there, a gap on,
+ * as Fossify Phone's recents list ends its scroll over its dialpad button (paddingBottom recyclerview_fab_padding,
+ * clipToPadding false).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Scaffold.kt#L234-L253
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Scaffold.kt#FabSpacing
+ * https://raw.githubusercontent.com/FossifyOrg/Phone/main/app/src/main/res/layout/fragment_recents.xml#L36-L44
+ * not ported: fabOffsetFromBottom, snackbarOffsetFromBottom (Scaffold's placements: MovableDialpadButton places the
+ * button, and the list end is the same sum over it)
+ */
+private fun listEnd(navigationBar: Dp, above: Dp): Dp = navigationBar + above + ButtonSize + FabSpacing
+
+/** FAB spacing above the bottom bar / bottom of the Scaffold: Material's own. */
+private val FabSpacing = 16.dp

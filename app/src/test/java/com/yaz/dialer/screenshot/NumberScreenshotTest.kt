@@ -44,7 +44,7 @@ class NumberScreenshotTest : ScreenshotBase() {
     private fun page(name: String, number: String, plain: Boolean = false, edge: Boolean = false, interact: () -> Unit = {}) {
         val log = Calls.log(compose.activity.packageName)
         val body: @androidx.compose.runtime.Composable () -> Unit = {
-            NumberScreen(number = number, onBack = {}, everyCall = log, contacts = Calls.people)
+            NumberScreen(number = number, onBack = {}, onDial = {}, everyCall = log, contacts = Calls.people)
         }
         if (edge) captureEdge(name, interact = interact, held = true, body = body) else capture(name, plain = plain, held = true, body = body)
     }

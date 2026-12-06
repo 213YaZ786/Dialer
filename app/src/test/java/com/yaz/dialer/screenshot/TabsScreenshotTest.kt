@@ -2,8 +2,16 @@ package com.yaz.dialer.screenshot
 
 import android.Manifest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.core.call.CallInfo
@@ -49,14 +57,14 @@ class TabsScreenshotTest : ScreenshotBase() {
 
     private fun tabs(
         name: String, tab: TopDestination, calls: List<CallEntry>?, contacts: List<PhoneEntry>?, plain: Boolean = false,
-        edge: Boolean = false, interact: () -> Unit = {}
+        edge: Boolean = false, window: Boolean = false, interact: () -> Unit = {}
     ) {
         settings.update { it.copy(welcomeSeen = true, dialpadHintSeen = true, lastTab = tab.ordinal) }
         val body: @androidx.compose.runtime.Composable () -> Unit = {
             MainTabs(onOpenSettings = {}, onOpenNumber = {}, onShowNumber = { _, _ -> }, shownCalls = calls, contacts = contacts)
         }
-        if (edge) captureEdge(name, interact = interact, held = true, body = body)
-        else capture(name, interact = interact, plain = plain, held = true, body = body)
+        if (edge) captureEdge(name, interact = interact, window = window, held = true, body = body)
+        else capture(name, interact = interact, window = window, plain = plain, held = true, body = body)
     }
 
     // A call going on, laid in CallStore's state as its publish() lays Telecom's calls (the private _state set by
@@ -163,6 +171,64 @@ class TabsScreenshotTest : ScreenshotBase() {
 
     @Test
     fun recentsEdge() = tabs("tabs_recents", TopDestination.RECENTS, log, Calls.people, edge = true)
+
+    // The list's end (requests.md point 20): "Clear call history" under the last card, as the number page ends with
+    // "Delete this history". Every missed call seen, so nothing rings and the clock may run while the list scrolls:
+    // Compose's performScrollToKey scrolls Recents' list (its IndexForKey and ScrollToIndex actions) to the button's item,
+    // "clear", the last: the list rests at its end. The list is the vertical one holding the All and Missed filters (the
+    // pager composes every tab and scrolls too, sideways), found once before it scrolls the filters away.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-test/src/commonMain/kotlin/androidx/compose/ui/test/Actions.kt#performScrollToKey
+    private val seen get() = log.map { it.copy(isNew = false) }
+
+    private fun toListEnd() {
+        compose.mainClock.autoAdvance = true
+        compose.onNode(
+            hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+                hasAnyDescendant(hasText("All")) and hasAnyDescendant(hasText("Missed"))
+        ).performScrollToKey("clear")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+    }
+
+    @Test
+    fun recentsEnd() = tabs("tabs_recents_end", TopDestination.RECENTS, seen, Calls.people, interact = ::toListEnd)
+
+    @Test
+    fun recentsEndEdge() = tabs("tabs_recents_end", TopDestination.RECENTS, seen, Calls.people, edge = true, interact = ::toListEnd)
+
+    // Under the Missed filter the list ends without "Clear call history" (it would read as clearing only the missed
+    // calls): the filter touched, the short list whole on the screen, the button absent, asserted with Compose's
+    // assertCountEquals on the nodes holding its text.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-test/src/commonMain/kotlin/androidx/compose/ui/test/Assertions.kt#assertCountEquals
+    @Test
+    fun recentsMissed() = tabs("tabs_recents_missed", TopDestination.RECENTS, log, Calls.people, interact = {
+        compose.onNode(SemanticsMatcher("the Missed filter") {
+            it.config.getOrNull(SemanticsProperties.Text)?.map { t -> t.text } == listOf("Missed") &&
+                it.config.getOrNull(SemanticsActions.OnClick) != null
+        }).performClick()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.onAllNodes(hasText("Clear call history")).assertCountEquals(0)
+    })
+
+    // The button touched: "Clear call history?" in a window of its own (ZoneAlertDialog), so the whole screen is taken,
+    // as CallScreenshotTest's postDialWait; the window laid out between frames, as its frames() gives a menu's window.
+    @Test
+    fun recentsClear() = tabs("tabs_recents_clear", TopDestination.RECENTS, seen, Calls.people, window = true, interact = {
+        toListEnd()
+        compose.onNodeWithText("Clear call history").performClick()
+        frames()
+    })
+
+    // The first card held (requests.md point 19): the kit's long press menu in a window of its own, with "Edit before
+    // call" after "Copy number". Held through the card's long press action ("More"), as openIsland holds the island;
+    // the pager composes every tab, so the card is Recents' first incoming call (Favorites' tiles say no kind).
+    @Test
+    fun recentsMenu() = tabs("tabs_recents_menu", TopDestination.RECENTS, log, Calls.people, window = true, interact = {
+        compose.onAllNodes(SemanticsMatcher("a card's long press") {
+            it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "More"
+        } and hasText("Incoming", substring = true))[0].performSemanticsAction(SemanticsActions.OnLongClick)
+        frames()
+    })
 
     @Test
     fun contacts() = tabs("tabs_contacts", TopDestination.CONTACTS, log, Calls.people)

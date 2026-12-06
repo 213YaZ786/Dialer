@@ -57,7 +57,6 @@ import com.yaz.dialer.feature.call.ongoingCall
 import com.yaz.dialer.navigation.LocalReadableInset
 import com.yaz.dialer.ui.component.FloatingAction
 import com.yaz.dialer.ui.component.FloatingTop
-import com.yaz.dialer.ui.component.LocalDockPadding
 import com.yaz.dialer.ui.component.ProvideBounce
 import com.yaz.dialer.ui.component.softTopEdge
 import com.yaz.dialer.ui.glass.LocalGlass
@@ -75,6 +74,15 @@ import com.yaz.dialer.ui.icon.AppIcons
  * not ported: scroll, scrollRangeForDragFling, getMaxDragOffset, maxDragOffset, setHeaderTopBottomOffset, headerTopBottomOffset, getTopBottomOffsetForScrollingSibling, topBottomOffsetForScrollingSibling (View offsets; Compose scrolls the content's own state)
  */
 val LocalTabScroll = staticCompositionLocalOf<((ScrollableState) -> Unit)?> { null }
+
+/**
+ * How far above the bottom edge every tab's content ends: clear of what floats at the bottom of the tabs (the dock and
+ * the dialpad button resting over it), given by MainTabs where it places them, as Material's Scaffold gives its body
+ * the bottom padding of what it lays out at the bottom (ScaffoldLayout's contentPadding, bottom).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Scaffold.kt#ScaffoldLayout
+ * not ported: ScaffoldLayout (TabFrameLayout below is its port; this is only the bottom it is given)
+ */
+val LocalListEnd = staticCompositionLocalOf { 0.dp }
 
 /**
  * What every tab of the main screen shares. The tab's content takes the
@@ -97,7 +105,7 @@ fun TabFrame(
     LaunchedEffect(scroll) { if (scroll != null) handUp?.invoke(scroll) }
     TabFrameLayout(
         scroll = scroll,
-        bottom = LocalDockPadding.current + 16.dp,
+        bottom = LocalListEnd.current,
         top = {
             // While a call goes on, the way back to it takes the name's place.
             val call = ongoingCall()
