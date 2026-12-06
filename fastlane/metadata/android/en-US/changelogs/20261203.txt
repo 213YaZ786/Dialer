@@ -1,0 +1,12 @@
+New
+Paste a number in the dialpad with a long press.
+Dialpad menu: call via a SIM, add a pause or a wait, call with a note.
+Create or add a contact, send a message, from the numbers typed.
+Quick responses, vibrations during calls, Do Not Disturb during calls.
+Shortcuts to your favourite contacts.
+A keyboard dials and plays tones in a call.
+Recents show the SIM, HD, Wi-Fi and video marks.
+
+Fixes
+Contacts tab: sort and name format, a new contact at the top.
+Menus open above the call's buttons.
