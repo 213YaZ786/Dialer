@@ -27,8 +27,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.yaz.dialer.feature.contacts.ItemLeadingAvatarSize
 import com.yaz.dialer.ui.component.BlockConfirm
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -204,10 +206,11 @@ fun RecentsScreen(
                         val columns = ((inner + gap) / (CARD_MIN_WIDTH + gap)).toInt().coerceIn(1, 4)
                         val cell = (inner - gap * (columns - 1)) / columns
                         val wide = if (columns == 1) Modifier.widthIn(max = LINE_WIDTH).fillMaxWidth() else Modifier.fillMaxWidth()
+                        // The first row one list spacing under the header, as every row under the one above it.
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = PageGutter + rail, end = PageGutter + rail, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding()),
+                            contentPadding = PaddingValues(start = PageGutter + rail, end = PageGutter + rail, top = padding.calculateTopPadding() + gap, bottom = padding.calculateBottomPadding()),
                             verticalArrangement = Arrangement.spacedBy(gap),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -232,6 +235,7 @@ fun RecentsScreen(
                             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
                             sections.forEach { section ->
                                 item(key = "day/${section.day}") {
+                                    // The day on the cards' gutter: it starts where their face starts.
                                     Text(
                                         dayLabel(section.day),
                                         style = MaterialTheme.typography.titleSmall,
@@ -240,7 +244,7 @@ fun RecentsScreen(
                                             fadeInSpec = motionScheme.defaultEffectsSpec(),
                                             placementSpec = motionScheme.defaultSpatialSpec(),
                                             fadeOutSpec = motionScheme.defaultEffectsSpec()
-                                        ).then(wide).padding(start = 8.dp, top = 12.dp, bottom = 2.dp)
+                                        ).then(wide).padding(start = CARD_CONTENT_START, top = 12.dp, bottom = 2.dp)
                                     )
                                 }
                                 val line: @Composable (CallGroup, Modifier) -> Unit = { group, m ->
@@ -374,15 +378,17 @@ private fun CallLine(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.heightIn(min = if (even) CARD_HEIGHT else 0.dp).padding(start = 6.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
+                modifier = Modifier.heightIn(min = if (even) CARD_HEIGHT else 0.dp).padding(start = CARD_CONTENT_START, end = 10.dp, top = 10.dp, bottom = 10.dp)
             ) {
                 // AOSP Dialer's call log entry (new_call_log_entry.xml,
                 // https://android.googlesource.com/platform/packages/apps/Dialer/+/refs/heads/main/java/com/android/dialer/calllog/ui/res/layout/new_call_log_entry.xml):
                 // the photo, then the name on the first line and the call's type and time on the second, the call
                 // button at the end, so the words take the card's whole width (the user, 2026-10-28: room wasted
                 // beside a short "Missed", a long reason cramped under the face).
-                Box(Modifier.padding(start = 6.dp)) {
-                    ContactAvatar(name, contact?.photo, 48.dp, look = contact?.look)
+                // The face at the list's one size, Material's list item leading avatar (ContactsScreen.kt).
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ListTokens.kt#ItemLeadingAvatarSize
+                Box {
+                    ContactAvatar(name, contact?.photo, ItemLeadingAvatarSize, look = contact?.look)
                     if (call.encrypted) CallFaceMark(AppIcons.Lock, "End-to-end encrypted", Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -427,8 +433,12 @@ private fun CallLine(
                     LastCallBubble(group, why, allowedNow, Modifier.fillMaxWidth())
                 }
                 Spacer(Modifier.width(6.dp))
+                // The call circle as large as Material's minimum target, so the whole target is the circle's own: a touch
+                // beside a smaller one would land on the card first.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
+                val target = LocalMinimumInteractiveComponentSize.current
                 if (!call.hidden) {
-                    ZoneSurface(shape = CircleShape, onClick = ::callBack, modifier = Modifier.size(44.dp)) {
+                    ZoneSurface(shape = CircleShape, onClick = ::callBack, modifier = Modifier.size(target)) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
                         }
@@ -438,7 +448,7 @@ private fun CallLine(
                     // its time in one column. Material 3's disabled icon: onSurface at 38 % (FilledTonalIconButtonTokens
                     // DisabledColor / DisabledOpacity,
                     // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledTonalIconButtonTokens.kt).
-                    ZoneSurface(shape = CircleShape, modifier = Modifier.size(44.dp)) {
+                    ZoneSurface(shape = CircleShape, modifier = Modifier.size(target)) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(AppIcons.Call, contentDescription = "Hidden number, no call back", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
                         }
@@ -487,3 +497,6 @@ private fun CallLine(
 
 private val LINE_WIDTH = 640.dp
 private const val SEEN_AFTER_MS = 2500L
+
+/** Where a card's content starts inside it: its face, and the days over the cards. */
+private val CARD_CONTENT_START = 12.dp

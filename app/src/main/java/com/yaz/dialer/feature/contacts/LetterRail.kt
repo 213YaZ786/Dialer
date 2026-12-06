@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,12 +88,17 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
             }
         }
         Spacer(Modifier.width(6.dp))
-        ZoneSurface(
-            // A chip beside the list: Material 3's large corner (ShapeDefaults,
-            // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
-            shape = ShapeDefaults.Large,
+        // The finger is read on Material's minimum target, LocalMinimumInteractiveComponentSize (48 dp) wide from the
+        // screen's edge, laid over the list's end as LineageOS's Dialer lays its FastScroller match_parent over the
+        // RecyclerView in a FrameLayout, the scroll bar aligned to the end with its padding to the edge inside the touch
+        // (Apache-2.0, The Android Open Source Project, The LineageOS Project). The strip keeps its 28 dp look 6 dp from
+        // the edge; the touch spills 8 dp onto the cards' end padding, the list keeping 40 dp of room (ContactsScreen).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/fragment_contacts.xml#fast_scroller
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
+        Box(
+            contentAlignment = Alignment.TopEnd,
             modifier = Modifier
-                .widthIn(min = 28.dp)
+                .widthIn(min = LocalMinimumInteractiveComponentSize.current)
                 .onSizeChanged { height = it.height.toFloat().coerceAtLeast(1f) }
                 .semantics { contentDescription = "Jump to a letter" }
                 .pointerInput(letters) {
@@ -125,6 +131,12 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
                     }
                 }
         ) {
+        ZoneSurface(
+            // A chip beside the list: Material 3's large corner (ShapeDefaults,
+            // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
+            shape = ShapeDefaults.Large,
+            modifier = Modifier.padding(end = 6.dp).widthIn(min = 28.dp)
+        ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 8.dp)) {
                 letters.forEach { letter ->
                     Text(
@@ -136,6 +148,7 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
                     )
                 }
             }
+        }
         }
     }
     }

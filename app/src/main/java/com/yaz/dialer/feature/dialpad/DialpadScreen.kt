@@ -55,6 +55,7 @@ import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.forEachChangeReversed
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.material3.ShapeDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -726,6 +727,11 @@ private fun Keys(
                 // Centred, a pill goes under the others when they do not fit (the 200 % font), as the call screen's
                 // status row: https://developer.android.com/develop/ui/compose/layouts/flow
                 val pasteable = rememberPhoneClip()
+                // Each icon and its gap as Material sizes them for the button's height (a QuietButton is a text button
+                // of ButtonDefaults.MinHeight).
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Button.kt#iconSizeFor
+                val iconSize = ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)
+                val iconSpacing = ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight)
                 FlowRow(
                     modifier = Modifier.padding(horizontal = PageGutter),
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
@@ -736,14 +742,14 @@ private fun Keys(
                         haptics.tick()
                         onVoicemail()
                     }) {
-                        Icon(AppIcons.Voicemail, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Icon(AppIcons.Voicemail, contentDescription = null, modifier = Modifier.size(iconSize))
+                        Spacer(Modifier.width(iconSpacing))
                         Text("Voicemail")
                     }
                     if (pasteable) {
                         QuietButton(onClick = onPaste) {
-                            Icon(AppIcons.ContentPaste, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Icon(AppIcons.ContentPaste, contentDescription = null, modifier = Modifier.size(iconSize))
+                            Spacer(Modifier.width(iconSpacing))
                             Text("Paste")
                         }
                     }

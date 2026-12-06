@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +83,7 @@ import com.yaz.dialer.core.network.CellProtection
 import com.yaz.dialer.core.network.NetworkAlert
 import com.yaz.dialer.core.network.Protection
 import com.yaz.dialer.ui.component.ContactAvatar
+import com.yaz.dialer.ui.component.ReadableMinSize
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.theme.ColorRoles
@@ -186,7 +188,8 @@ fun CallIsland(
     val scaled = androidx.compose.ui.platform.LocalDensity.current
     fun lineOf(style: androidx.compose.ui.text.TextStyle) = with(scaled) { style.lineHeight.toDp() }
     val ringHeight = maxOf(84.dp, lineOf(typo.labelMedium) + lineOf(typo.titleLarge) + 24.dp)
-    val openHeight = maxOf(140.dp, maxOf(36.dp, lineOf(typo.titleMedium)) + 56.dp + 24.dp + 8.dp)
+    // Opened, the name and the clock under it (as the small shape holds them): their two lines beside the 36 dp face.
+    val openHeight = maxOf(140.dp, maxOf(36.dp, lineOf(typo.titleMedium) + lineOf(typo.titleSmall)) + 56.dp + 24.dp + 8.dp)
     // The small shape is islandSmall's: the same size TabFrame keeps for the name's place and the call screen folds onto.
     val small = islandSmall(room)
     fun sizeOf(s: Shape) = when (s) {
@@ -463,12 +466,30 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
                 )
                 if (twoG) TwoG()
             }
-            Text(call.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IslandName(call.title, MaterialTheme.typography.titleLarge)
         }
         Round(AppIcons.CallEnd, "Decline", custom.hangUpFill, modifier = Modifier.width(68.dp).height(54.dp), onClick = onDecline)
         Spacer(Modifier.width(10.dp))
         Round(if (call.video) AppIcons.Videocam else AppIcons.Call, "Answer", custom.answerFill, modifier = Modifier.width(68.dp).height(54.dp), onClick = onAnswer)
     }
+}
+
+/**
+ * The name in the island's fixed shape, on one line: it shrinks by TextAutoSize.StepBased from its style's size down to
+ * ReadableMinSize (14 sp, the floor of every text), in steps of half a point, before its end is cut. Material's Text
+ * hands its autoSize to BasicText as it is.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#StepBased
+ */
+@Composable
+private fun IslandName(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = style,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -479,7 +500,7 @@ private fun Small(call: CallInfo, photo: String?, twoG: Boolean) {
     ) {
         ContactAvatar(call.title, photo, 40.dp, look = com.yaz.dialer.ui.component.rememberLook(call.number).value)
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(call.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IslandName(call.title, MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val answer = customColors().answer.accent
                 Icon(if (call.encrypted) AppIcons.Lock else AppIcons.Call, contentDescription = if (call.encrypted) "Encrypted" else null, tint = answer, modifier = Modifier.size(14.dp))
@@ -502,19 +523,18 @@ private fun Open(state: CallsState, call: CallInfo, photo: String?, actions: Cal
         verticalArrangement = Arrangement.SpaceEvenly,
         modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
+        // As the small shape: the name alone on its line, the whole row between the face and the waves its own, the
+        // clock (and 2G) on the line under it.
         Row(verticalAlignment = Alignment.CenterVertically) {
             ContactAvatar(call.title, photo, 36.dp, look = com.yaz.dialer.ui.component.rememberLook(call.number).value)
-            Text(
-                call.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
-            )
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                IslandName(call.title, MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(clockOf(call), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = custom.answer.accent)
+                    if (twoG) TwoG()
+                }
+            }
             Waves(live = call.phase == CallPhase.ACTIVE)
-            Spacer(Modifier.width(10.dp))
-            Text(clockOf(call), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = custom.answer.accent)
-            if (twoG) TwoG()
         }
         // Three capsules sharing the whole width: no empty glass between them.
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {

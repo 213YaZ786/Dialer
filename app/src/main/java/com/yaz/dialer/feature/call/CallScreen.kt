@@ -63,9 +63,8 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -118,6 +117,7 @@ import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.keypadKeySide
 import androidx.compose.foundation.layout.FlowRow
 import com.yaz.dialer.ui.component.QuietButton
+import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneAlertDialog
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
@@ -600,11 +600,12 @@ private fun Caller(call: CallInfo, photo: String?, compact: Boolean, poster: Str
         // nothing the user needs while typing (the user, 2026-10-30). Over a video, the title, white with a
         // shadow (VideoControls' VideoTextStyle).
         if (!overVideo && call.name == null && !call.isConference) return
-        Text(
+        // The name whole, never cut: the kit's WholeText (ui/component/GroupLabelSize.kt), a word wider than the line
+        // shrinking last, then a second line, as the number page's header draws the name.
+        WholeText(
             call.title,
             style = if (overVideo) videoTextStyle(MaterialTheme.typography.titleMedium) else MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            textAlign = TextAlign.Center
         )
         return
     }
@@ -617,13 +618,12 @@ private fun Caller(call: CallInfo, photo: String?, compact: Boolean, poster: Str
         // A little lower than the plain name (the visual validated 2026-11-06: name 40 sp, 62 dp lower).
         Spacer(Modifier.height(46.dp))
         val shownName = call.name ?: posterName ?: call.title
-        Text(
+        // The name whole on the lines it needs, never cut (WholeText, as the plain name below).
+        WholeText(
             posterName(shownName, poster),
             style = posterNameStyle(MaterialTheme.typography.displayMedium.copy(fontSize = 40.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), poster),
             color = Color.White,
             textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = dim }
         )
         // The number under the name only when the name is not the number (TopRow.shouldShowNumber, LineageOS Dialer:
@@ -640,23 +640,16 @@ private fun Caller(call: CallInfo, photo: String?, compact: Boolean, poster: Str
 
     // The contact grid in LineageOS's order (frag_incall_voice.xml, incall_contact_grid), the status row lifted above it
     // by CallScreen: the name, the bottom row (the number), the location holder; the face is CallerFace, under them.
-    // The name: Dialer.Incall.TextAppearance.Large (styles.xml, 36sp, textColorPrimary), one line shrinking to 28sp
-    // (autoResizeText_minTextSize), marginBottom 4dp, as CallControl's label shrinks (BasicText with TextAutoSize.StepBased):
-    // https://github.com/213YaZ786/Dialer/blob/main/app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CallControl
+    // The name: Dialer.Incall.TextAppearance.Large (styles.xml, 36sp, textColorPrimary), marginBottom 4dp, whole on the
+    // lines it needs and never cut (ui-rules 7): the kit's WholeText (ui/component/GroupLabelSize.kt), a word wider than
+    // the line shrinking last, then a second line, as the number page's header draws the name.
     val style = MaterialTheme.typography.displaySmall.copy(
         fontSize = 36.sp,
         lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
         color = MaterialTheme.colorScheme.onSurface,
         textAlign = TextAlign.Center
     )
-    BasicText(
-        call.title,
-        style = style,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        autoSize = TextAutoSize.StepBased(minFontSize = 28.sp, maxFontSize = style.fontSize),
-        modifier = Modifier.fillMaxWidth()
-    )
+    WholeText(call.title, style = style, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
     // The bottom row: the number, Dialer.Incall.TextAppearance (18sp, textColorSecondary), only when the name is not it.
     if (call.name != null && !call.isConference) {
@@ -760,7 +753,8 @@ private fun Participants(people: List<Participant>, onSplit: (Int) -> Unit, onHa
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
                 ) {
-                    Text(person.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    // The name whole on the lines it needs (WholeText, as the caller's name above).
+                    WholeText(person.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     if (person.canSplit) {
                         QuietButton(onClick = {
                             haptics.tick()
@@ -774,7 +768,9 @@ private fun Participants(people: List<Participant>, onSplit: (Int) -> Unit, onHa
                                 haptics.firm()
                                 onHangUp(person.id)
                             },
-                            modifier = Modifier.padding(start = 8.dp).size(44.dp)
+                            // As large as Material's minimum target, the whole target the circle's own.
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
+                            modifier = Modifier.padding(start = 8.dp).size(LocalMinimumInteractiveComponentSize.current)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(AppIcons.CallEnd, contentDescription = "Hang up on ${person.title}", tint = customColors().hangUp.accent)
@@ -801,7 +797,8 @@ private fun OtherCall(call: CallInfo, onSwap: (() -> Unit)?, onMerge: (() -> Uni
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(call.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The name whole on the lines it needs (WholeText, as the caller's name above).
+                WholeText(call.title, style = MaterialTheme.typography.titleMedium)
             }
             if (onMerge != null) QuietButton(onClick = onMerge, modifier = Modifier.padding(start = 8.dp)) { Text("Merge") }
             if (onSwap != null) BoldButton(onClick = onSwap, modifier = Modifier.padding(start = 8.dp)) { Text("Switch") }

@@ -155,10 +155,11 @@ fun FavoritesScreen(
         val inner = minOf(maxWidth, 672.dp) - PageGutter * 2
         val columns = ((inner + gap) / (150.dp + gap)).toInt().coerceAtLeast(1)
         val cell = (inner - gap * (columns - 1)) / columns
+        // The first row one list spacing under the header, as every row under the one above it.
         LazyColumn(
             state = listState,
             modifier = Modifier.widthIn(max = 672.dp).fillMaxSize(),
-            contentPadding = PaddingValues(start = PageGutter, end = PageGutter, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding()),
+            contentPadding = PaddingValues(start = PageGutter, end = PageGutter, top = padding.calculateTopPadding() + gap, bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
             items(shownFavorites.chunked(columns), key = { row -> "fav/${row.first().id}" }) { row ->
@@ -169,11 +170,12 @@ fun FavoritesScreen(
             }
             if (shownFrequents.isNotEmpty()) {
                 item(key = "frequent-heading") {
+                    // The heading on the tiles' gutter: it starts where their content starts.
                     Text(
                         "Frequently called",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 8.dp, top = 12.dp)
+                        modifier = Modifier.padding(start = TILE_PADDING, top = 12.dp)
                     )
                 }
                 // Tiles in the same columns as the favourites, smaller: never cut, never off screen.
@@ -234,7 +236,7 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
                 onLongClick = menu::open
             )
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize().padding(vertical = 12.dp, horizontal = 10.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize().padding(vertical = 12.dp, horizontal = TILE_PADDING)) {
             ContactAvatar(if (known) name else null, photo, 48.dp, look = com.yaz.dialer.ui.component.rememberLook(number).value)
             Spacer(Modifier.height(8.dp))
             // The name wraps whole, never cut nor ellipsised, the tile growing in height: the kit's WholeText, as
@@ -310,7 +312,7 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit, m
                     onLongClick = menu::open
                 )
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize().padding(vertical = 22.dp, horizontal = 10.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize().padding(vertical = 22.dp, horizontal = TILE_PADDING)) {
                 Box {
                     ContactAvatar(person.name, person.photo, 88.dp, look = person.look)
                     if (speedDigit != null) {
@@ -347,3 +349,6 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit, m
         )
     }
 }
+
+/** A tile's room at its sides, where its content and the heading over the tiles start. */
+private val TILE_PADDING = 10.dp

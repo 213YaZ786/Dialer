@@ -3,7 +3,6 @@ package com.yaz.dialer.feature.dialpad
 import android.content.Context
 import android.telephony.TelephonyManager
 import android.telephony.emergency.EmergencyNumber
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,12 +28,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +80,9 @@ fun SosButton(onCall: (String) -> Unit) {
         hint -> "Hold to call $number"
         else -> "SOS"
     }
+    // Every label the pill can show, laid out together, the unseen ones transparent: the widest sets the pill's room
+    // once, so it never changes width and the centred row around it never moves under the finger.
+    val labels = remember(number) { listOf("SOS", "Hold to call $number") + (1..HOLD_SECONDS).map { "$number, $it" } }
     // The lift is a scale: the theme's fast spatial spring (Suite U19).
     val motion = MaterialTheme.motionScheme
     val lift by animateFloatAsState(if (holding) 1.08f else 1f, motion.fastSpatialSpec(), label = "sos")
@@ -89,18 +94,11 @@ fun SosButton(onCall: (String) -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .graphicsLayer {
-                scaleX = lift
-                scaleY = lift
-            }
-            .animateContentSize()
-            .clip(shape)
-            .then(if (glass != null) Modifier.glassZone(shape, glass, lens = 1f) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh))
-            // Held, the whole pill turns red and fills with a deeper red.
-            .drawBehind {
-                if (holding) drawRect(hangUp.accent.copy(alpha = 0.7f))
-                drawRect(hangUp.accent, size = size.copy(width = size.width * fill.value))
-            }
+            // Its target is Material's: the pill keeps its look and minimumInteractiveComponentSize reserves
+            // LocalMinimumInteractiveComponentSize (48 dp) around it, centred. Its name and its press sit on those
+            // reserved bounds (before it in the chain): a touch in the margin lands on the number field under the row
+            // first, which a press set on the pill alone would lose to.
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#minimumInteractiveComponentSize
             .semantics {
                 role = Role.Button
                 contentDescription = "Emergency call. Hold to call $number"
@@ -131,14 +129,29 @@ fun SosButton(onCall: (String) -> Unit) {
                     }
                 }
             }
+            .minimumInteractiveComponentSize()
+            .graphicsLayer {
+                scaleX = lift
+                scaleY = lift
+            }
+            .clip(shape)
+            .then(if (glass != null) Modifier.glassZone(shape, glass, lens = 1f) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh))
+            // Held, the whole pill turns red and fills with a deeper red.
+            .drawBehind {
+                if (holding) drawRect(hangUp.accent.copy(alpha = 0.7f))
+                drawRect(hangUp.accent, size = size.copy(width = size.width * fill.value))
+            }
             .padding(horizontal = 18.dp, vertical = 10.dp)
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = if (holding) hangUp.onAccent else MaterialTheme.colorScheme.error
-        )
+        labels.forEach { candidate ->
+            Text(
+                candidate,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = if (holding) hangUp.onAccent else MaterialTheme.colorScheme.error,
+                modifier = if (candidate == label) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }
+            )
+        }
     }
 }
 

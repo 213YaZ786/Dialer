@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -152,20 +153,22 @@ fun ContactsScreen(
                 // match_parent while its FastScroller is drawn over it, shown or gone (Apache-2.0, The Android Open
                 // Source Project).
                 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/res/layout/fragment_contacts.xml
+                // The first row one list spacing under the header, as every row under the one above it.
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = RAIL_ROOM, end = RAIL_ROOM, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(start = RAIL_ROOM, end = RAIL_ROOM, top = padding.calculateTopPadding() + LIST_GAP, bottom = padding.calculateBottomPadding()),
+                    verticalArrangement = Arrangement.spacedBy(LIST_GAP),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     groups.forEach { (letter, group) ->
                         item(key = "letter/$letter") {
+                            // The letter on the cards' gutter: it starts where their face starts.
                             Text(
                                 letter,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(start = 8.dp, top = 10.dp)
+                                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(start = CARD_CONTENT_START, top = 10.dp)
                             )
                         }
                         items(group, key = { "person/${it.id}" }) { person ->
@@ -186,7 +189,7 @@ fun ContactsScreen(
                         },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding(), end = 6.dp)
+                            .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
                     )
                 }
             }
@@ -197,8 +200,24 @@ fun ContactsScreen(
 /** From this many contacts, the letters stand at the edge of the list. */
 private const val RAIL_FROM = 12
 
-/** The list's room on each side: the letter rail's (its 28 dp letters and 6 dp from the edge) with a gap, shown or not. */
+/**
+ * The list's room on each side: the letter rail's (its 28 dp letters and 6 dp from the edge) with a gap, shown or not.
+ * The rail's 48 dp touch lies over the list's end and spills 8 dp onto the cards' end padding (LetterRail).
+ */
 private val RAIL_ROOM = 40.dp
+
+/** The space between the list's rows, and above its first one. */
+private val LIST_GAP = 8.dp
+
+/** Where a card's content starts inside it: its face, and the letters over the cards. */
+private val CARD_CONTENT_START = 14.dp
+
+/**
+ * The face of a person in a list, one size in every list of the app (Recents, Contacts): Material 3's list item
+ * leading avatar, ListTokens.ItemLeadingAvatarSize, 40 dp (the tokens are internal to material3, so its value here).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ListTokens.kt#ItemLeadingAvatarSize
+ */
+internal val ItemLeadingAvatarSize = 40.0.dp
 
 /** The letter a name files under; digits and signs under #. */
 private fun initialOf(name: String): String =
@@ -245,8 +264,8 @@ fun PersonLine(person: Person, onOpen: () -> Unit, subtitle: String? = null, sav
                 onLongClick = menu::open
             )
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)) {
-                ContactAvatar(person.name, person.photo, 44.dp, look = person.look)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = CARD_CONTENT_START, end = 10.dp, top = 10.dp, bottom = 10.dp)) {
+                ContactAvatar(person.name, person.photo, ItemLeadingAvatarSize, look = person.look)
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     // The name wraps whole on the lines it needs, never cut nor ellipsised, the card growing in height:
                     // the kit's WholeText, as Frontr's folder rows let their name wrap.
@@ -262,7 +281,10 @@ fun PersonLine(person: Person, onOpen: () -> Unit, subtitle: String? = null, sav
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                 }
-                ZoneSurface(shape = CircleShape, onClick = ::call, modifier = Modifier.size(44.dp)) {
+                // The call circle as large as Material's minimum target, so the whole target is the circle's own: a touch
+                // beside a smaller one would land on the card first.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
+                ZoneSurface(shape = CircleShape, onClick = ::call, modifier = Modifier.size(LocalMinimumInteractiveComponentSize.current)) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
                     }

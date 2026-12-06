@@ -38,7 +38,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import com.yaz.dialer.ui.component.DropdownMenuGroup
@@ -52,6 +51,7 @@ import com.yaz.dialer.core.call.CallInfo
 import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallStore
 import com.yaz.dialer.core.call.CallsState
+import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.theme.customColors
@@ -228,13 +228,9 @@ private fun TopLine(call: CallInfo) {
                 Icon(AppIcons.Lock, contentDescription = "End-to-end encrypted", tint = Color.White, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(
-                call.title,
-                style = style,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
+            // The name whole, never cut: the kit's WholeText (ui/component/GroupLabelSize.kt), a word wider than its room
+            // shrinking last, then a second line, as the call screen's name.
+            WholeText(call.title, style = style, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(16.dp))
             if (call.phase == CallPhase.ACTIVE) RollingText(elapsed(call.connectedAt), style)
             else Text(if (call.connecting) "Connecting" else "Calling", style = style)

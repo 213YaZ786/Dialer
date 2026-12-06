@@ -12,6 +12,7 @@ import com.yaz.dialer.core.call.CallStore
 import com.yaz.dialer.core.call.CallsState
 import com.yaz.dialer.core.calllog.CallEntry
 import com.yaz.dialer.core.dial.PhoneEntry
+import com.yaz.dialer.core.dial.T9
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.core.context.GlobalContext
 import com.yaz.dialer.navigation.MainTabs
@@ -61,14 +62,14 @@ class TabsScreenshotTest : ScreenshotBase() {
     // A call going on, laid in CallStore's state as its publish() lays Telecom's calls (the private _state set by
     // reflection: the JVM has no Telecom), so the header shows the island where the tab's name goes.
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#publish
-    private fun callGoingOn() {
+    private fun callGoingOn(name: String = "Joëlle Martin", number: String = "+33698765432") {
         val store: CallStore = GlobalContext.get().get()
         @Suppress("UNCHECKED_CAST")
         val state = CallStore::class.java.getDeclaredField("_state").apply { isAccessible = true }.get(store) as MutableStateFlow<CallsState>
         state.value = CallsState(
             calls = listOf(
                 CallInfo(
-                    id = 1, phase = CallPhase.ACTIVE, name = "Joëlle Martin", number = "+33698765432",
+                    id = 1, phase = CallPhase.ACTIVE, name = name, number = number,
                     connectedAt = FIXED_NOW - 247_000L, isConference = false, canHold = true, canMute = true,
                     canMerge = false, canSwap = false, endedReason = null, sims = emptyList()
                 )
@@ -106,6 +107,25 @@ class TabsScreenshotTest : ScreenshotBase() {
     fun recentsIslandOpen() {
         callGoingOn()
         tabs("tabs_recents_island_open", TopDestination.RECENTS, log, Calls.people, interact = {
+            frames()
+            openIsland()
+            frames()
+        })
+    }
+
+    // The island's fixed shape with the tablet's longest name (requests.md point 12), folded and held open, at 200 %
+    // and on a 360 dp phone: the name shrinks to 14 sp before its end is cut (Frontr's captureEdge).
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/ScreenshotBase.kt#captureEdge
+    @Test
+    fun recentsIslandLongName() {
+        callGoingOn("Marie-Christine Delacroix-Beaumont", Calls.LONG_NUMBER)
+        tabs("tabs_recents_island_long", TopDestination.RECENTS, log, Calls.people, edge = true, interact = { frames() })
+    }
+
+    @Test
+    fun recentsIslandOpenLongName() {
+        callGoingOn("Marie-Christine Delacroix-Beaumont", Calls.LONG_NUMBER)
+        tabs("tabs_recents_island_open_long", TopDestination.RECENTS, log, Calls.people, edge = true, interact = {
             frames()
             openIsland()
             frames()
@@ -157,4 +177,22 @@ class TabsScreenshotTest : ScreenshotBase() {
 
     @Test
     fun contactsEdge() = tabs("tabs_contacts", TopDestination.CONTACTS, log, Calls.people, edge = true)
+
+    // Fourteen people, past RAIL_FROM, so the letter rail stands at the list's end beside the cards, its touch laid over
+    // their end padding as LineageOS's FastScroller over its RecyclerView: Calls' people (the longest name, the Arabic
+    // one) and six more of other countries, phone and tablet by day and night, then at 200 % and on a 360 dp phone.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/fragment_contacts.xml#fast_scroller
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/ScreenshotBase.kt#captureEdge
+    private val many = Calls.people + listOf(
+        "Hans Müller" to "+4915112345678", "Lucía Fernández" to "+34612345678", "Priya Sharma" to "+919812345678",
+        "João Silva" to "+5511912345678", "Chen Wei" to "+8613812345678", "Emma de Vries" to "+31612345678"
+    ).mapIndexed { i, (name, number) ->
+        PhoneEntry(contactId = 21L + i, name = name, number = number, digits = T9.clean(number), photo = null, starred = false)
+    }
+
+    @Test
+    fun contactsRail() = tabs("tabs_contacts_rail", TopDestination.CONTACTS, log, many)
+
+    @Test
+    fun contactsRailEdge() = tabs("tabs_contacts_rail", TopDestination.CONTACTS, log, many, edge = true)
 }

@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -229,9 +230,12 @@ fun NumberScreen(
                         )
                         // A whole range of spam numbers (not an official sales range): the start of this number,
                         // only for a fixed, internet or service line (PrefixRules.offersRange), never a mobile.
+                        // The icon and its gap as Material sizes them for the button's height (a QuietButton is a text
+                        // button of ButtonDefaults.MinHeight).
+                        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Button.kt#iconSizeFor
                         if (PrefixRules.offersRange(number, prefixRegion)) QuietButton(onClick = { askPrefix = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                            Icon(AppIcons.Block, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Icon(AppIcons.Block, contentDescription = null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)))
+                            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight)))
                             Text("Block numbers starting like this")
                         }
                     }
@@ -271,11 +275,12 @@ fun NumberScreen(
                         fadeOutSpec = motionScheme.defaultEffectsSpec()
                     ).then(column)) {
                         Spacer(Modifier.height(28.dp))
+                        // The title on the card's gutter: it starts where each call's row starts.
                         Text(
                             "History",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp)
+                            modifier = Modifier.fillMaxWidth().padding(start = ItemLeadingSpace, bottom = 8.dp)
                         )
                     }
                 }
@@ -301,9 +306,11 @@ fun NumberScreen(
                         fadeOutSpec = motionScheme.defaultEffectsSpec()
                     ).then(column), horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(16.dp))
+                        // The icon and its gap for the button's height, as Material sizes them.
+                        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Button.kt#iconSizeFor
                         QuietButton(onClick = { confirmDelete = true }) {
-                            Icon(AppIcons.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Icon(AppIcons.Delete, contentDescription = null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)))
+                            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight)))
                             Text("Delete this history")
                         }
                     }
@@ -357,6 +364,14 @@ fun NumberScreen(
 }
 
 /**
+ * A call's row starts this far inside the history's card, and the History title over it: Material 3's list item
+ * leading space, ListTokens.ItemLeadingSpace (MeasurementTokens.Space200, 16 dp; the tokens are internal to material3,
+ * so its value here).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ListTokens.kt#ItemLeadingSpace
+ */
+private val ItemLeadingSpace = 16.0.dp
+
+/**
  * The shape of the call at [index] of [count] in the history's one card, as Material 3's
  * ListItemDefaults.segmentedShapes gives a segmented list's items theirs: a single item takes all four corners of the
  * override shape, the first its top corners, the last its bottom corners, those between the default shape. Here the
@@ -398,7 +413,7 @@ private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?
                 modifier = Modifier
                     .semantics { onLongClick("More") { menu.open(); true } }
                     .pointerInput(Unit) { detectTapGestures(onLongPress = { menu.open() }) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = ItemLeadingSpace, vertical = 12.dp)
             ) {
                 KindBadge(call.kind, size = 32.dp)
                 // The kind and the date each wrap whole on the lines they need (the kit's WholeText, as Frontr's

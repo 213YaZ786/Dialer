@@ -51,6 +51,7 @@ import com.yaz.dialer.core.call.CallInfo
 import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallStore
 import com.yaz.dialer.core.call.CallsState
+import com.yaz.dialer.core.call.Participant
 import com.yaz.dialer.core.dial.ContactLook
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
@@ -159,6 +160,19 @@ class CallScreenshotTest : ScreenshotBase() {
         captureEdge(name, interact = interact, window = window, held = true, body = body)
     }
 
+    // The edge pictures alone (200 % and a 360 dp phone), where a long name meets the least room, by Frontr's
+    // captureEdge as screen() takes them, the same wait and frames.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/ScreenshotBase.kt#captureEdge
+    private fun edge(name: String, state: CallsState, keypad: Boolean = false) {
+        val actions: CallStore = GlobalContext.get().get()
+        captureEdge(name, interact = {
+            Thread.sleep(1000)
+            frames()
+        }, held = true) {
+            CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = actions)
+        }
+    }
+
     private fun tap(label: String) = compose.onNodeWithContentDescription(label).performClick()
 
     // A window of its own (a menu's popup) lays out between frames: with the clock held, waitForIdle lets it measure
@@ -237,6 +251,30 @@ class CallScreenshotTest : ScreenshotBase() {
 
     @Test
     fun video() = screen("call_video", calls(call(1, CallPhase.ACTIVE, KENJI, KENJI_NUMBER, connectedAgo = MINUTES, video = true)))
+
+    // Names whole (requests.md point 12): the tablet's longest name with the keypad open (the compact title), over a
+    // video (its top line) and in a conference (a participant's line and its 48 dp hang up circle), never cut, at
+    // 200 % and on a 360 dp phone (Frontr's captureEdge).
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/ScreenshotBase.kt#captureEdge
+    @Test
+    fun keypadLongName() = edge("call_keypad_long", calls(call(1, CallPhase.ACTIVE, TABLET_LONGEST, Calls.LONG_NUMBER, connectedAgo = MINUTES)), keypad = true)
+
+    @Test
+    fun videoLongName() = edge("call_video_long", calls(call(1, CallPhase.ACTIVE, TABLET_LONGEST, Calls.LONG_NUMBER, connectedAgo = MINUTES, video = true)))
+
+    @Test
+    fun conferenceLongName() = edge(
+        "call_conference_long",
+        calls(
+            call(1, CallPhase.ACTIVE, null, "Conference", connectedAgo = MINUTES).copy(
+                isConference = true,
+                participants = listOf(
+                    Participant(11, TABLET_LONGEST, canSplit = true, canHangUp = true),
+                    Participant(12, JOELLE, canSplit = true, canHangUp = true)
+                )
+            )
+        )
+    )
 
     // The video controls unfolded, over the messaging app's encrypted line (Effects first).
     @Test
@@ -372,6 +410,7 @@ class CallScreenshotTest : ScreenshotBase() {
         private const val JOELLE = "Joëlle Martin"
         private const val JOELLE_NUMBER = "+33698765432"
         private const val LONGEST = "Marie-Christine Delacroix-Beaumont de la Tour-d'Auvergne"
+        private const val TABLET_LONGEST = "Marie-Christine Delacroix-Beaumont"
         private const val ARABIC = "يوسف بن علي"
         private const val KENJI = "Kenji Watanabe"
         private const val KENJI_NUMBER = "+819012345678"
