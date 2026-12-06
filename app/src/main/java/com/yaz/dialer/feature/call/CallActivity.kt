@@ -3,6 +3,7 @@ package com.yaz.dialer.feature.call
 import android.content.Intent
 import android.os.Bundle
 import android.os.PowerManager
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -32,6 +33,13 @@ class CallActivity : ComponentActivity() {
 
     private val calls: CallStore by inject()
     private var proximity: PowerManager.WakeLock? = null
+
+    // The in-call keypad's presenter and the hardware keys' DtmfKeyListener over it, as LineageOS InCallUI's
+    // DialpadFragment makes its dtmfKeyListener (onCreateView); the keypad is "visible" while its UI is ready on the
+    // presenter (the panel shown).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#L143-L153
+    private val dialpadPresenter by lazy { DialpadPresenter(calls) }
+    private val dtmfKeyListener by lazy { DtmfKeyListener(dialpadPresenter) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -136,7 +144,8 @@ class CallActivity : ComponentActivity() {
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
                             },
-                            actions = calls
+                            actions = calls,
+                            dialpadPresenter = dialpadPresenter
                         )
                     }
                 }
@@ -163,6 +172,95 @@ class CallActivity : ComponentActivity() {
     override fun onDestroy() {
         holdProximity(false)
         super.onDestroy()
+    }
+
+    /**
+     * The keys during a call, LineageOS InCallUI's InCallActivity#onKeyUp and #onKeyDown: CALL answers, swaps or takes
+     * back a call (CallStore's handleCallKey) and is always consumed, CAMERA consumed, the volume keys passed on, MUTE
+     * turns the microphone off or on, SLASH and EQUALS fall out; the other keys go to the keypad, while it shows, as
+     * DTMF tones (onDialerKeyDown and onDialerKeyUp below). TelecomAdapter's mute is CallStore's (the InCallService's
+     * setMuted), AudioModeProvider's isMuted the calls' state.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#onKeyUp
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#onKeyDown
+     * not ported: the LogUtil.e line of KEYCODE_CALL and SLASH's view dump (LogUtil.isVerboseEnabled: the app logs
+     * nothing of a call, so SLASH falls out)
+     */
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (isDialpadVisible() && onDialerKeyUp(event)) {
+            return true
+        }
+
+        if (keyCode == KeyEvent.KEYCODE_CALL) {
+            // Always consume KEYCODE_CALL to ensure the PhoneWindow won't do anything with it.
+            return true
+        }
+
+        return super.onKeyUp(keyCode, event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_CALL -> {
+                calls.handleCallKey()
+                // Always consume KEYCODE_CALL to ensure the PhoneWindow won't do anything with it.
+                return true
+            }
+
+            // Note that KEYCODE_ENDCALL isn't handled here as the standard system-wide handling of it
+            // is exactly what's needed, namely
+            // (1) "hang up" if there's an active call, or
+            // (2) "don't answer" if there's an incoming call.
+            // (See PhoneWindowManager for implementation details.)
+
+            KeyEvent.KEYCODE_CAMERA ->
+                // Consume KEYCODE_CAMERA since it's easy to accidentally press the camera button.
+                return true
+
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                // Ringer silencing handled by PhoneWindowManager.
+            }
+
+            KeyEvent.KEYCODE_MUTE -> {
+                calls.mute(!calls.state.value.muted)
+                return true
+            }
+
+            KeyEvent.KEYCODE_SLASH -> {
+                // When verbose logging is enabled, dump the view for debugging/testing purposes.
+            }
+
+            KeyEvent.KEYCODE_EQUALS -> {}
+
+            else -> {} // fall out
+        }
+
+        // Pass other key events to DialpadFragment's "onDialerKeyDown" method in case the user types
+        // in DTMF (Dual-tone multi-frequency signaling) code.
+        if (isDialpadVisible() && onDialerKeyDown(event)) {
+            return true
+        }
+
+        return super.onKeyDown(keyCode, event)
+    }
+
+    // InCallActivity's getDialpadFragment() != null && dialpadFragment.isVisible(): the keypad's UI ready on its
+    // presenter.
+    private fun isDialpadVisible(): Boolean = dialpadPresenter.ui != null
+
+    /**
+     * LineageOS InCallUI's DialpadFragment#onDialerKeyDown and #onDialerKeyUp: a key handed to the DtmfKeyListener,
+     * which plays its DTMF tone on the down and stops it on the up.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#onDialerKeyDown
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#onDialerKeyUp
+     * not ported: the Log.d lines (the app logs nothing of a call)
+     */
+    private fun onDialerKeyDown(event: KeyEvent): Boolean {
+        return dtmfKeyListener.onKeyDown(event)
+    }
+
+    /** Called externally (from InCallScreen) to cancel the last DTMF Tone played. */
+    private fun onDialerKeyUp(event: KeyEvent): Boolean {
+        return dtmfKeyListener.onKeyUp(event)
     }
 
     /** Answer pressed in the incoming call notification. */

@@ -14,7 +14,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Looper
-import android.os.VibrationEffect
 import android.provider.ContactsContract
 import android.speech.tts.TextToSpeech
 import android.telecom.Call
@@ -362,33 +361,36 @@ class SettingsBothWaysTest : ScreenshotBase() {
     }
 
     // The effects the last vibration played: ShadowSystemVibrator keeps a VibrationAttributes vibration's segments in
-    // ShadowVibrator's vibrationEffectSegments, a predefined effect being one PrebakedSegment.
+    // ShadowVibrator's vibrationEffectSegments, a waveform being its steps.
     // https://github.com/robolectric/robolectric/blob/master/shadows/framework/src/main/java/org/robolectric/shadows/ShadowSystemVibrator.java
     private fun buzzes(): MutableList<Any> = ReflectionHelpers.getStaticField(ShadowVibrator::class.java, "vibrationEffectSegments")
 
-    // On: one firm buzz when the person called picks up; off: none.
+    // On: when the person called picks up, InCallVibrationHandler's 100 ms, a 200 ms pause (requests.md point 24, its
+    // KEY_VIBRATE_OUTGOING); off: none.
     @Test
     fun vibrateOnAnswer() {
         val store: CallStore = GlobalContext.get().get()
-        fun answered(): Int? {
+        fun answered(): List<Long>? {
             buzzes().clear()
             val call = telecomCall(outgoing(Call.STATE_DIALING))
             store.add(call)
             idle()
             val active = outgoing(Call.STATE_ACTIVE)
+            // Connected now on the app's clock (its instrumented System.currentTimeMillis is ShadowSystem's).
+            ReflectionHelpers.setField(active, "mConnectTimeMillis", org.robolectric.shadows.ShadowSystem.currentTimeMillis())
             Shadow.extract<ShadowCall>(call).setDetails(active)
             Shadow.extract<ShadowCall>(call).triggerDetailsChanged(active)
             idle()
             store.remove(call)
             idle()
-            return buzzes().singleOrNull()?.let { ReflectionHelpers.callInstanceMethod<Int>(it, "getEffectId") }
+            return buzzes().map { ReflectionHelpers.callInstanceMethod<Long>(it, "getDuration") }.takeIf { it.isNotEmpty() }
         }
         settings.update { it.copy(vibrateOnAnswer = true) }
-        assertEquals(VibrationEffect.EFFECT_HEAVY_CLICK, answered())
+        assertEquals(listOf(0L, 100L, 200L, 0L), answered())
         settings.update { it.copy(vibrateOnAnswer = false) }
         assertNull(answered())
         settings.update { it.copy(vibrateOnAnswer = true) }
-        assertEquals(VibrationEffect.EFFECT_HEAVY_CLICK, answered())
+        assertEquals(listOf(0L, 100L, 200L, 0L), answered())
     }
 
     // ---- Privacy ----

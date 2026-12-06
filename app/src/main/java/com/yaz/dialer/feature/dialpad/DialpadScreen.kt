@@ -483,6 +483,37 @@ fun DialpadScreen(
         )
     }
 
+    // LineageOS's onKey, the digits' key listener: a hardware keyboard's Enter places the call (handleDialButtonPressed)
+    // and is consumed. Android hands the listener the key's down and its up: the call is placed on the down, the up
+    // only consumed, since the digits stay while the dialpad slides away (the model's call clears them first).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onKey
+    fun onKey(view: View, keyCode: Int, event: KeyEvent): Boolean {
+        if (view === digitsWidget) {
+            if (keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    handleDialButtonPressed()
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    // LineageOS's onHiddenChanged: the dialpad shown, the digits take the focus, so a hardware keyboard's digits, *, #
+    // and + go to the DigitsEditText's onKeyDown, its key listener (UnicodeDialerKeyListener) writing them as the
+    // keys' keyPressed does with digits.onKeyDown. Its getView() check is the digits widget's; the dialpad shows each
+    // time a digits widget is made (the effect below).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onHiddenChanged
+    // not ported: animateShow, onDialpadShown, isDialpadChooserVisible (the dialpad's entrance is Compose's, no listener
+    // waits for it, no dialpad chooser)
+    fun onHiddenChanged(hidden: Boolean) {
+        val digits = digitsWidget ?: return
+        if (!hidden) {
+            digits.requestFocus()
+        }
+    }
+    LaunchedEffect(digitsWidget) { onHiddenChanged(false) }
+
     // The overflow's menu (buildOptionsMenu below), built once as the model builds it when the dialpad shows; shown
     // while overflowPopupMenuShown (its show and dismiss).
     val overflowPopupMenu = remember { buildOptionsMenu() }
@@ -644,8 +675,6 @@ fun DialpadScreen(
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#afterTextChanged
     // The XML's background (transparent) never brings the platform EditText's padding, so it is set to none; its
     // textSize and resizing_text_min_size are DigitsEditText's constructor values.
-    // not ported: onKey (a hardware keyboard's Enter, point 27: it answers the key's down and its up, and between them
-    // the model's call clears the digits while ours keep them as the dialpad slides away: a second call)
     // not ported: configureKeypadListeners, getDeleteButton, dialpadChooser, FloatingActionButtonController (GlassKeypad,
     // the Delete button and GlassCallButton are Compose's), MotorolaUtils (a Motorola carrier's switch off the grouping)
     // not ported: invalidateOptionsMenu (the activity's own menu: the dialpad's is the overflow's, built at each show),
@@ -671,6 +700,7 @@ fun DialpadScreen(
 
         digits.keyListener = UnicodeDialerKeyListener.INSTANCE
         digits.setOnClickListener { onClick(DIGITS) }
+        digits.setOnKeyListener { view, keyCode, event -> onKey(view, keyCode, event) }
         digits.setOnLongClickListener { onLongClick(DIGITS) }
         val textWatcher = object : TextWatcher {
             private var wasEmptyBeforeTextChange = false

@@ -1,7 +1,9 @@
 package com.yaz.dialer.feature.settings
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.os.Vibrator
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -54,6 +56,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -71,6 +74,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.yaz.dialer.BuildConfig
+import com.yaz.dialer.R
 import com.yaz.dialer.core.dial.SalesCalls
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
@@ -225,12 +229,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 summary = "Turn the phone face down to stop the ringing.",
                 checked = settings.flipToSilence, onChange = viewModel::setFlipToSilence
             ),
-            SettingsSwitchTile(
-                id = "vibrate", name = "Vibrate on answer", title = "Vibrate on answer", icon = AppIcons.Vibration,
-                summary = "One buzz when the other person answers.",
-                checked = settings.vibrateOnAnswer, onChange = viewModel::setVibrateOnAnswer
-            )
-        ),
+        ) + incallTiles(settings, viewModel, context),
         APPEARANCE to listOf(
             // Hidden under a light theme, where it does nothing (Frontr's appearanceTiles, the kit's isVisible).
             // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
@@ -624,6 +623,88 @@ private fun ScreeningWarning(setup: Setup) {
         Text("Spam calls can ring", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
         BoldButton(filled = true, onClick = { setup.run(SetupStep.SCREENING) }) { Text(setup.action(SetupStep.SCREENING)) }
     }
+}
+
+/**
+ * LineageOS's in-call switches, sound_settings.xml's incall_category_key in its order with cm_strings.xml's titles and
+ * summary, in Settings' Calls section: Do Not Disturb during calls (onPreferenceChange below), vibrate on answer (the
+ * switch Dialer had, its value kept), on call waiting, on hang up, every minute. The four vibrations only on a phone
+ * with a vibrator, as SoundSettingsFragment's onCreatePreferences removes them (hasVibrator below). A function of its
+ * own, as Frontr's appearanceTiles: SettingsScreen is near the size Robolectric's instrumentation can rewrite.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/xml/sound_settings.xml#incall_category_key
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/settings/SoundSettingsFragment.java#L122-L140
+ * https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#appearanceTiles
+ * not ported: incall_category_key's PreferenceCategory (its switches join the Calls section), vibrateWhenRinging and
+ * its listener (Android's own ringing vibration: Phone's Ringtone tile opens Android's sound settings)
+ * not ported: appearanceTiles (Frontr's Appearance switches: only its way, the tiles built by a function of their own)
+ */
+@Composable
+private fun incallTiles(
+    settings: com.yaz.dialer.data.settings.Settings,
+    viewModel: SettingsViewModel,
+    context: Context
+): List<SettingsSwitchTile> {
+    val vibrator = remember { hasVibrator(context) }
+    return listOfNotNull(
+        SettingsSwitchTile(
+            id = "dnd", name = stringResource(R.string.incall_enable_dnd_title),
+            title = stringResource(R.string.incall_enable_dnd_title), icon = AppIcons.NotificationsOff,
+            summary = "", checked = settings.enableDndInCall,
+            onChange = { newValue -> if (onPreferenceChange(context, newValue)) viewModel.setEnableDndInCall(newValue) }
+        ),
+        if (vibrator) SettingsSwitchTile(
+            id = "vibrate", name = stringResource(R.string.incall_vibrate_outgoing_title),
+            title = stringResource(R.string.incall_vibrate_outgoing_title), icon = AppIcons.Vibration,
+            summary = "", checked = settings.vibrateOnAnswer, onChange = viewModel::setVibrateOnAnswer
+        ) else null,
+        if (vibrator) SettingsSwitchTile(
+            id = "callWaiting", name = stringResource(R.string.incall_vibrate_call_waiting_title),
+            title = stringResource(R.string.incall_vibrate_call_waiting_title), icon = AppIcons.Vibration,
+            summary = "", checked = settings.vibrateCallWaiting, onChange = viewModel::setVibrateCallWaiting
+        ) else null,
+        if (vibrator) SettingsSwitchTile(
+            id = "hangup", name = stringResource(R.string.incall_vibrate_hangup_title),
+            title = stringResource(R.string.incall_vibrate_hangup_title), icon = AppIcons.Vibration,
+            summary = "", checked = settings.vibrateHangup, onChange = viewModel::setVibrateHangup
+        ) else null,
+        if (vibrator) SettingsSwitchTile(
+            id = "vibrate45", name = stringResource(R.string.incall_vibrate_45_title),
+            title = stringResource(R.string.incall_vibrate_45_title), icon = AppIcons.Vibration,
+            summary = stringResource(R.string.incall_vibrate_45_summary),
+            checked = settings.vibrate45Secs, onChange = viewModel::setVibrate45Secs
+        ) else null
+    )
+}
+
+/**
+ * LineageOS's SoundSettingsFragment#onPreferenceChange, its Do Not Disturb switch's branch: turned on without
+ * Android's notification policy access, Android's access page opens and the switch stays off ("At this time, it is
+ * unknown whether the user granted the permission"); otherwise the change is kept.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/settings/SoundSettingsFragment.java#onPreferenceChange
+ * not ported: Settings.System.canWrite and its Toast, the vibrateWhenRinging and dtmfToneLength branches (Dialer
+ * writes no Android system setting: the ringing vibration and the tone length are Android's sound settings), the
+ * AlertDialog of incall_dnd_dialog_message, its Allow and Deny (no sentence explaining, Modules/ui-rules.md 1: the
+ * switch opens the page its Allow opens)
+ */
+private fun onPreferenceChange(context: Context, newValue: Boolean): Boolean {
+    val notificationManager = context.getSystemService(NotificationManager::class.java)
+    if (newValue && !notificationManager.isNotificationPolicyAccessGranted) {
+        val intent = Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+        open(context, intent)
+
+        // At this time, it is unknown whether the user granted the permission
+        return false
+    }
+    return true
+}
+
+/**
+ * Whether the device hardware has a vibrator: SoundSettingsFragment#hasVibrator.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/settings/SoundSettingsFragment.java#hasVibrator
+ */
+private fun hasVibrator(context: Context): Boolean {
+    val vibrator = context.getSystemService(Vibrator::class.java)
+    return vibrator != null && vibrator.hasVibrator()
 }
 
 private fun announceLabel(mode: AnnounceMode): String = when (mode) {

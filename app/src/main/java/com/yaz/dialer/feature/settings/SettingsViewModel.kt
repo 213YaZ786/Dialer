@@ -39,6 +39,11 @@ class SettingsViewModel(private val store: SettingsStore, private val prefixStor
     fun setFlipToSilence(on: Boolean) = store.update { it.copy(flipToSilence = on) }
     fun setAnnounce(mode: AnnounceMode) = store.update { it.copy(announce = mode) }
     fun setVibrateOnAnswer(on: Boolean) = store.update { it.copy(vibrateOnAnswer = on) }
+    // The in-call switches' setters, like the others (https://developer.android.com/topic/libraries/architecture/viewmodel).
+    fun setEnableDndInCall(on: Boolean) = store.update { it.copy(enableDndInCall = on) }
+    fun setVibrateCallWaiting(on: Boolean) = store.update { it.copy(vibrateCallWaiting = on) }
+    fun setVibrateHangup(on: Boolean) = store.update { it.copy(vibrateHangup = on) }
+    fun setVibrate45Secs(on: Boolean) = store.update { it.copy(vibrate45Secs = on) }
     // Setters like the others (https://developer.android.com/topic/libraries/architecture/viewmodel).
     fun replayGuide() = store.update { it.copy(welcomeSeen = false, dialpadHintSeen = false) }
 

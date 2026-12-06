@@ -77,8 +77,11 @@
     <!-- Lets Telecom hand the missed call notification to Dialer, which then
          offers Call back and Message. Granted with the phone app role. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <!-- One buzz when the person called picks up, felt at the ear or in a pocket. -->
+    <!-- The call's vibrations: answered, call waiting, hang up, every minute. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Do Not Disturb during calls (LineageOS's InCallDndHandler): sets Android's filter
+         once the user grants Do Not Disturb access. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Hides other apps' floating windows over the call screen, so nothing can
          lay a false button over Answer or Hang up. Granted at install. -->
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />

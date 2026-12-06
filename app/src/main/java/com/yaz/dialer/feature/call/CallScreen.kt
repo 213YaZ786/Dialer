@@ -70,7 +70,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import android.telephony.PhoneNumberUtils
+import com.yaz.dialer.core.call.InCallStateListener
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -142,7 +145,9 @@ fun CallScreen(
     keypadOpen: Boolean,
     onKeypad: (Boolean) -> Unit,
     onAddCall: () -> Unit,
-    actions: CallStore
+    actions: CallStore,
+    // The in-call keypad's presenter: the call activity's, which its hardware keys reach too (DtmfKeyListener).
+    dialpadPresenter: DialpadPresenter = remember(actions) { DialpadPresenter(actions) }
 ) {
     val call = state.primary ?: return
     val wantsCompact = keypadOpen && call.phase != CallPhase.ENDED
@@ -379,7 +384,7 @@ fun CallScreen(
                     )
                     Panel.SIM -> SimChooser(call, actions)
                     Panel.KEYPAD -> InCallKeypad(
-                        onTone = { key -> actions.tone(call.id, key) },
+                        presenter = dialpadPresenter,
                         onHide = { onKeypad(false) },
                         onHangUp = { actions.hangUp(call.id) }
                     )
@@ -912,10 +917,90 @@ private fun Ended(call: CallInfo) {
     )
 }
 
-/** The keypad during a call: each key its own pane of glass, sending its tone while held. */
+/**
+ * The in-call keypad's logic, LineageOS InCallUI's DialpadPresenter: the call its tones go to (CallList's
+ * getOutgoingOrActive, kept at each change of the calls while its UI is ready), a key processed as a DTMF key (its digit
+ * appended to the keypad's line, its tone played through Telecom) and the tone stopped. TelecomAdapter's playDtmfTone
+ * and stopDtmfTone are Telecom's Call's own, the call kept here being Telecom's.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadPresenter.java#DialpadPresenter
+ * not ported: the Log.d lines (the app logs nothing of a call), Presenter and Ui (baseui's: [ui] is its getUi)
+ */
+class DialpadPresenter(private val callList: CallStore) : InCallStateListener {
+
+    private var call: android.telecom.Call? = null
+    var ui: DialpadUi? = null
+        private set
+
+    fun onUiReady(ui: DialpadUi) {
+        this.ui = ui
+        callList.addListener(this)
+        call = callList.getOutgoingOrActive()
+    }
+
+    fun onUiUnready(ui: DialpadUi) {
+        if (this.ui === ui) this.ui = null
+        callList.removeListener(this)
+    }
+
+    override fun onStateChange(callList: CallStore) {
+        call = callList.getOutgoingOrActive()
+    }
+
+    /**
+     * Processes the specified digit as a DTMF key, by playing the appropriate DTMF tone, and appending the digit to
+     * the EditText field that displays the DTMF digits sent so far.
+     */
+    fun processDtmf(c: Char) {
+        // if it is a valid key, then update the display and send the dtmf tone.
+        val call = call
+        if (PhoneNumberUtils.is12Key(c) && call != null) {
+            // Append this key to the "digits" widget.
+            val dialpadUi = ui
+            dialpadUi?.appendDigitsToField(c)
+            // Plays the tone through Telecom.
+            call.playDtmfTone(c)
+        }
+    }
+
+    /** Stops the local tone based on the phone type. */
+    fun stopDtmf() {
+        call?.stopDtmfTone()
+    }
+
+    interface DialpadUi {
+        fun appendDigitsToField(digit: Char)
+    }
+}
+
+/**
+ * The keypad during a call: each key its own pane of glass, sending its tone while held. LineageOS InCallUI's
+ * DialpadFragment is the presenter's UI: ready while the keypad shows (BaseFragment's onUiReady and onUiUnready), its
+ * appendDigitsToField the tones' line, its onPressed a key's press and release sent to the presenter.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#appendDigitsToField
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#onPressed
+ * not ported: the Log.d lines (the app logs nothing of a call)
+ */
 @Composable
-private fun InCallKeypad(onTone: (Char?) -> Unit, onHide: () -> Unit, onHangUp: () -> Unit) {
+private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit, onHangUp: () -> Unit) {
     var typed by rememberSaveable { mutableStateOf("") }
+    DisposableEffect(presenter) {
+        val dialpadUi = object : DialpadPresenter.DialpadUi {
+            override fun appendDigitsToField(digit: Char) {
+                typed += digit
+            }
+        }
+        presenter.onUiReady(dialpadUi)
+        onDispose { presenter.onUiUnready(dialpadUi) }
+    }
+    // The model's displayMap's characters: GlassKeypad's keys are known by them, its release by none.
+    fun onPressed(view: Char?, pressed: Boolean) {
+        if (pressed && view != null && view in "1234567890#*") {
+            presenter.processDtmf(view)
+        }
+        if (!pressed) {
+            presenter.stopDtmf()
+        }
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         // The tones typed, one line: headlineSmall is already 24 sp, LineageOS Dialer's dialpad_digits_text_min_size,
         // so androidx's TextAutoSize.StepBased would have nothing left to shrink; a long code keeps its last digits
@@ -930,11 +1015,8 @@ private fun InCallKeypad(onTone: (Char?) -> Unit, onHide: () -> Unit, onHangUp: 
             modifier = Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter, bottom = 16.dp)
         )
         GlassKeypad(
-            onPress = { key ->
-                typed += key
-                onTone(key)
-            },
-            onRelease = { onTone(null) }
+            onPress = { key -> onPressed(key, true) },
+            onRelease = { onPressed(null, false) }
         )
         Spacer(Modifier.height(28.dp))
         // In the keys' own columns: Hang up under 0, Hide under #.

@@ -52,8 +52,18 @@ data class Settings(
     val flipToSilence: Boolean = true,
     /** The caller's name read out while the phone rings. */
     val announce: AnnounceMode = AnnounceMode.OFF,
-    /** One firm buzz when the person called picks up. */
+    /** Vibrates when the person called picks up: InCallVibrationHandler's KEY_VIBRATE_OUTGOING. */
     val vibrateOnAnswer: Boolean = true,
+    /**
+     * The other in-call switches of LineageOS's sound_settings.xml, off by default as there: Do Not Disturb while a
+     * call goes on (InCallDndHandler's KEY_ENABLE_DND), vibrate on call waiting, on hang up, at the 45 second mark of
+     * every minute (InCallVibrationHandler's KEY_VIBRATE_CALL_WAITING, KEY_VIBRATE_HANGUP, KEY_VIBRATE_45SECS).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/xml/sound_settings.xml#incall_category_key
+     */
+    val enableDndInCall: Boolean = false,
+    val vibrateCallWaiting: Boolean = false,
+    val vibrateHangup: Boolean = false,
+    val vibrate45Secs: Boolean = false,
     /**
      * Where the user left the dialpad button, as fractions of the room it
      * moves in (0 to 1 across, 0 to 1 down); below 0, its usual place.

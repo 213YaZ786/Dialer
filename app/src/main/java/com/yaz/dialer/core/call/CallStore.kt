@@ -6,9 +6,6 @@ import com.yaz.dialer.core.shortcuts.ShortcutUsageReporter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.VibrationAttributes
-import android.os.VibrationEffect
-import android.os.VibratorManager
 import android.telecom.Call
 import android.telecom.Connection
 import android.telecom.PhoneAccountHandle
@@ -16,7 +13,9 @@ import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -55,7 +54,7 @@ data class CallInfo(
     /** A ringing call that can be declined with a text, and the replies offered. */
     val canReplyByText: Boolean = false,
     val replies: List<String> = emptyList(),
-    /** Placed from this phone, not received: it vibrates once when answered. */
+    /** Placed from this phone, not received. */
     val outgoing: Boolean = false,
     /** Over Wi-Fi calling rather than the mobile network. */
     val wifi: Boolean = false,
@@ -120,6 +119,16 @@ data class CallsState(
 }
 
 /**
+ * Told the calls each time they change, as LineageOS InCallUI's InCallPresenter.InCallStateListener is told by
+ * InCallPresenter#onCallListChange; CallStore is its CallList.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#InCallStateListener
+ * not ported: oldState, newState (InCallState: none of the listeners reads them)
+ */
+fun interface InCallStateListener {
+    fun onStateChange(callList: CallStore)
+}
+
+/**
  * What the system hands the app about its calls, kept in one place.
  *
  * Telecom gives the calls to the InCallService, which can live without any
@@ -147,7 +156,6 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     val state: StateFlow<CallsState> = _state.asStateFlow()
 
     private val ids = AtomicInteger(0)
-    private val answered = HashSet<Int>()
     private val answeredHere = HashSet<Int>()
     private val calls = LinkedHashMap<Int, Call>()
 
@@ -167,7 +175,227 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     private val forwardedCalls = HashSet<Int>()
     var controls: Controls? = null
 
+    // InCallPresenter's listeners, a set as the model's (a single shard), and what its setUp makes while Telecom is
+    // bound: the vibration and Do Not Disturb handlers.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#L96-L116
+    private val listeners: MutableSet<InCallStateListener> =
+        Collections.newSetFromMap(ConcurrentHashMap<InCallStateListener, Boolean>(8, 0.9f, 1))
+    private var vibrationHandler: InCallVibrationHandler? = null
+    private var dndHandler: InCallDndHandler? = null
+    private var serviceConnected = false
+
+    /**
+     * InCallPresenter#setUp, its handlers' part: the vibration and Do Not Disturb handlers made and listening to the
+     * calls. Telecom binds the InCallService while there is a call, the model's setUp runs at that bind; here it runs
+     * when the first call comes (add), the model's serviceConnected guarding a second.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#L284-L357
+     * not ported: statusBarNotifier, externalCallNotifier, contactInfoCache, proximitySensor, themeColorManager,
+     * externalCallList, spamCallListListener, activeCallsListener, VideoPauseController, AudioModeProvider,
+     * MotorolaInCallUiNotifier, Trace (CallNotifier, the call screen's proximity lock and DialerInCallService's audio
+     * are the app's own; no external calls, spam list, video pause or Motorola notice), its IllegalStateException
+     * (one CallStore for the app's one context)
+     */
+    fun setUp() {
+        if (serviceConnected) {
+            return
+        }
+
+        vibrationHandler = InCallVibrationHandler(context, settings)
+        addListener(vibrationHandler!!)
+
+        dndHandler = InCallDndHandler(context, settings)
+        addListener(dndHandler!!)
+
+        // This only gets called by the service so this is okay.
+        serviceConnected = true
+    }
+
+    /**
+     * InCallPresenter#tearDown and its attemptCleanup, the handlers' part: when the last call has gone (Telecom
+     * unbinds then), they stop listening and are let go; the vibration handler's messages are removed with it (the
+     * 45-second one is already gone with its call, handleCallEnd).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#tearDown
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#attemptCleanup
+     * not ported: clearOnDisconnect, isReadyForTearDown, cleanupSurfaces, contactInfoCache, proximitySensor,
+     * statusBarNotifier, externalCallNotifier, VideoPauseController, AudioModeProvider and the other listener lists
+     * (none of them is here; the call screen holds nothing of the handlers, so the tear down does not wait for it)
+     */
+    fun tearDown() {
+        serviceConnected = false
+
+        attemptCleanup()
+    }
+
+    private fun attemptCleanup() {
+        if (vibrationHandler != null) {
+            removeListener(vibrationHandler)
+            vibrationHandler!!.removeCallbacksAndMessages(null)
+        }
+        vibrationHandler = null
+
+        if (dndHandler != null) {
+            removeListener(dndHandler)
+        }
+        dndHandler = null
+    }
+
+    // InCallPresenter#addListener and #removeListener.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#addListener
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#removeListener
+    fun addListener(listener: InCallStateListener) {
+        listeners.add(listener)
+    }
+
+    fun removeListener(listener: InCallStateListener?) {
+        if (listener != null) {
+            listeners.remove(listener)
+        }
+    }
+
+    // CallList's getters the listeners read, over the calls Telecom gave: DialerCallState is Telecom's Call.STATE_*
+    // as DialerCall#translateState maps the states asked here (RINGING its INCOMING, DIALING, PULLING_CALL its PULLING,
+    // ACTIVE, HOLDING its ONHOLD), and a call inside a conference is DialerCall#getState's CONFERENCED, none of them.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getOutgoingOrActive
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getOutgoingCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getActiveCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getBackgroundCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getIncomingCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getFirstCallWithState
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getCallWithState
+    // not ported: REDIALING (DialerCall's own state, no Telecom state is it) and CALL_WAITING (Telecom's RINGING too:
+    // getIncomingCall's second lookup finds what its first does)
+    fun getOutgoingOrActive(): Call? {
+        var retval = getOutgoingCall()
+        if (retval == null) {
+            retval = getActiveCall()
+        }
+        return retval
+    }
+
+    fun getOutgoingCall(): Call? {
+        var call = getFirstCallWithState(Call.STATE_DIALING)
+        if (call == null) {
+            call = getFirstCallWithState(Call.STATE_PULLING_CALL)
+        }
+        return call
+    }
+
+    fun getActiveCall(): Call? = getFirstCallWithState(Call.STATE_ACTIVE)
+
+    fun getBackgroundCall(): Call? = getFirstCallWithState(Call.STATE_HOLDING)
+
+    fun getIncomingCall(): Call? = getFirstCallWithState(Call.STATE_RINGING)
+
+    fun getFirstCallWithState(state: Int): Call? = getCallWithState(state, 0)
+
+    fun getCallWithState(state: Int, positionToFind: Int): Call? {
+        var retval: Call? = null
+        var position = 0
+        for (call in calls.values) {
+            if (call.parent == null && call.details.state == state) {
+                if (position >= positionToFind) {
+                    retval = call
+                    break
+                } else {
+                    position++
+                }
+            }
+        }
+
+        return retval
+    }
+
+    /**
+     * Handles the green CALL key while in-call, LineageOS InCallUI's InCallPresenter#handleCallKey: it answers a call
+     * ringing (as audio), merges or swaps a conference, takes back a held call, and always consumes the key. Its
+     * answer, merge and swap are the app's answer (DialerCall#answer), merge and swap (TelecomAdapter's), by id.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#handleCallKey
+     * not ported: the LogUtil.v lines (the app logs nothing of a call)
+     *
+     * @return true if we consumed the event.
+     */
+    fun handleCallKey(): Boolean {
+        // The green CALL button means either "Answer", "Unhold", or
+        // "Swap calls", or can be a no-op, depending on the current state
+        // of the Phone.
+
+        /** INCOMING CALL */
+        val incomingCall = getIncomingCall()
+
+        // (1) Attempt to answer a call
+        if (incomingCall != null) {
+            idOf(incomingCall)?.let { answer(it, VideoProfile.STATE_AUDIO_ONLY) }
+            return true
+        }
+
+        /** STATE_ACTIVE CALL */
+        val activeCall = getActiveCall()
+        if (activeCall != null) {
+            val canMerge = can(activeCall, Call.Details.CAPABILITY_MERGE_CONFERENCE)
+            val canSwap = can(activeCall, Call.Details.CAPABILITY_SWAP_CONFERENCE)
+
+            // (2) Attempt actions on conference calls
+            if (canMerge) {
+                idOf(activeCall)?.let { merge(it) }
+                return true
+            } else if (canSwap) {
+                idOf(activeCall)?.let { swap(it) }
+                return true
+            }
+        }
+
+        /** BACKGROUND CALL */
+        val heldCall = getBackgroundCall()
+        if (heldCall != null) {
+            // We have a hold call so presumeable it will always support HOLD...but
+            // there is no harm in double checking.
+            val canHold = can(heldCall, Call.Details.CAPABILITY_HOLD)
+
+            // (4) unhold call
+            if (heldCall.details.state == Call.STATE_HOLDING && canHold) {
+                heldCall.unhold()
+                return true
+            }
+        }
+
+        // Always consume hard keys
+        return true
+    }
+
+    /**
+     * DialerCall#can: the call's capabilities hold [capabilities]; merging counts as possible with a call to merge
+     * with (not one in real-time text) even without its capability.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#can
+     */
+    private fun can(telecomCall: Call, capabilities: Int): Boolean {
+        var capabilities = capabilities
+        val supportedCapabilities = telecomCall.details.callCapabilities
+
+        if ((capabilities and Call.Details.CAPABILITY_MERGE_CONFERENCE) != 0) {
+            var hasConferenceableCall = false
+            // RTT call is not conferenceable, it's a bug (a bug) in Telecom and we work around it
+            // here before it's fixed in Telecom.
+            for (call in telecomCall.conferenceableCalls) {
+                if (!call.isRttActive) {
+                    hasConferenceableCall = true
+                    break
+                }
+            }
+            // We allow you to merge if the capabilities allow it or if it is a call with
+            // conferenceable calls.
+            if (!hasConferenceableCall &&
+                ((Call.Details.CAPABILITY_MERGE_CONFERENCE and supportedCapabilities) == 0)
+            ) {
+                // Cannot merge calls if there are no calls to merge with.
+                return false
+            }
+            capabilities = capabilities and Call.Details.CAPABILITY_MERGE_CONFERENCE.inv()
+        }
+        return (capabilities == (capabilities and supportedCapabilities))
+    }
+
     fun add(call: Call) {
+        setUp()
         val id = ids.incrementAndGet()
         calls[id] = call
         val callback = object : Call.Callback() {
@@ -252,6 +480,9 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         forwardedCalls.remove(id)
         calls.remove(id)
         publish()
+        // The last call gone: Telecom unbinds, InCallServiceImpl#onUnbind tears the presenter down.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#tearDown
+        if (calls.isEmpty()) tearDown()
         scope.launch {
             delay(ENDED_LINGER_MS)
             ended.remove(id)
@@ -357,9 +588,6 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     fun route(route: AudioRoute) = controls?.applyRoute(route)
     fun chooseSim(id: Int, sim: SimChoice) = calls[id]?.phoneAccountSelected(sim.handle, false)
 
-    /** Keypad tones while a key is held, for voice menus. */
-    fun tone(id: Int, key: Char?) = calls[id]?.let { if (key == null) it.stopDtmfTone() else it.playDtmfTone(key) }
-
     /**
      * A call's wait ";" reached, as LineageOS InCallUI's InCallPresenter#onPostDialCharWait (Apache-2.0): the digits
      * kept in the call's state, which the call screen asks about. LineageOS opens PostCharDialogActivity when its call
@@ -405,18 +633,6 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         if (held != null) held.value.unhold() else call.hold()
     }
 
-    private fun buzz() {
-        val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
-        val effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK))
-            } else {
-                vibrator.vibrate(effect)
-            }
-        }
-    }
-
     private fun idOf(call: Call): Int? = calls.entries.firstOrNull { it.value == call }?.key
 
     private fun publish() {
@@ -426,10 +642,12 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         val live = calls.filter { it.value.parent == null }.map { (id, call) -> info(id, call) }
         _state.update { it.copy(calls = live + ended.values.sortedBy(CallInfo::id)) }
         if (live.none { it.phase == CallPhase.RINGING }) _silenced.value = false
-        // The phone is often at the ear or in a pocket while it rings out:
-        // one firm buzz says the other side picked up.
-        live.filter { it.outgoing && it.phase == CallPhase.ACTIVE && answered.add(it.id) }
-            .forEach { _ -> if (settings.current.vibrateOnAnswer) buzz() }
+        // notify listeners of new state, as InCallPresenter#onCallListChange does (the vibrations, Do Not Disturb,
+        // the in-call keypad's call).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#L659-L665
+        for (listener in listeners) {
+            listener.onStateChange(this)
+        }
     }
 
     /**
