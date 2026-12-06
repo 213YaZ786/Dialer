@@ -2,6 +2,7 @@ package com.yaz.dialer.core.call
 
 import android.content.Context
 import com.yaz.dialer.data.settings.SettingsStore
+import com.yaz.dialer.core.shortcuts.ShortcutUsageReporter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -209,7 +210,36 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         callbacks[id] = callback
         call.registerCallback(callback)
         publish()
+
+        // Every call but an incoming one tells the launcher its contact's shortcut was used, as LineageOS InCallUI's
+        // CallList#onCallAdded does (Apache-2.0); DialerCall's INCOMING is Telecom's STATE_RINGING.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#L141-L144
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#L384-L408
+        // not ported: translateState (only its STATE_RINGING to INCOMING case decides here)
+        if (call.details.state != Call.STATE_RINGING) {
+            // Only report outgoing calls
+            ShortcutUsageReporter.onOutgoingCallAdded(context, getNumber(call))
+        }
     }
+
+    /**
+     * The phone number which the call is currently connected to, or null if the number is not available: LineageOS
+     * Dialer's TelecomCallUtil#getNumber (Apache-2.0), the gateway's original address first.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomCallUtil.java#getNumber
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomCallUtil.java#getHandle
+     */
+    private fun getNumber(call: Call?): String? {
+        if (call == null) {
+            return null
+        }
+        if (call.details.gatewayInfo != null) {
+            return call.details.gatewayInfo.originalAddress.schemeSpecificPart
+        }
+        val handle = getHandle(call)
+        return handle?.schemeSpecificPart
+    }
+
+    private fun getHandle(call: Call?): Uri? = call?.details?.handle
 
     fun remove(call: Call) {
         val id = idOf(call) ?: return

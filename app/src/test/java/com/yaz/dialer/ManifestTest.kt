@@ -117,10 +117,29 @@ class ManifestTest {
                 "android.intent.action.MAIN",
                 "android.intent.action.DIAL",
                 "android.intent.action.VIEW",
+                "android.intent.action.CALL_BUTTON",
+                "com.android.phone.action.TOUCH_DIALER",
+                "com.android.phone.action.RECENT_CALLS",
                 "com.dialer.app.action.SHOW_NUMBER"
             ),
             actions(main)
         )
+        // Requests.md point 26: the launcher's static shortcuts, the model's MainActivity meta-data.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/AndroidManifest.xml#MainActivity
+        val shortcuts = main.all("meta-data").single { it.attr("name") == "android.app.shortcuts" }
+        assertTrue(shortcuts.attr("resource").isNotEmpty())
+    }
+
+    // Requests.md point 26: the shortcuts' invisible caller, as the model declares it: not exported, no filter, so only
+    // the shortcuts the app publishes start it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/AndroidManifest.xml#CallContactActivity
+    @Test
+    fun `the shortcuts' call activity has no filter and is not exported`() {
+        val callContact = component("activity", "com.yaz.dialer.core.shortcuts.CallContactActivity")
+        assertEquals("false", callContact.attr("exported"))
+        assertTrue(callContact.all("intent-filter").isEmpty())
+        assertEquals("true", callContact.attr("noHistory"))
+        assertEquals("true", callContact.attr("excludeFromRecents"))
     }
 
     // Reached only by the app's own explicit intents and PendingIntents: not exported, no filter, so no intent of

@@ -35,6 +35,7 @@ import org.koin.core.context.stopKoin
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.TimeZone
+import com.yaz.dialer.core.shortcuts.awaitShortcutWork
 
 // The one instant every screenshot test draws at: 2026-12-03T12:00:00Z, the day the pictures were first recorded.
 // Ported from Frontr's ScreenshotBase
@@ -73,7 +74,10 @@ abstract class ScreenshotBase {
             SystemClock.setCurrentTimeMillis(FIXED_NOW)
         }
 
+        // After the compose rule has closed the activity: the shortcuts' work its screens started ends here, before
+        // Robolectric resets the sandbox it works in (core/shortcuts' awaitShortcutWork).
         override fun after() {
+            awaitShortcutWork()
             TimeZone.setDefault(zone)
         }
     }

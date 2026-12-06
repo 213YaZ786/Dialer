@@ -1,6 +1,12 @@
 package com.yaz.dialer.feature.favorites
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.yaz.dialer.core.calllog.Frequents
+import com.yaz.dialer.core.shortcuts.ShortcutRefresher
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -101,6 +107,24 @@ fun FavoritesScreen(
     val favorites = remember(people) { people.filter { it.starred } }
     val frequents = remember(calls, people) { Frequents.of(calls.orEmpty(), people, System.currentTimeMillis()) }
     val context = LocalContext.current
+
+    // The launcher's shortcuts of the favourites, refreshed when the tab leaves the screen, as LineageOS Dialer's
+    // SpeedDialFragment does in onPause and onHiddenChanged (Apache-2.0, The Android Open Source Project). Not before
+    // the phone book's first read: its favourites would read as none and every shortcut would go.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#onHidden
+    // not ported: updatePinnedPosition (the model's own speed dial database; the favourites keep the phone book's order)
+    val speedDialUiItems by rememberUpdatedState(if (entries == null) null else favorites)
+    LifecycleResumeEffect(Unit) {
+        onPauseOrDispose {
+            val items = speedDialUiItems
+            // PermissionsUtil.hasContactsReadPermissions
+            val hasContactsReadPermissions = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+                PackageManager.PERMISSION_GRANTED
+            if (items != null && hasContactsReadPermissions) {
+                ShortcutRefresher.refresh(context, ShortcutRefresher.speedDialUiItemsToContactEntries(items))
+            }
+        }
+    }
 
     // The query of the one search; a frequent number is found by its digits, a saved one by its name too.
     val shownFavorites = remember(favorites, query) { People.search(favorites, query) }

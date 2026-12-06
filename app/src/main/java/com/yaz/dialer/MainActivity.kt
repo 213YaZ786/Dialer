@@ -3,24 +3,29 @@ package com.yaz.dialer
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.telecom.PhoneAccount
 import androidx.lifecycle.lifecycleScope
 import com.yaz.dialer.data.settings.SettingsStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.provider.CallLog
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.yaz.dialer.core.dial.DialRequests
+import com.yaz.dialer.feature.dialpad.configureScreenFromIntent
+import com.yaz.dialer.feature.dialpad.isAddCallMode
 import com.yaz.dialer.navigation.DialerApp
 import com.yaz.dialer.ui.theme.DialerSurface
 import org.koin.android.ext.android.inject
 
 /**
- * The main screen. It also answers the dial intents (a tel: link, the
- * phone button of another app, Add call during a call): the dialpad opens
- * with the number in it.
+ * The main screen. It also answers the dial intents (a tel: link, a
+ * contact's number, the phone button of another app, Add call during a
+ * call): the dialpad opens with the number in it.
  */
 class MainActivity : ComponentActivity() {
 
@@ -31,7 +36,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // Only on a real launch: a recreated activity already took it.
-        if (savedInstanceState == null) receive(intent)
+        if (savedInstanceState == null) onHandleIntent(intent)
         setContent {
             DialerSurface { DialerApp() }
         }
@@ -42,28 +47,66 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        receive(intent)
+        onHandleIntent(intent)
     }
 
-    private fun receive(intent: Intent?) {
-        when (intent?.action) {
-            Intent.ACTION_VIEW if intent.type == CallLog.Calls.CONTENT_TYPE -> dial.showRecents()
-            DialRequests.ACTION_SHOW_NUMBER ->
-                dial.showNumber(
-                    DialRequests.fromLink(intent.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart),
-                    outside = referrer?.host != packageName
-                )
-            Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
-                // A link only fills the dialpad, never calls nor runs a code
-                // by itself: the user reads it and presses Call. Kept to what
-                // can be dialled, and to a sane length.
-                dial.open(
-                    DialRequests.fromLink(intent.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart),
-                    outside = referrer?.host != packageName
-                )
+    // LineageOS Dialer's onHandleIntent (Apache-2.0, The Android Open Source Project): the call log's content type opens
+    // the history (Recents: no voicemail tab here), a dial or add call intent shows the dialpad, which grabs the intent
+    // and fills its digits (configureScreenFromIntent, off the main thread since a contact's number is a query of
+    // outside data); anything else (the headset's CALL_BUTTON, TOUCH_DIALER, RECENT_CALLS) shows the app as it was.
+    // A link only fills the dialpad, never calls nor runs a code by itself: the user reads it and presses Call. Kept to
+    // what can be dialled, and to a sane length (DialRequests.fromLink).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#onHandleIntent
+    // not ported: isShowTabIntent, getTabFromIntent (the model's own ACTION_SHOW_TAB, which nothing of ours sends)
+    // not ported: lastTabController, selectTab (the pager keeps the tab it is on), markAllNewVoicemailsAsOld (its
+    // EXTRA_CLEAR_NEW_VOICEMAILS comes from the model's own voicemail notification, which Dialer does not post)
+    // The number's page (SHOW_NUMBER) is the app's own action, kept beside the model's.
+    private fun onHandleIntent(intent: Intent) {
+        // Some important implementation notes:
+        //  1) Don't return early here in case the intent does contain extra data.
+        //  2) External intents should take priority over other intents (like Calls.CONTENT_TYPE).
+        val outside = referrer?.host != packageName
+        if (CallLog.Calls.CONTENT_TYPE == intent.type) {
+            // Voicemail content type intent and call log content type intent alike.
+            dial.showRecents()
+        } else if (DialRequests.ACTION_SHOW_NUMBER == intent.action) {
+            dial.showNumber(
+                DialRequests.fromLink(intent.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart),
+                outside = outside
+            )
+        }
+
+        if (isDialOrAddCallIntent(intent)) {
+            // Dialpad will grab the intent and populate the number
+            lifecycleScope.launch {
+                val digits = withContext(Dispatchers.IO) { configureScreenFromIntent(this@MainActivity, intent) }
+                dial.open(DialRequests.fromLink(digits), outside = outside)
             }
         }
     }
+}
+
+/**
+ * Returns true if the given intent is a Dial intent with data or an Add Call intent. LineageOS Dialer's
+ * isDialOrAddCallIntent (Apache-2.0).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#isDialOrAddCallIntent
+ */
+internal fun isDialOrAddCallIntent(intent: Intent?): Boolean {
+    if (intent == null) {
+        return false
+    }
+
+    if (Intent.ACTION_DIAL == intent.action) {
+        return true
+    }
+
+    if (Intent.ACTION_VIEW == intent.action) {
+        val data = intent.data
+        if (data != null && PhoneAccount.SCHEME_TEL == data.scheme) {
+            return true
+        }
+    }
+    return isAddCallMode(intent)
 }
 
 /**

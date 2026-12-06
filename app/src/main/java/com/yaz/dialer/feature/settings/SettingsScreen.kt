@@ -180,6 +180,8 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
     // Only where the country keeps ranges for sales calls.
     val country = remember { SalesCalls.country(context) }
     val salesHere = country in SalesCalls.countries
+    // Quick responses: shown when an activity answers the model's intent (Telecom's editor).
+    val quickResponseSettings = remember { canShowQuickResponseSettings(context) }
     // Store can be installed while the app is away, so both are read again when the app comes back.
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
     var present by remember { mutableStateOf(StoreLink.present(context)) }
@@ -295,6 +297,15 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 value = announceLabel(settings.announce), summary = announceLabel(settings.announce),
                 onClick = { dialog = OpenDialog.ANNOUNCE }
             ),
+            // LineageOS's quick responses preference, before its blocked numbers: Telecom's own editor of the texts a
+            // ringing call is declined with. Hidden when nothing answers its intent.
+            if (quickResponseSettings) {
+                SettingsActionTile(
+                    id = "quickResponses", name = "Quick responses", title = "Quick responses", icon = AppIcons.Message,
+                    value = "Android's texts", summary = "The texts a call is declined with",
+                    onClick = { open(context, quickResponseSettingsIntent()) }
+                )
+            } else null,
             SettingsActionTile(
                 id = "blocked", name = "Blocked numbers", title = "Blocked numbers", icon = AppIcons.Block,
                 value = "Android's list", summary = "The list Android keeps for every app",
@@ -620,6 +631,25 @@ private fun announceLabel(mode: AnnounceMode): String = when (mode) {
     AnnounceMode.HEADPHONES -> "With headphones only"
     AnnounceMode.ALWAYS -> "Always"
 }
+
+/**
+ * LineageOS Dialer's quick responses preference (Apache-2.0, The Android Open Source Project): its intent, Telecom's
+ * ACTION_SHOW_RESPOND_VIA_SMS_SETTINGS, the editor of the texts a ringing call is declined with. The model adds the
+ * preference whatever the phone; here the tile shows only when an activity resolves the intent (Intent's
+ * resolveActivity), as the app hides a button whose target is missing.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/settings/DialerSettingsActivity.java#onCreatePreferences
+ * not ported: displayOptions, soundSettings, callSettings, phoneAccountSettings, blockedCalls, addVoicemailSettings,
+ * accessibilitySettings (the tiles already in Settings' sections: Contacts tab's display options, Phone's ringtone, call
+ * settings, SIMs and accounts, voicemail and accessibility, Calls' blocked numbers), lookupSettings (no online caller
+ * lookup, by choice), setIconSpaceReserved (Preference's layout: the kit's tiles)
+ */
+internal fun quickResponseSettingsIntent(): Intent {
+    val quickResponseSettingsIntent = Intent(TelecomManager.ACTION_SHOW_RESPOND_VIA_SMS_SETTINGS)
+    return quickResponseSettingsIntent
+}
+
+internal fun canShowQuickResponseSettings(context: Context): Boolean =
+    quickResponseSettingsIntent().resolveActivity(context.packageManager) != null
 
 /** The first of these Android screens the phone has: newer ones first, the general one last. */
 private fun openFirst(context: Context, vararg actions: String) {

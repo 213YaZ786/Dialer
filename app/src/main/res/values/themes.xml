@@ -17,4 +17,19 @@
         <item name="android:windowMinWidthMinor">0%</item>
         <item name="android:windowCloseOnTouchOutside">false</item>
     </style>
+    <!-- A launcher shortcut's invisible window: LineageOS Dialer's CallContactsTheme (Apache-2.0), on the platform's
+         Material theme as the app's others (no AppCompat); only its number chooser shows.
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/shortcuts/res/values/themes.xml -->
+    <style name="CallContactsTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowFrame">@null</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>

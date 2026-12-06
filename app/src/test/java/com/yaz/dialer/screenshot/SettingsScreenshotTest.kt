@@ -1,13 +1,19 @@
 package com.yaz.dialer.screenshot
 
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
+import android.telecom.TelecomManager
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.feature.settings.SettingsScreen
 import com.yaz.dialer.navigation.ReadableScroll
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -23,6 +29,23 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = android.app.Application::class, sdk = [36])
 class SettingsScreenshotTest : ScreenshotBase() {
+
+    // Telecom's quick responses page, which every phone has (its RespondViaSmsSettings activity behind
+    // ACTION_SHOW_RESPOND_VIA_SMS_SETTINGS), so the Calls section shows its tile as on a phone (requests.md point 22).
+    // https://android.googlesource.com/platform/packages/services/Telecomm/+/refs/heads/main/AndroidManifest.xml
+    // Registered as Robolectric's ShadowPackageManagerTest registers an activity and its filter
+    // (addActivityIfNotPresent, addIntentFilterForActivity):
+    // https://github.com/robolectric/robolectric/blob/master/robolectric/src/test/java/org/robolectric/shadows/ShadowPackageManagerTest.java
+    @Before
+    fun telecomQuickResponses() {
+        val telecom = ComponentName("com.android.server.telecom", "com.android.server.telecom.RespondViaSmsSettings")
+        val packages = shadowOf(compose.activity.packageManager)
+        packages.addActivityIfNotPresent(telecom)
+        packages.addIntentFilterForActivity(
+            telecom,
+            IntentFilter(TelecomManager.ACTION_SHOW_RESPOND_VIA_SMS_SETTINGS).apply { addCategory(Intent.CATEGORY_DEFAULT) }
+        )
+    }
 
     // A row is found by its text: on a tablet the open section's name is on its row and on its page, so the first.
     private fun tap(text: String) {

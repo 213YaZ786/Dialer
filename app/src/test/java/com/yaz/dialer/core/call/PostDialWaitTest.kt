@@ -7,6 +7,7 @@ import android.telecom.Call
 import android.telecom.TelecomManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.dialer.core.shortcuts.awaitShortcutWork
 import com.yaz.dialer.data.settings.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -44,6 +46,12 @@ class PostDialWaitTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    // An outgoing call added reports the shortcut's usage on its own worker (CallList#onCallAdded): it ends inside the
+    // test, as IntelliJ's CoroutinesTestUtil waits for a scope's children (core/shortcuts' awaitShortcutWork).
+    // https://github.com/JetBrains/intellij-community/blob/master/platform/testFramework/src/com/intellij/testFramework/utils/coroutines/CoroutinesTestUtil.kt
+    @After
+    fun shortcutWorkEnds() = awaitShortcutWork()
 
     // What Telecom was told: each postDialContinue's proceed, in order.
     private val answers = mutableListOf<Boolean>()

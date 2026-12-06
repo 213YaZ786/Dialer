@@ -1252,6 +1252,112 @@ internal fun formatNumber(number: String?, numberE164: String?, countryIso: Stri
     return formattedNumber ?: number
 }
 
+// LineageOS's ADD_CALL_MODE_KEY: the extra the in-call screen's "Add call" sets on its dial intent.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#L134
+private const val ADD_CALL_MODE_KEY = "add_call_mode"
+
+/**
+ * Determines whether an add call operation is requested. LineageOS's isAddCallMode (Apache-2.0).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#isAddCallMode
+ */
+internal fun isAddCallMode(intent: Intent?): Boolean {
+    if (intent == null) {
+        return false
+    }
+    val action = intent.action
+    if (Intent.ACTION_DIAL == action || Intent.ACTION_VIEW == action) {
+        // see if we are "adding a call" from the InCallScreen; false by default.
+        return intent.getBooleanExtra(ADD_CALL_MODE_KEY, false)
+    } else {
+        return false
+    }
+}
+
+/**
+ * The digits a dial intent fills the dialpad with, null when it fills none. LineageOS's fillDigitsIfNecessary
+ * (Apache-2.0): a tel: number with its Unicode digits and keypad letters made digits; a contact's number (the data
+ * row of a person or a phone, Android's old contacts types) queried from the intent's URI, with the contacts'
+ * permission only. The model fills only from a new intent (firstLaunch, startedFromNewIntent): MainActivity calls
+ * this for a new intent alone. Called off the main thread: the URI is another app's, the query outside data.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#fillDigitsIfNecessary
+ * not ported: digitsFilledByIntent (the model's flag, read by nothing it keeps), setFormattedDigits (the dialpad puts
+ * the digits in itself, DialpadScreen's onCreateView, from the number DialRequests carries: the digits alone, so the
+ * query's NUMBER_KEY, the model's normalizedNumber, stays out)
+ * A provider that refuses the query or lacks its columns fills nothing, as a null cursor: the intent is another
+ * app's, and a dial intent only ever fills the dialpad.
+ */
+@Suppress("DEPRECATION")
+internal fun fillDigitsIfNecessary(context: Context, intent: Intent): String? {
+    val action = intent.action
+    if (Intent.ACTION_DIAL == action || Intent.ACTION_VIEW == action) {
+        val uri = intent.data
+        if (uri != null) {
+            if (PhoneAccount.SCHEME_TEL == uri.scheme) {
+                // Put the requested number into the input area
+                val data = uri.schemeSpecificPart
+                val converted = PhoneNumberUtils.convertKeypadLettersToDigits(
+                    PhoneNumberUtils.replaceUnicodeDigits(data)
+                )
+                return converted
+            } else {
+                if (!hasContactsReadPermissions(context)) {
+                    return null
+                }
+                val type = intent.type
+                if (android.provider.Contacts.People.CONTENT_ITEM_TYPE == type ||
+                    android.provider.Contacts.Phones.CONTENT_ITEM_TYPE == type
+                ) {
+                    // Query the phone number
+                    val c = try {
+                        context.contentResolver.query(
+                            uri,
+                            arrayOf(
+                                android.provider.Contacts.PhonesColumns.NUMBER,
+                                android.provider.Contacts.PhonesColumns.NUMBER_KEY
+                            ),
+                            null,
+                            null,
+                            null
+                        )
+                    } catch (e: RuntimeException) {
+                        null
+                    }
+                    if (c != null) {
+                        c.use {
+                            if (runCatching { c.moveToFirst() }.getOrDefault(false)) {
+                                // Put the number into the input area
+                                return runCatching { c.getString(0) }.getOrNull()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return null
+}
+
+/**
+ * The digits a new intent opens the dialpad with. LineageOS's configureScreenFromIntent (Apache-2.0): "Add call"
+ * shows the dialpad as it is, else the intent fills the digits when it holds a number.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#configureScreenFromIntent
+ * not ported: isLayoutReady (the dialpad takes the number whenever it shows, through DialRequests), showDialpadChooser,
+ * isPhoneInUse, setStartedFromNewIntent (the model's "return to call" chooser: while a call goes on the dialpad shows
+ * the call island in its middle, the way back to the call)
+ */
+internal fun configureScreenFromIntent(context: Context, intent: Intent): String {
+    // If "Add call" was selected, show the dialpad instead of the dialpad chooser prompt
+    if (isAddCallMode(intent)) {
+        return EMPTY_NUMBER
+    }
+
+    // Don't show the chooser when called via onNewIntent() and phone number is present.
+    // i.e. User clicks a telephone link from gmail for example.
+    // In this case, we want to show the dialpad with the phone number.
+    val digitsFilled = fillDigitsIfNecessary(context, intent)
+    return digitsFilled ?: EMPTY_NUMBER
+}
+
 // The Paste pill shows while the clipboard holds text, read from its description alone (no clip read, so Android's
 // notice that the app pasted never shows for a look), with the MIME types TextView's canPasteAsPlainText reads: plain
 // text or HTML. Read again at ON_RESUME, when the window takes the focus (ClipboardService answers only the app in
@@ -1656,6 +1762,10 @@ internal fun shouldShowEmergencyCallWarning(context: Context): Boolean {
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#hasPermission
 private fun hasReadPhoneStatePermissions(context: Context): Boolean =
     hasPermission(context, Manifest.permission.READ_PHONE_STATE)
+
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#hasContactsReadPermissions
+private fun hasContactsReadPermissions(context: Context): Boolean =
+    hasPermission(context, Manifest.permission.READ_CONTACTS)
 
 internal fun hasPermission(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED

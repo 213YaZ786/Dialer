@@ -1,3 +1,14 @@
 <resources>
     <string name="app_name">Dialer</string>
+
+    <!-- The launcher shortcuts' words, LineageOS Dialer's (Apache-2.0, The Android Open Source Project), each notice
+         one line without a final period:
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/shortcuts/res/values/strings.xml
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/interactions/res/values/strings.xml -->
+    <string name="dialer_shortcut_add_contact_short">New contact</string>
+    <string name="dialer_shortcut_add_contact_long">New contact</string>
+    <string name="dialer_shortcut_disabled_message">Shortcut not working, drag to remove</string>
+    <string name="dialer_shortcut_contact_not_found_or_has_no_number">Contact no longer available</string>
+    <string name="dialer_shortcut_no_permissions">Cannot call without permissions</string>
+    <string name="call_disambig_title">Choose number</string>
 </resources>
