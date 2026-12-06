@@ -2,21 +2,25 @@ package com.yaz.dialer.feature.dialpad
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
+import android.net.Uri
+import android.telephony.PhoneNumberUtils
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.screenshot.ScreenshotBase
 import com.yaz.dialer.ui.theme.DialerTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,16 +29,20 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The dialpad's digits take a pasted number, filtered, and a key at the cursor. Written as androidx's
- * BasicTextFieldSemanticsTest pastes into a text field: the paste semantics action, then the field's untransformed
- * text (InputText) read from its semantics, here through the dialpad's own screen and Robolectric's clipboard.
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/androidDeviceTest/kotlin/androidx/compose/foundation/text/input/BasicTextFieldSemanticsTest.kt#semantics_paste
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/androidDeviceTest/kotlin/androidx/compose/foundation/text/input/BasicTextFieldSemanticsTest.kt#assertInputTextEquals
- * not ported: semantics_paste (its FakeClipboard and own TextFieldState; its steps are paste below)
+ * Requests.md point 32: the dialpad's digits are LineageOS's DigitsEditText, Android's real EditText, driven here
+ * through the dialpad's own screen. Paste is run as Android's text toolbar runs it, TextView's
+ * onTextContextMenuItem(android.R.id.paste), the way frameworks/base's TextViewTest runs Copy and Cut on a real
+ * TextView; what goes in is filtered by the model's UnicodeDialerKeyListener alone. The long press on the digits is
+ * left to Android (the model's onLongClick returns false), the keys and Delete act at the cursor (keyPressed's
+ * KeyEvent), and the Paste pill shows for text on the clipboard only.
+ * https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/tests/coretests/src/android/widget/TextViewTest.java#testCopyShouldNotThrowException
+ * The digits' grouping (DialerPhoneNumberFormattingTextWatcher) is made off the main thread and may be added after the
+ * screen settles: a number it groups is compared without its separators, and the texts edited at a cursor hold a
+ * pause, which keeps them ungrouped. The screen is ScreenshotBase's phone, so the call row with Delete is in the window.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = android.app.Application::class, sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "w411dp-h914dp-420dpi")
 class DialpadPasteTest : ScreenshotBase() {
 
     @Before
@@ -44,6 +52,8 @@ class DialpadPasteTest : ScreenshotBase() {
         )
     }
 
+    // The dialpad as the app shows it, with no people and no calls.
+    // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/tests/coretests/src/android/widget/TextViewTest.java#testCopyShouldNotThrowException
     private fun dialpad(initial: String = "") {
         compose.setContent {
             DialerTheme(darkTheme = false, dynamicColor = false) {
@@ -53,82 +63,176 @@ class DialpadPasteTest : ScreenshotBase() {
         compose.waitForIdle()
     }
 
-    // The digits: the screen's one field that takes text.
-    private fun digits(): SemanticsNodeInteraction = compose.onNode(hasSetTextAction())
+    // The digits widget, found among the activity's views (AndroidView holds it inside the Compose view), as the
+    // model's getDigitsWidget gives it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#getDigitsWidget
+    private fun digits(): DigitsEditText = find(compose.activity.window.decorView) ?: error("No digits shown")
 
+    private fun find(view: View): DigitsEditText? = when (view) {
+        is DigitsEditText -> view
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) }
+        else -> null
+    }
+
+    private val clipboard: ClipboardManager get() = compose.activity.getSystemService(ClipboardManager::class.java)
+
+    // Android's Paste, as TextViewTest runs a text toolbar item: onTextContextMenuItem on the real TextView.
+    // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/tests/coretests/src/android/widget/TextViewTest.java#testCutShouldNotThrowException
     private fun paste(text: String) {
-        compose.activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
-        digits().performSemanticsAction(SemanticsActions.PasteText)
+        clipboard.setPrimaryClip(ClipData.newPlainText("", text))
+        compose.runOnUiThread { digits().onTextContextMenuItem(android.R.id.paste) }
         compose.waitForIdle()
     }
 
-    private fun SemanticsNodeInteraction.assertInputTextEquals(value: String): SemanticsNodeInteraction =
-        assert(
-            SemanticsMatcher("${SemanticsProperties.InputText.name} = '$value'") {
-                it.config.getOrNull(SemanticsProperties.InputText)?.text.equals(value)
-            }
-        )
-
-    // A number copied with its label and its words: its digits and its + alone go in.
-    @Test
-    fun pastedLabelKeepsTheNumber() {
-        dialpad()
-        paste("Tel: +33 6 12 34 56 78 (mobile)")
-        digits().assertInputTextEquals("+33612345678")
+    // Digits already there and the cursor placed, as a tap places it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#handleDialButtonClickWithEmptyDigits
+    private fun typed(text: String, cursor: Int) {
+        compose.runOnUiThread {
+            digits().setText(text)
+            digits().setSelection(cursor)
+        }
+        compose.waitForIdle()
     }
 
-    // A number followed by its label alone: libphonenumber's findNumbers finds the number, so the label's letters are
-    // dropped, never read as a vanity number's (isAlphaNumber says yes to it: "mobile" would become 662453). As
-    // PhoneNumberMatcherTest's doTestFindInContext finds a number with words after it, its rawString the number.
-    // https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/test/com/google/i18n/phonenumbers/PhoneNumberMatcherTest.java#assertMatchProperties
+    private fun text(): String = digits().text.toString()
+
+    // A number goes in whole; the screen's number follows (Delete shows).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/UnicodeDialerKeyListener.java#UnicodeDialerKeyListener
     @Test
-    fun pastedNumberBeforeItsLabel() {
+    fun pastedNumberGoesIn() {
         dialpad()
-        paste("+33 6 12 34 56 78 (mobile)")
-        digits().assertInputTextEquals("+33612345678")
+        paste("0612345678")
+        assertEquals("0612345678", PhoneNumberUtils.stripSeparators(text()))
+        compose.onNode(hasContentDescription("Delete")).assertExists()
     }
 
-    // A conference number with its pauses and code, no word in it: kept whole, as the model keeps what it dials.
+    // A number copied with its spaces keeps them: DialerKeyListener accepts the space, and the grouping stops once a
+    // separator comes in.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/UnicodeDialerKeyListener.java#UnicodeDialerKeyListener
     @Test
-    fun pastedDialStringKeepsItsPauses() {
+    fun pastedSpacedNumberKeepsItsSpaces() {
         dialpad()
-        paste("+1 650 253 0000,,123456#")
-        digits().assertInputTextEquals("+16502530000,,123456#")
+        paste("+33 6 12 34 56 78")
+        assertEquals("+33 6 12 34 56 78", text())
     }
 
-    // The same among words: the number found, then its post-dial part (Android's extractPostDialPortion of the rest),
-    // the words around them dropped.
-    // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/telephony/java/android/telephony/PhoneNumberUtils.java#extractPostDialPortion
+    // Letters and a number: the letters become the digits of their keys, what DialerKeyListener refuses (the colon)
+    // goes, as the model does.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/UnicodeDialerKeyListener.java#UnicodeDialerKeyListener
     @Test
-    fun pastedDialInKeepsItsPauses() {
+    fun pastedLettersBecomeTheirKeys() {
         dialpad()
-        paste("Dial-in: +1 650 253 0000,,123456# (code)")
-        digits().assertInputTextEquals("+16502530000,,123456#")
+        paste("Tel: +33 6 12 34 56 78")
+        assertEquals("835 +33 6 12 34 56 78", text())
+    }
+
+    // Pauses, digits and a pound sign go in as they are.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/UnicodeDialerKeyListener.java#UnicodeDialerKeyListener
+    @Test
+    fun pastedPausesStay() {
+        dialpad()
+        paste(",,123#")
+        assertEquals(",,123#", text())
     }
 
     // Arabic-Indic digits become ASCII digits.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/UnicodeDialerKeyListener.java#UnicodeDialerKeyListener
     @Test
     fun pastedUnicodeDigits() {
         dialpad()
         paste("١٢٣")
-        digits().assertInputTextEquals("123")
+        assertEquals("123", PhoneNumberUtils.stripSeparators(text()))
     }
 
-    // A vanity number: no number found in it, so its letters become the digits of their keys.
+    // Pasted at a cursor in the middle: in its place, the rest kept.
+    // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/TextView.java#canPasteAsPlainText
     @Test
-    fun pastedVanityNumber() {
+    fun pastedAtTheCursor() {
         dialpad()
-        paste("1-800-FLOWERS")
-        digits().assertInputTextEquals("18003569377")
+        typed("0612,,34", 4)
+        paste("99")
+        assertEquals("061299,,34", text())
     }
 
-    // The cursor placed after "06": a 9 typed on the keys goes in there, not at the end.
+    // The Paste pill pastes through the same onTextContextMenuItem.
+    // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/TextView.java#canPasteAsPlainText
+    @Test
+    fun pillPastes() {
+        clipboard.setPrimaryClip(ClipData.newPlainText("", "0612345678"))
+        dialpad()
+        compose.onNodeWithText("Paste").performClick()
+        compose.waitForIdle()
+        assertEquals("0612345678", PhoneNumberUtils.stripSeparators(text()))
+    }
+
+    // The long press on the digits is not ours: the model's onLongClick shows the cursor and returns false, so
+    // Android's own long press (its text toolbar) goes on, empty or not.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onLongClick
+    @Test
+    fun longPressOnNoDigitsIsLeftToAndroid() {
+        dialpad()
+        val digits = digits()
+        assertTrue(digits.isLongClickable)
+        assertFalse(shadowOf(digits).onLongClickListener.onLongClick(digits))
+    }
+
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onLongClick
+    @Test
+    fun longPressOnDigitsShowsTheCursorAndIsLeftToAndroid() {
+        dialpad("0612345678")
+        val digits = digits()
+        assertFalse(digits.isCursorVisible)
+        assertFalse(shadowOf(digits).onLongClickListener.onLongClick(digits))
+        assertTrue(digits.isCursorVisible)
+    }
+
+    // A key goes in at the cursor: keyPressed hands its KeyEvent to the digits.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#keyPressed
     @Test
     fun keyGoesInAtTheCursor() {
-        dialpad("0612345678")
-        digits().performSemanticsAction(SemanticsActions.SetSelection) { it(2, 2, true) }
+        dialpad()
+        typed("0612,,34", 2)
         compose.onNode(hasContentDescription("9")).performTouchInput { click() }
         compose.waitForIdle()
-        digits().assertInputTextEquals("06912345678")
+        assertEquals("06912,,34", text())
+    }
+
+    // Delete takes the digit before the cursor (KEYCODE_DEL); held, it clears the digits.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onClick
+    @Test
+    fun deleteTakesTheDigitBeforeTheCursor() {
+        dialpad()
+        typed("0612,,34", 4)
+        compose.onNode(hasContentDescription("Delete")).performTouchInput { click() }
+        compose.waitForIdle()
+        assertEquals("061,,34", text())
+
+        compose.onNode(hasContentDescription("Delete")).performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertEquals("", text())
+    }
+
+    // The pill's condition: a text clip (plain or HTML) shows it; an image, or nothing, hides it, the change of clip
+    // read by the screen's listener.
+    // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/TextView.java#canPasteAsPlainText
+    @Test
+    fun pillShowsForTextOnly() {
+        clipboard.setPrimaryClip(ClipData.newPlainText("", "0612345678"))
+        assertTrue(canPasteAsPlainText(clipboard))
+        dialpad()
+        assertEquals(1, compose.onAllNodesWithText("Paste").fetchSemanticsNodes().size)
+
+        clipboard.setPrimaryClip(ClipData.newHtmlText("", "0612345678", "<b>0612345678</b>"))
+        assertTrue(canPasteAsPlainText(clipboard))
+
+        clipboard.setPrimaryClip(
+            ClipData(ClipDescription("", arrayOf("image/png")), ClipData.Item(Uri.parse("content://media/external/images/media/1")))
+        )
+        assertFalse(canPasteAsPlainText(clipboard))
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText("Paste").fetchSemanticsNodes().size)
+
+        clipboard.clearPrimaryClip()
+        assertFalse(canPasteAsPlainText(clipboard))
     }
 }

@@ -1,7 +1,7 @@
 package com.yaz.dialer.feature.dialpad
 
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.ui.text.TextRange
+import android.widget.EditText
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -30,8 +30,16 @@ class LastNumberDialedTest {
     private val placed = mutableListOf<String>()
     private var refused = 0
 
-    private fun press(redial: LastNumberDialed, digits: TextFieldState) =
+    private fun press(redial: LastNumberDialed, digits: EditText) =
         redial.handleDialButtonPressed(digits, call = { placed += it }, playTone = { refused++ })
+
+    // The digits as the model's onCreateView sets them up: Android's EditText with UnicodeDialerKeyListener.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onCreateView
+    private fun editText(text: String = ""): EditText =
+        EditText(ApplicationProvider.getApplicationContext()).apply {
+            keyListener = UnicodeDialerKeyListener.INSTANCE
+            setText(text)
+        }
 
     private fun queried(lastOutgoingCall: String, allowed: Boolean = true): LastNumberDialed {
         val redial = LastNumberDialed(hasCallLogReadPermissions = { allowed }, getLastOutgoingCall = { lastOutgoingCall })
@@ -42,11 +50,12 @@ class LastNumberDialedTest {
     @Test
     fun theLastNumberFillsTheDigitsWithTheCursorAtTheirEndThenASecondPressCallsIt() {
         val redial = queried("+33612345678")
-        val digits = TextFieldState()
+        val digits = editText()
 
         press(redial, digits)
         assertEquals("+33612345678", digits.text.toString())
-        assertEquals(TextRange("+33612345678".length), digits.selection)
+        assertEquals("+33612345678".length, digits.selectionStart)
+        assertEquals("+33612345678".length, digits.selectionEnd)
         assertTrue(placed.isEmpty())
         assertEquals(0, refused)
 
@@ -58,7 +67,7 @@ class LastNumberDialedTest {
     @Test
     fun noLastNumberRefuses() {
         val redial = queried("")
-        val digits = TextFieldState()
+        val digits = editText()
 
         press(redial, digits)
         assertEquals("", digits.text.toString())
@@ -69,7 +78,7 @@ class LastNumberDialedTest {
     @Test
     fun beforeTheQueryIsBackItRefuses() {
         val redial = LastNumberDialed(hasCallLogReadPermissions = { true }, getLastOutgoingCall = { "+33612345678" })
-        val digits = TextFieldState()
+        val digits = editText()
 
         press(redial, digits)
         assertEquals("", digits.text.toString())
@@ -81,7 +90,7 @@ class LastNumberDialedTest {
         var read = false
         val redial = LastNumberDialed(hasCallLogReadPermissions = { false }, getLastOutgoingCall = { read = true; "+33612345678" })
         runBlocking { redial.queryLastOutgoingCall() }
-        val digits = TextFieldState()
+        val digits = editText()
 
         press(redial, digits)
         assertFalse(read)
@@ -94,7 +103,7 @@ class LastNumberDialedTest {
         val redial = LastNumberDialed(hasCallLogReadPermissions = { true }, getLastOutgoingCall = { throw SecurityException() })
         runBlocking { redial.queryLastOutgoingCall() }
 
-        press(redial, TextFieldState())
+        press(redial, editText())
         assertEquals(1, refused)
     }
 
@@ -116,14 +125,14 @@ class LastNumberDialedTest {
         runBlocking { redial.queryLastOutgoingCall() }
         assertEquals("", redial.lastNumberDialed)
 
-        press(redial, TextFieldState())
+        press(redial, editText())
         assertEquals(1, refused)
     }
 
     @Test
     fun typedDigitsAreCalledAsBefore() {
         val redial = queried("+33612345678")
-        val digits = TextFieldState("0697541234")
+        val digits = editText("0697541234")
 
         press(redial, digits)
         assertEquals(listOf("0697541234"), placed)

@@ -1,7 +1,6 @@
 package com.yaz.dialer.feature.dialpad
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -20,22 +19,29 @@ import android.content.pm.PackageManager
 import android.os.PersistableBundle
 import android.provider.CallLog
 import android.telephony.CarrierConfigManager
+import android.telephony.PhoneNumberFormattingTextWatcher
 import android.telephony.PhoneNumberUtils
 import android.telephony.ServiceState
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
+import android.text.Editable
+import android.text.Selection
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.text.method.DialerKeyListener
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.widget.EditText
 import androidx.core.content.ContextCompat
-import android.view.textclassifier.TextClassifier
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,68 +65,47 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.OutputTransformation
-import androidx.compose.foundation.text.input.TextFieldBuffer
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.delete
-import androidx.compose.foundation.text.input.forEachChangeReversed
-import androidx.compose.foundation.text.input.insert
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.resolveAsTypeface
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.google.i18n.phonenumbers.PhoneNumberUtil
 import com.yaz.dialer.core.call.Dialing
 import com.yaz.dialer.core.dial.KeyTones
 import com.yaz.dialer.core.dial.T9
@@ -152,6 +137,8 @@ import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
 import org.koin.compose.koinInject
+import java.util.Locale
+import java.util.regex.Pattern
 
 /**
  * Typing a number: the twelve glass keys, the number as it will be dialled,
@@ -170,20 +157,26 @@ fun DialpadScreen(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val book: PhoneBook = koinInject()
-    // The digits as LineageOS Dialer's DigitsEditText holds them (Apache-2.0): a text the keys write into at its
-    // cursor, read by the screen as the number. The number the dialpad opens with goes in as fillDigitsIfNecessary
-    // puts a dial intent's number: its Unicode digits and keypad letters made digits.
+    // The country the app reads numbers in (the network's, else the language's), the model's getCurrentCountryIso:
+    // the digits grouped as it writes them.
+    val iso = remember { Numbers.countryIso(context) }
+    // The number the dialpad opens with goes in as fillDigitsIfNecessary puts a dial intent's number: its Unicode
+    // digits and keypad letters made digits, then put in the digits by setFormattedDigits (onCreateView below).
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/dialer/dialpadview/DialpadFragment.java#fillDigitsIfNecessary
     fun fillDigitsIfNecessary(data: String): String =
         PhoneNumberUtils.convertKeypadLettersToDigits(PhoneNumberUtils.replaceUnicodeDigits(data))
-    val digits = rememberSaveable(initial, saver = TextFieldState.Saver) { TextFieldState(fillDigitsIfNecessary(initial)) }
-    val number by remember(digits) { derivedStateOf { digits.text.toString() } }
-    // The country the app reads numbers in (the network's, else the language's): the digits grouped as it writes
-    // them, and a pasted text searched for a number of it.
-    val iso = remember { Numbers.countryIso(context) }
-    val keyListener = remember(iso) { UnicodeDialerKeyListener(iso) }
-    // The cursor shows at a tap on the digits and hides at their end (onClick, keyPressed and afterTextChanged below).
-    var cursorVisible by remember { mutableStateOf(false) }
+    // The digits' text as the model's afterTextChanged hands it to its dialpadQueryListener: the number the screen
+    // reads (the matches, the place, the eggs, Delete). Saved with the screen, so a digits widget made again (the
+    // layout turned wide, the activity made again) is filled back from it, as the model's freezesText keeps it.
+    var number by rememberSaveable(initial) { mutableStateOf(fillDigitsIfNecessary(initial)) }
+    // Whether the digits were filled once (setFormattedDigits); a widget made again gets the text back as it was.
+    var digitsFilled by rememberSaveable(initial) { mutableStateOf(false) }
+    // The number without its separators, as the model's SpecialCharSequenceMgr reads the digits (stripSeparators):
+    // what the place, the emergency line and the eggs compare.
+    val dialString = PhoneNumberUtils.stripSeparators(number).orEmpty()
+    // The digits widget, LineageOS's DigitsEditText (the model's dialpadView.getDigits(), its getDigitsWidget()): made
+    // by the field's factory (onCreateView below), null while none is shown.
+    var digitsWidget by remember { mutableStateOf<DigitsEditText?>(null) }
 
     val tones = remember { KeyTones(context) }
     DisposableEffect(Unit) { onDispose { tones.release() } }
@@ -300,13 +293,23 @@ fun DialpadScreen(
 
     // The easter eggs: what is typed (1876, 76253, 555-01xx), and the key a held # lights.
     var egg by remember { mutableStateOf<DialEgg?>(null) }
-    LaunchedEffect(number) { eggFor(number)?.let { egg = it } }
+    LaunchedEffect(dialString) { eggFor(dialString)?.let { egg = it } }
     var lit by remember { mutableStateOf<Char?>(null) }
     val eggScope = androidx.compose.runtime.rememberCoroutineScope()
     var wide by remember { mutableStateOf(false) }
+
+    // LineageOS's clearDialpad: the digits emptied.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#clearDialpad
+    fun clearDialpad() {
+        val digits = digitsWidget
+        if (digits != null) {
+            digits.text.clear()
+        }
+    }
+
     val suggestions: @Composable (Modifier) -> Unit = { modifier ->
         val shownEgg = egg
-        if (shownEgg == DialEgg.SNAKE) EggStage(shownEgg, onDone = { egg = null; digits.clearText() })
+        if (shownEgg == DialEgg.SNAKE) EggStage(shownEgg, onDone = { egg = null; clearDialpad() })
         if (shownEgg != null && shownEgg != DialEgg.SNAKE) EggStage(shownEgg, onDone = { egg = null }, modifier = modifier)
         else Suggestions(
             typed = number,
@@ -319,129 +322,359 @@ fun DialpadScreen(
             modifier = modifier
         )
     }
-    // The keys write at the cursor, as DialpadFragment's keyPressed hands each key to the digits' onKeyDown
-    // (Apache-2.0): the key's tone (none for + , ; as its switch), the key in place of the selection, or for Delete
-    // the selection or the digit before the cursor taken out; a cursor left at the end of the text hides. With no
-    // cursor placed, the selection is the end: the keys add there.
-    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/dialer/dialpadview/DialpadFragment.java#keyPressed
-    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/dialer/dialpadview/DialpadFragment.java#removePreviousDigitIfPossible
-    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/dialer/dialpadview/DialpadFragment.java#afterTextChanged
-    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onClick
-    // Its getTranslationY check (the fragment sliding) and performHapticFeedback are left out: the dialpad is a page
-    // of its own and GlassKeypad buzzes each key.
-    fun keyPressed(keyCode: Char) {
-        tones.start(keyCode)
-        digits.edit {
-            when {
-                keyCode != KEYCODE_DEL -> replace(selection.min, selection.max, keyCode.toString())
-                !selection.collapsed -> delete(selection.min, selection.max)
-                selection.min > 0 -> delete(selection.min - 1, selection.min)
-            }
+    // LineageOS's keyPressed (Apache-2.0): the key's tone, then the key handed to the digits' onKeyDown as a KeyEvent,
+    // so their key listener writes it at the cursor in place of the selection, and Delete (KEYCODE_DEL) takes the
+    // selection or the digit before the cursor; a cursor left at the end of the text hides.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#keyPressed
+    // Its getView() check is the digits widget's (none shown, no key goes in). Its getTranslationY check (the fragment
+    // sliding) and performHapticFeedback are left out: the dialpad is a page of its own and GlassKeypad buzzes each
+    // key. Its playTone(TONE_DTMF_n, TONE_LENGTH_INFINITE) is KeyTones' start, which plays until the key goes up.
+    fun keyPressed(keyCode: Int) {
+        val digits = digitsWidget ?: return
+        when (keyCode) {
+            KeyEvent.KEYCODE_1 -> tones.start('1')
+            KeyEvent.KEYCODE_2 -> tones.start('2')
+            KeyEvent.KEYCODE_3 -> tones.start('3')
+            KeyEvent.KEYCODE_4 -> tones.start('4')
+            KeyEvent.KEYCODE_5 -> tones.start('5')
+            KeyEvent.KEYCODE_6 -> tones.start('6')
+            KeyEvent.KEYCODE_7 -> tones.start('7')
+            KeyEvent.KEYCODE_8 -> tones.start('8')
+            KeyEvent.KEYCODE_9 -> tones.start('9')
+            KeyEvent.KEYCODE_0 -> tones.start('0')
+            KeyEvent.KEYCODE_POUND -> tones.start('#')
+            KeyEvent.KEYCODE_STAR -> tones.start('*')
+            else -> {}
         }
+
+        val event = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+        digits.onKeyDown(keyCode, event)
+
         // If the cursor is at the end of the text we hide it.
-        val length = digits.text.length
-        if (length == digits.selection.start && length == digits.selection.end) {
-            cursorVisible = false
+        val length = digits.length()
+        if (length == digits.selectionStart && length == digits.selectionEnd) {
+            digits.isCursorVisible = false
         }
     }
 
-    // A held key stands for its other character: the digit just before the cursor goes when it is the held key's,
-    // once, for the one digit the key put in when it went down.
+    // LineageOS's onPressed: a key gone down, by its view, typed through keyPressed; a key gone up stops its tone. The
+    // view is GlassKeypad's key, by its character; GlassKeypad's release does not say which key (null here).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onPressed
+    // not ported: pressedDialpadKeys (GlassKeypad reports a release without its key, and a long press only while its
+    // key is held by touch: the tone stops at each release)
+    fun onPressed(view: Char?, pressed: Boolean) {
+        if (pressed) {
+            when (view) {
+                '1' -> keyPressed(KeyEvent.KEYCODE_1)
+                '2' -> keyPressed(KeyEvent.KEYCODE_2)
+                '3' -> keyPressed(KeyEvent.KEYCODE_3)
+                '4' -> keyPressed(KeyEvent.KEYCODE_4)
+                '5' -> keyPressed(KeyEvent.KEYCODE_5)
+                '6' -> keyPressed(KeyEvent.KEYCODE_6)
+                '7' -> keyPressed(KeyEvent.KEYCODE_7)
+                '8' -> keyPressed(KeyEvent.KEYCODE_8)
+                '9' -> keyPressed(KeyEvent.KEYCODE_9)
+                '0' -> keyPressed(KeyEvent.KEYCODE_0)
+                '#' -> keyPressed(KeyEvent.KEYCODE_POUND)
+                '*' -> keyPressed(KeyEvent.KEYCODE_STAR)
+                else -> {}
+            }
+        } else {
+            tones.stop()
+        }
+    }
+
+    // LineageOS's removePreviousDigitIfPossible: the digit just before the cursor taken out, iff the cursor is not at
+    // index 0 and that digit is the one given.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#removePreviousDigitIfPossible
     fun removePreviousDigitIfPossible(digit: Char) {
-        val currentPosition = digits.selection.start
+        val digits = digitsWidget ?: return
+        val currentPosition = digits.selectionStart
         if (currentPosition > 0 && digit == digits.text[currentPosition - 1]) {
-            digits.edit {
-                selection = TextRange(currentPosition)
-                delete(currentPosition - 1, currentPosition)
+            digits.setSelection(currentPosition)
+            digits.text.delete(currentPosition - 1, currentPosition)
+        }
+    }
+
+    // LineageOS's isDigitsEmpty: true if the widget with the phone number digits is empty.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#isDigitsEmpty
+    fun isDigitsEmpty(): Boolean = (digitsWidget?.length() ?: 0) == 0
+
+    // The model's handleDialButtonPressed on the digits widget (LastNumberDialed below).
+    fun handleDialButtonPressed() {
+        val digits = digitsWidget ?: return
+        redial.handleDialButtonPressed(digits, call = { call(it) }, playTone = { haptics.reject() })
+    }
+
+    // LineageOS's onClick: the call button calls (handleDialButtonPressed, after its haptic), Delete takes the digit
+    // before the cursor (keyPressed(KEYCODE_DEL)), a tap on the digits shows the cursor once there are digits. The
+    // view by its id, R.id.*: DIAL_BUTTON, DELETE_BUTTON and DIGITS below.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onClick
+    // Its performHapticFeedback(VIRTUAL_KEY) is the app's haptics.tick().
+    // not ported: overflowPopupMenu (its dialpad_overflow branch: the dialpad's menu is point 18)
+    fun onClick(view: Char) {
+        val resId = view
+        if (resId == DIAL_BUTTON) {
+            haptics.tick()
+            handleDialButtonPressed()
+        } else if (resId == DELETE_BUTTON) {
+            keyPressed(KeyEvent.KEYCODE_DEL)
+        } else if (resId == DIGITS) {
+            if (!isDigitsEmpty()) {
+                digitsWidget?.isCursorVisible = true
             }
         }
     }
 
-    fun isDigitsEmpty(): Boolean = digits.text.isEmpty()
-
-    // The digits emptied hide the cursor; the matches (its query listener) and Delete (updateDeleteButtonEnabledState)
-    // follow the number by themselves. Its SpecialCharSequenceMgr.handleChars at every change is left out: a code
-    // runs only when typed (onKey below).
-    fun afterTextChanged(input: CharSequence) {
-        if (input.isEmpty()) {
-            cursorVisible = false
+    // LineageOS's onLongClick: Delete held clears the digits; 1 held with no digits, "1" or "11" calls the voicemail,
+    // those 1s taken out first; 0 held takes out the 0s it put in and types +; the digits held show the cursor and
+    // return false, so the long press goes on to Android's own (TextView's text toolbar: Paste with text on the
+    // clipboard, Cut, Copy and Select all with digits). Other views: false.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onLongClick
+    // Its voicemail call is the app's voicemail() (Dialing.voicemail, Telecom's own call to the voicemail, which
+    // chooses the SIM and refuses without service).
+    // not ported: getSubscriptionPhoneAccounts, getDefaultOutgoingPhoneAccount, isVoicemailAvailable, ErrorDialogFragment
+    // (the SIM choice and the airplane mode and not ready dialogs: Telecom's own for the voicemail call)
+    // not ported: pressedDialpadKeys (GlassKeypad calls a long press only while its key is held by touch)
+    fun onLongClick(view: Char): Boolean {
+        val digits = digitsWidget ?: return false
+        val id = view
+        if (id == DELETE_BUTTON) {
+            digits.text.clear()
+            return true
+        } else if (id == '1') {
+            // For non-talkback users: check for empty
+            // For linear navigation users: check for "1"
+            // For explore by touch users: check for "11"
+            if (isDigitsEmpty() ||
+                TextUtils.equals(digits.text, "1") ||
+                TextUtils.equals(digits.text, "11")
+            ) {
+                // We'll try to initiate voicemail and thus we want to remove irrelevant string.
+                removePreviousDigitIfPossible('1')
+                removePreviousDigitIfPossible('1')
+                voicemail()
+                return true
+            }
+            return false
+        } else if (id == '0') {
+            // The zero key is held by touch: remove the '0' that was input when the key was first pressed.
+            removePreviousDigitIfPossible('0')
+            removePreviousDigitIfPossible('0')
+            keyPressed(KeyEvent.KEYCODE_PLUS)
+            tones.stop()
+            return true
+        } else if (id == DIGITS) {
+            digits.isCursorVisible = true
+            return false
         }
+        return false
     }
-    LaunchedEffect(number) { afterTextChanged(number) }
 
-    // A tap on the digits shows the cursor once there are digits.
-    fun onClick() {
-        if (!isDigitsEmpty()) {
-            cursorVisible = true
+    // The digits' look from the theme: the type scale's displaySmall for the model's dialpad_digits_text_size, its
+    // typeface for the model's body font (textStyle normal), the content colour for its dialpad_text_color; the
+    // model's dialpad_digits_text_min_size (24sp) and the row's dialpad_digits_height (60dp), its minimum height here.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/values/dimens.xml#L23
+    val digitsStyle = MaterialTheme.typography.displaySmall
+    val density = LocalDensity.current
+    val digitsTextSize = with(density) { digitsStyle.fontSize.toPx() }
+    val digitsMinTextSize = with(density) { 24.sp.toPx() }
+    val digitsHeight = with(density) { 60.dp.roundToPx() }
+    val digitsTextColor = digitsStyle.color.takeOrElse { LocalContentColor.current }
+    val digitsTypeface by LocalFontFamilyResolver.current.resolveAsTypeface(
+        digitsStyle.fontFamily, digitsStyle.fontWeight ?: FontWeight.Normal
+    )
+    val formatterScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    // DialpadView's setCanDigitsBeEdited, the digits' part: clickable, long clickable, focusable in touch mode, the
+    // cursor hidden.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadView.java#setCanDigitsBeEdited
+    // not ported: deleteButton, overflowMenuButton (their visibility: Keys' Delete shows with digits, no menu yet)
+    fun setCanDigitsBeEdited(digits: EditText, canBeEdited: Boolean) {
+        digits.isClickable = canBeEdited
+        digits.isLongClickable = canBeEdited
+        digits.isFocusableInTouchMode = canBeEdited
+        digits.isCursorVisible = false
+    }
+
+    // LineageOS's onCreateView, the digits' part: the widget dialpad_view_unthemed.xml's DigitsEditText inflates (its
+    // attributes set here), made editable (setCanDigitsBeEdited(true)), then its key listener (UnicodeDialerKeyListener:
+    // TextView makes it a filter of the text, so what is typed and what is pasted go through it alike), its click and
+    // long click listeners, the TextWatcher, no elegant text height, the as-you-type grouping made off the main thread
+    // (onCreate's InitPhoneNumberFormattingTextWatcherWorker, added on success), the cursor hidden; then the number
+    // put in by setFormattedDigits, as the model puts a dial intent's.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onCreateView
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad_view_unthemed.xml#L122-L141
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#beforeTextChanged
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onTextChanged
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#afterTextChanged
+    // The XML's background (transparent) never brings the platform EditText's padding, so it is set to none; its
+    // textSize and resizing_text_min_size are DigitsEditText's constructor values.
+    // not ported: onKey (a hardware keyboard's Enter, point 27: it answers the key's down and its up, and between them
+    // the model's call clears the digits while ours keep them as the dialpad slides away: a second call)
+    // not ported: configureKeypadListeners, getDeleteButton, dialpadChooser, FloatingActionButtonController (GlassKeypad,
+    // the Delete button and GlassCallButton are Compose's), MotorolaUtils (a Motorola carrier's switch off the grouping)
+    // not ported: invalidateOptionsMenu, updateMenuOverflowButton (no overflow menu yet: point 18),
+    // updateDeleteButtonEnabledState (Delete follows the number), SpecialCharSequenceMgr (afterTextChanged's codes: a
+    // code runs only when typed, onKey of Keys below, never from a paste or a link), digitsFilledByIntent (its flag)
+    fun onCreateView(context: Context): DigitsEditText {
+        val digits = DigitsEditText(context, digitsTextSize, digitsMinTextSize)
+        digitsWidget = digits
+        // dialpad_view_unthemed.xml's DigitsEditText.
+        digits.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        digits.setPadding(0, 0, 0, 0)
+        digits.isCursorVisible = false
+        digits.isFocusableInTouchMode = true
+        digits.freezesText = true
+        digits.gravity = Gravity.CENTER
+        digits.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        digits.maxLines = 1
+        digits.setHorizontallyScrolling(true)
+        digits.isSingleLine = true
+        digits.textCursorDrawable = null
+        digits.minHeight = digitsHeight
+        setCanDigitsBeEdited(digits, true)
+
+        digits.keyListener = UnicodeDialerKeyListener.INSTANCE
+        digits.setOnClickListener { onClick(DIGITS) }
+        digits.setOnLongClickListener { onLongClick(DIGITS) }
+        val textWatcher = object : TextWatcher {
+            private var wasEmptyBeforeTextChange = false
+
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
+                wasEmptyBeforeTextChange = TextUtils.isEmpty(s)
+            }
+
+            override fun onTextChanged(input: CharSequence, start: Int, before: Int, changeCount: Int) {
+                if (wasEmptyBeforeTextChange != TextUtils.isEmpty(input)) {
+                    updateDialpadHint()
+                }
+
+                // DTMF Tones do not need to be played here any longer -
+                // the DTMF dialer handles that functionality now.
+            }
+
+            override fun afterTextChanged(input: Editable) {
+                if (isDigitsEmpty()) {
+                    digits.isCursorVisible = false
+                }
+
+                // Its dialpadQueryListener.onDialpadQueryChanged: the screen's number.
+                number = input.toString()
+            }
+        }
+        digits.addTextChangedListener(textWatcher)
+        digits.isElegantTextHeight = false
+
+        formatterScope.launch {
+            val watcher = withContext(Dispatchers.Default) { InitPhoneNumberFormattingTextWatcherWorker.doInBackground(iso) }
+            digits.addTextChangedListener(watcher)
+        }
+
+        digits.isCursorVisible = false
+
+        // LineageOS's setFormattedDigits: sets formatted digits to digits field.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#setFormattedDigits
+        fun setFormattedDigits(data: String, normalizedNumber: String?) {
+            val formatted = getFormattedDigits(data, normalizedNumber, iso)
+            if (!TextUtils.isEmpty(formatted)) {
+                val editable = digits.text
+                editable.replace(0, editable.length, formatted)
+                // for some reason this isn't getting called in the digits.replace call above..
+                // but in any case, this will make sure the background drawable looks right
+                textWatcher.afterTextChanged(editable)
+            }
+        }
+        if (!digitsFilled) {
+            setFormattedDigits(number, null)
+            digitsFilled = true
+        } else {
+            // TextView's onRestoreInstanceState for its freezesText: the text set back as it was, the cursor at its
+            // end (setText leaves it at the start).
+            // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/TextView.java#onRestoreInstanceState
+            // not ported: onRestoreInstanceState (TextView's own: the widget has no id to save under, its steps here)
+            digits.setText(number)
+            digits.setSelection(digits.text.length)
+        }
+        return digits
+    }
+
+    // The digits: the model's DigitsEditText in Compose's AndroidView, as androidx's AndroidViewWithReleaseSample hosts
+    // a view: made once by its factory (onCreateView), its theme's look set by update, let go by onRelease. A new
+    // number to open with (`initial`) makes a new one, as the model fills its digits from each new intent.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/samples/src/main/java/androidx/compose/ui/samples/AndroidViewSample.kt#AndroidViewWithReleaseSample
+    // not ported: AndroidViewWithReleaseSample, LifecycleAwareView (the sample's own composable and view)
+    val field: @Composable () -> Unit = {
+        key(initial) {
+            AndroidView(
+                factory = { context -> onCreateView(context) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter),
+                update = { view ->
+                    view.setTextColor(digitsTextColor.toArgb())
+                    view.typeface = digitsTypeface
+                    // updateDialpadHint's digits.setContentDescription(hint), null otherwise.
+                    view.contentDescription = digitsContentDescription
+                },
+                onRelease = { view ->
+                    if (digitsWidget === view) digitsWidget = null
+                }
+            )
         }
     }
 
     val keys: @Composable () -> Unit = {
         Keys(
-            digits = digits,
+            field = field,
             number = number,
-            iso = iso,
-            keyListener = keyListener,
-            cursorVisible = cursorVisible,
-            digitsContentDescription = digitsContentDescription,
+            dialString = dialString,
             lit = lit,
             onKey = { key ->
-                keyPressed(key)
+                onPressed(key, true)
                 // As on every phone, a code works the moment it is typed.
                 if (key == '#' || key == '*') {
-                    if (Dialing.special(context, number)) digits.clearText()
+                    if (Dialing.special(context, number)) clearDialpad()
                 }
             },
-            onKeyUp = { tones.stop() },
+            onKeyUp = { onPressed(null, false) },
             onHeld = { key ->
-                // The key already went in when it went down; held, it
-                // stands for something else in its place.
-                when {
-                    key == '0' -> {
-                        removePreviousDigitIfPossible('0')
-                        keyPressed('+')
-                    }
+                // The model's long presses first (1 and 0), then the app's own: the key already went in when it went
+                // down; held, it stands for something else in its place.
+                onLongClick(key) || when {
                     key == '*' -> {
                         removePreviousDigitIfPossible('*')
-                        keyPressed(',')
+                        keyPressed(KeyEvent.KEYCODE_COMMA)
+                        true
                     }
                     // Held alone, # plays the Gran Vals on the keys.
-                    key == '#' && number == "#" && lit == null -> {
-                        digits.clearText()
+                    key == '#' && TextUtils.equals(digitsWidget?.text, "#") && lit == null -> {
+                        clearDialpad()
                         eggScope.launch { GranVals.play { lit = it } }
+                        true
                     }
                     key == '#' -> {
                         removePreviousDigitIfPossible('#')
-                        keyPressed(';')
+                        keyPressed(KeyEvent.KEYCODE_SEMICOLON)
+                        true
                     }
-                    key == '1' && number == "1" -> {
-                        digits.clearText()
-                        voicemail()
-                    }
-                    key in '2'..'9' && number == key.toString() -> {
-                        digits.clearText()
+                    key in '2'..'9' && TextUtils.equals(digitsWidget?.text, key.toString()) -> {
+                        clearDialpad()
                         val digit = key - '0'
                         val target = settings.current.speedDial[digit]
                         if (target != null) place { Dialing.call(context, target) } else assigning = digit
+                        true
                     }
-                    else -> return@Keys false
-                }
-                true
-            },
-            onClick = { onClick() },
-            // Paste as the field's toolbar pastes (TextFieldSelectionState's pasteAsPlainText): the clipboard's text in
-            // place of the selection, through the digits' filter.
-            onPaste = {
-                paste(context)?.let { pasted ->
-                    digits.edit { replace(selection.min, selection.max, keyListener.filter(pasted)) }
+                    else -> false
                 }
             },
+            // The pill pastes as the digits' own toolbar does: TextView's onTextContextMenuItem(android.R.id.paste),
+            // the clipboard's text in place of the selection through the key listener.
+            onPaste = { digitsWidget?.onTextContextMenuItem(android.R.id.paste) },
             onVoicemail = { voicemail() },
             onSos = { emergency -> place { Dialing.call(context, emergency) } },
-            onDelete = { keyPressed(KEYCODE_DEL) },
-            onClear = { digits.clearText() },
+            onDelete = { onClick(DELETE_BUTTON) },
+            onClear = { onLongClick(DELETE_BUTTON) },
             // No digits: the last number dialled comes back into them; a second press calls it.
-            onCall = { redial.handleDialButtonPressed(digits, call = { call(it) }, playTone = { haptics.reject() }) }
+            onCall = { onClick(DIAL_BUTTON) }
         )
     }
 
@@ -538,8 +771,8 @@ internal class LastNumberDialed(
         lastNumberDialed = number
     }
 
-    fun handleDialButtonPressed(digits: TextFieldState, call: (String) -> Unit, playTone: () -> Unit) {
-        if (digits.text.isEmpty()) { // No number entered.
+    fun handleDialButtonPressed(digits: EditText, call: (String) -> Unit, playTone: () -> Unit) {
+        if (digits.length() == 0) { // No number entered.
             // No real call made, so treat it as a click
             handleDialButtonClickWithEmptyDigits(digits, playTone)
         } else {
@@ -548,11 +781,15 @@ internal class LastNumberDialed(
         }
     }
 
-    fun handleDialButtonClickWithEmptyDigits(digits: TextFieldState, playTone: () -> Unit) {
+    fun handleDialButtonClickWithEmptyDigits(digits: EditText, playTone: () -> Unit) {
         if (lastNumberDialed.isNotEmpty()) {
-            // Recall the last number dialed, and move the cursor to the end of the digits string, so you'll be able
-            // to delete digits using the Delete button (just as if you had typed the number manually).
-            digits.setTextAndPlaceCursorAtEnd(lastNumberDialed)
+            // Recall the last number dialed...
+            digits.setText(lastNumberDialed)
+
+            // ...and move the cursor to the end of the digits string,
+            // so you'll be able to delete digits using the Delete
+            // button (just as if you had typed the number manually.)
+            digits.setSelection(digits.text.length)
         } else {
             // There's no "last number dialed" or the background query is still running.
             playTone()
@@ -562,300 +799,313 @@ internal class LastNumberDialed(
 
 private const val EMPTY_NUMBER = ""
 
-// LineageOS Dialer's DigitsEditText (Apache-2.0, The Android Open Source Project): the number as a text the keys and
-// Android's own text toolbar edit, never the soft keyboard (setShowSoftInputOnFocus(false)). In Compose a
-// BasicTextField on the screen's TextFieldState inside DisableSoftKeyboard below, an InterceptPlatformTextInput whose
-// interceptor never starts the input method. A tap places the cursor; focused or held, the field gives the toolbar of
-// Compose's TextFieldSelectionState: Paste with text on the clipboard (canShowPasteMenuItem), Cut and Copy on a
-// selection (isCutAllowed, isCopyAllowed), Select all while not all is selected (canShowSelectAllMenuItem).
-// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/dialpadview/DigitsEditText.java#DigitsEditText
-// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/src/commonMain/kotlin/androidx/compose/ui/platform/PlatformTextInputModifierNode.kt#InterceptPlatformTextInput
-// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/input/internal/selection/TextFieldSelectionState.kt#canShowPasteMenuItem
-// The decorator is the whole box, as androidx's BasicTextFieldDecoratorSample: a long press on its free space is the
-// field's, so the empty box gives Paste too.
-// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/BasicTextFieldSamples.kt#BasicTextFieldDecoratorSample
-// not ported: onFocusChanged, onTouchEvent (they hide a keyboard the interceptor never lets show)
-// not ported: InterceptPlatformTextInput (Compose's own, called as it is), canShowPasteMenuItem (Compose's toolbar)
-// not ported: BasicTextFieldDecoratorSample (the sample's mail field)
-@Composable
-private fun DigitsEditText(
-    digits: TextFieldState,
-    number: String,
-    iso: String,
-    keyListener: InputTransformation,
-    cursorVisible: Boolean,
-    contentDescription: String?,
-    onClick: () -> Unit
-) {
-    val context = LocalContext.current
-    // The digits as LineageOS's ResizingTextEditText draws them: at their original size (displaySmall) while they
-    // fit, shrunk to the width on every change of the text (onTextChanged) and of the width (onSizeChanged), never
-    // under dialpad_digits_text_min_size (24 sp), by resizeText below: BasicTextField has no autoSize.
-    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/widget/ResizingTextEditText.java#onTextChanged
-    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/dialpadview/res/values/dimens.xml#dialpad_digits_text_min_size
-    // not ported: onTextChanged, onSizeChanged (the size is remembered against the text and the width)
-    val style = MaterialTheme.typography.displaySmall
-    val measurer = rememberTextMeasurer()
-    var width by remember { mutableIntStateOf(0) }
-    val shown = remember(number, iso) { DialFormat.asYouType(number, iso) }
-    val textSize = remember(shown, width, style) { resizeText(measurer, shown, style, width, minTextSize = 24.sp) }
-    // A tap on the digits shows the cursor (onClick), a long press too (onLongClick).
-    val interactionSource = remember { MutableInteractionSource() }
-    val click by rememberUpdatedState(onClick)
-    LaunchedEffect(interactionSource) {
-        interactionSource.interactions.collect { if (it is PressInteraction.Press) click() }
-    }
-    // Past the minimum the end stays in view, as the EditText keeps its hidden cursor there; a cursor shown is followed
-    // by the field itself (TextFieldCoreModifier's updateScrollState scrolls only to a cursor it draws).
-    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/input/internal/TextFieldCoreModifier.kt#updateScrollState
-    // not ported: updateScrollState (Compose's own)
-    val scrollState = rememberScrollState()
-    LaunchedEffect(scrollState, cursorVisible) {
-        if (!cursorVisible) {
-            snapshotFlow { scrollState.maxValue }.collect { if (it in 1 until Int.MAX_VALUE) scrollState.scrollTo(it) }
+// The views the model's onClick and onLongClick tell apart by their R.id: GlassKeypad's keys by their character, the
+// call button (dialpad_floating_action_button), Delete (deleteButton) and the digits by a character no key holds.
+private const val DIAL_BUTTON = '\n'
+private const val DELETE_BUTTON = '\b'
+private const val DIGITS = '\u0000'
+
+/**
+ * DialerKeyListener with Unicode support. Converts any Unicode(e.g. Arabic) characters that represent digits into
+ * digits before filtering the results so that we can support pasted digits from Unicode languages. LineageOS Dialer's
+ * UnicodeDialerKeyListener (Apache-2.0, The Android Open Source Project), ported as it is: set as the digits' key
+ * listener, TextView puts it among the text's filters (its setFilters adds a key listener that is an InputFilter), so
+ * the keys, Android's Paste and the Paste pill all go through it, and nothing else filters what is pasted.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/UnicodeDialerKeyListener.java#UnicodeDialerKeyListener
+ */
+internal class UnicodeDialerKeyListener : DialerKeyListener() {
+
+    override fun filter(source: CharSequence, start: Int, end: Int, dest: Spanned, dstart: Int, dend: Int): CharSequence? {
+        val converted = PhoneNumberUtils.convertKeypadLettersToDigits(
+            PhoneNumberUtils.replaceUnicodeDigits(source.toString())
+        )
+        // PhoneNumberUtils.replaceUnicodeDigits performs a character for character replacement,
+        // so we can assume that start and end positions should remain unchanged.
+        val result = super.filter(converted, start, end, dest, dstart, dend)
+        if (result == null) {
+            if (source == converted) {
+                // There was no conversion or filtering performed. Just return null according to
+                // the behavior of DialerKeyListener.
+                return null
+            } else {
+                // filter returns null if the charsequence is to be returned unchanged/unfiltered.
+                // But in this case we do want to return a modified character string (even if
+                // none of the characters in the modified string are filtered). So if
+                // result == null we return the unfiltered but converted numeric string instead.
+                return converted.subSequence(start, end)
+            }
         }
+        return result
     }
-    val outputTransformation = remember(iso) { PhoneNumberOutputTransformation(iso) }
-    DisableSoftKeyboard {
-        BasicTextField(
-            state = digits,
-            // updateDialpadHint's digits.setContentDescription(hint), none otherwise (its setContentDescription(null)).
-            modifier = Modifier.fillMaxWidth().then(
-                if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier
-            ),
-            inputTransformation = keyListener,
-            textStyle = style.copy(
-                fontSize = textSize,
-                color = style.color.takeOrElse { LocalContentColor.current },
-                textAlign = TextAlign.Center
-            ),
-            lineLimits = TextFieldLineLimits.SingleLine,
-            interactionSource = interactionSource,
-            cursorBrush = SolidColor(if (cursorVisible) MaterialTheme.colorScheme.primary else Color.Unspecified),
-            outputTransformation = outputTransformation,
-            scrollState = scrollState,
-            decorator = { innerTextField ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter).onSizeChanged { width = it.width }
-                    ) { innerTextField() }
-                    if (number.isNotEmpty()) {
-                        // Emergency numbers say so, in red, before they are dialled.
-                        val emergency = remember(number) { isEmergency(context, number) }
-                        // The line under the number always holds one labelLarge line, whatever it shows, and its words
-                        // only fade: the number never moves.
-                        val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
-                        val emergencyAlpha by animateFloatAsState(
-                            if (emergency) 1f else 0f,
-                            MaterialTheme.motionScheme.defaultEffectsSpec(),
-                            label = "emergency"
-                        )
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(top = 2.dp).heightIn(min = lineHeight)) {
-                            // Where it rings, and the time there when it is not the same.
-                            if (!emergency) com.yaz.dialer.ui.component.PlaceLine(number, known = false, small = true)
-                            if (emergency || emergencyAlpha > 0f) {
-                                Text(
-                                    "Emergency call",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.graphicsLayer { alpha = emergencyAlpha }
-                                )
-                            }
-                        }
-                    }
+
+    companion object {
+        val INSTANCE = UnicodeDialerKeyListener()
+    }
+}
+
+/**
+ * An extension of Android telephony's PhoneNumberFormattingTextWatcher. This watcher skips formatting Argentina mobile
+ * numbers for domestic calls: libphonenumber's AsYouTypeFormatter, which PhoneNumberFormattingTextWatcher depends on,
+ * cannot format them. LineageOS Dialer's DialerPhoneNumberFormattingTextWatcher (Apache-2.0), ported as it is: the
+ * digits grouped as they are typed, in the text itself.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#DialerPhoneNumberFormattingTextWatcher
+ * Its Guava Ascii.toUpperCase is Kotlin's uppercase in the root locale (a country code is ASCII).
+ */
+internal class DialerPhoneNumberFormattingTextWatcher(private val countryCode: String) :
+    PhoneNumberFormattingTextWatcher(countryCode) {
+
+    @Synchronized
+    override fun afterTextChanged(s: Editable) {
+        // When the country code is NOT "AR", Android telephony's PhoneNumberFormattingTextWatcher can
+        // correctly handle the input so we will let it do its job.
+        if (countryCode.uppercase(Locale.ROOT) != "AR") {
+            super.afterTextChanged(s)
+            return
+        }
+
+        // When the country code is "AR", PhoneNumberFormattingTextWatcher can also format the input
+        // correctly if the number is NOT for a domestic call to a mobile phone.
+        val rawNumber = getRawNumber(s)
+        val matcher = AR_DOMESTIC_CALL_MOBILE_NUMBER_PATTERN.matcher(rawNumber)
+        if (!matcher.matches()) {
+            super.afterTextChanged(s)
+            return
+        }
+
+        // As modifying the input will trigger another call to afterTextChanged(Editable), we must
+        // check whether the input's format has already been removed and return if it has
+        // been to avoid infinite recursion.
+        if (rawNumber.contentEquals(s)) {
+            return
+        }
+
+        // If we reach this point, the country code must be "AR" and variable "s" represents a number
+        // for a domestic call to a mobile phone. "s" is incorrectly formatted by Android telephony's
+        // PhoneNumberFormattingTextWatcher so we remove its format by replacing it with the raw
+        // number.
+        s.replace(0, s.length, rawNumber)
+
+        // Make sure the cursor is at the end of the text.
+        Selection.setSelection(s, s.length)
+
+        PhoneNumberUtils.addTtsSpan(s, 0 /* start */, s.length /* endExclusive */)
+    }
+
+    companion object {
+        private val AR_DOMESTIC_CALL_MOBILE_NUMBER_PATTERN: Pattern
+
+        // This static initialization block builds a pattern for domestic calls to Argentina mobile
+        // numbers:
+        // (1) Local calls: 15 <local number>
+        // (2) Long distance calls: <area code> 15 <local number>
+        // See https://en.wikipedia.org/wiki/Telephone_numbers_in_Argentina for detailed explanations.
+        init {
+            val regex =
+                "0?(" +
+                    "  (" +
+                    "   11|" +
+                    "   2(" +
+                    "     2(" +
+                    "       02?|" +
+                    "       [13]|" +
+                    "       2[13-79]|" +
+                    "       4[1-6]|" +
+                    "       5[2457]|" +
+                    "       6[124-8]|" +
+                    "       7[1-4]|" +
+                    "       8[13-6]|" +
+                    "       9[1267]" +
+                    "     )|" +
+                    "     3(" +
+                    "       02?|" +
+                    "       1[467]|" +
+                    "       2[03-6]|" +
+                    "       3[13-8]|" +
+                    "       [49][2-6]|" +
+                    "       5[2-8]|" +
+                    "       [67]" +
+                    "     )|" +
+                    "     4(" +
+                    "       7[3-578]|" +
+                    "       9" +
+                    "     )|" +
+                    "     6(" +
+                    "       [0136]|" +
+                    "       2[24-6]|" +
+                    "       4[6-8]?|" +
+                    "       5[15-8]" +
+                    "     )|" +
+                    "     80|" +
+                    "     9(" +
+                    "       0[1-3]|" +
+                    "       [19]|" +
+                    "       2\\d|" +
+                    "       3[1-6]|" +
+                    "       4[02568]?|" +
+                    "       5[2-4]|" +
+                    "       6[2-46]|" +
+                    "       72?|" +
+                    "       8[23]?" +
+                    "     )" +
+                    "   )|" +
+                    "   3(" +
+                    "     3(" +
+                    "       2[79]|" +
+                    "       6|" +
+                    "       8[2578]" +
+                    "     )|" +
+                    "     4(" +
+                    "       0[0-24-9]|" +
+                    "       [12]|" +
+                    "       3[5-8]?|" +
+                    "       4[24-7]|" +
+                    "       5[4-68]?|" +
+                    "       6[02-9]|" +
+                    "       7[126]|" +
+                    "       8[2379]?|" +
+                    "       9[1-36-8]" +
+                    "     )|" +
+                    "     5(" +
+                    "       1|" +
+                    "       2[1245]|" +
+                    "       3[237]?|" +
+                    "       4[1-46-9]|" +
+                    "       6[2-4]|" +
+                    "       7[1-6]|" +
+                    "       8[2-5]?" +
+                    "     )|" +
+                    "     6[24]|" +
+                    "     7(" +
+                    "       [069]|" +
+                    "       1[1568]|" +
+                    "       2[15]|" +
+                    "       3[145]|" +
+                    "       4[13]|" +
+                    "       5[14-8]|" +
+                    "       7[2-57]|" +
+                    "       8[126]" +
+                    "     )|" +
+                    "     8(" +
+                    "       [01]|" +
+                    "       2[15-7]|" +
+                    "       3[2578]?|" +
+                    "       4[13-6]|" +
+                    "       5[4-8]?|" +
+                    "       6[1-357-9]|" +
+                    "       7[36-8]?|" +
+                    "       8[5-8]?|" +
+                    "       9[124]" +
+                    "     )" +
+                    "   )" +
+                    " )?15" +
+                    ").*"
+            AR_DOMESTIC_CALL_MOBILE_NUMBER_PATTERN = Pattern.compile(regex.replace(Regex("\\s+"), ""))
+        }
+
+        private fun getRawNumber(s: Editable): String {
+            val rawNumberBuilder = StringBuilder()
+
+            for (i in 0 until s.length) {
+                val c = s[i]
+                if (PhoneNumberUtils.isNonSeparator(c)) {
+                    rawNumberBuilder.append(c)
                 }
             }
-        )
-    }
-}
 
-// androidx's disableSoftKeyboardSample (Apache-2.0): the soft keyboard disabled for any text field within its content.
-// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/samples/src/main/java/androidx/compose/ui/samples/PlatformTextInputModifierNodeSample.kt#disableSoftKeyboardSample
-// not ported: disableSoftKeyboardSample (the sample around DisableSoftKeyboard)
-@Composable
-private fun DisableSoftKeyboard(disable: Boolean = true, content: @Composable () -> Unit) {
-    InterceptPlatformTextInput(
-        interceptor = { request, nextHandler ->
-            // If this flag is changed while an input session is active, a new lambda instance
-            // that captures the new value will be passed to InterceptPlatformTextInput, which
-            // will automatically cancel the session upstream and restart it with this new
-            // interceptor.
-            if (!disable) {
-                // Forward the request to the system.
-                nextHandler.startInputMethod(request)
-            } else {
-                // This function has to return Nothing, and since we don't have any work to do
-                // in this case, we just suspend until cancelled.
-                awaitCancellation()
-            }
-        },
-        content = content,
-    )
-}
-
-// LineageOS's ViewUtil.resizeText (Apache-2.0): the text measured at its original size; when the width over it is a
-// ratio of 1 or less, the original size times the ratio, never under the minimum. A width of 0 (not laid out yet)
-// keeps the original size.
-// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/util/ViewUtil.java#resizeText
-private fun resizeText(measurer: TextMeasurer, text: String, style: TextStyle, width: Int, minTextSize: TextUnit): TextUnit {
-    val originalTextSize = style.fontSize
-    if (width == 0) {
-        return originalTextSize
-    }
-    val ratio = width / measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toFloat()
-    if (ratio <= 1.0f) {
-        return maxOf(minTextSize.value, originalTextSize.value * ratio).sp
-    }
-    return originalTextSize
-}
-
-// Delete, as keyPressed's KeyEvent.KEYCODE_DEL: a character no key holds.
-private const val KEYCODE_DEL = '\b'
-
-// What goes into the digits, pasted or typed on a keyboard, as LineageOS's UnicodeDialerKeyListener filters it
-// (Apache-2.0): each change of the text, from the last, as androidx's BasicTextFieldChangeReverseIterationSample walks
-// them, replaced by its filtered text.
-// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-24.0/java/com/android/dialer/dialpadview/UnicodeDialerKeyListener.java#filter
-// https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/core/java/android/text/method/NumberKeyListener.java#L55-L101
-// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/BasicTextFieldSamples.kt#BasicTextFieldChangeReverseIterationSample
-// A number written among words is first looked for by libphonenumber's findNumbers (Apache-2.0), in [defaultRegion]
-// (the country the app reads numbers in, Numbers.countryIso): the first one found keeps its rawString and its
-// post-dial part, the labels around it dropped, so "Tel: +33 6 12 34 56 78 (mobile)" and "+33 6 12 34 56 78 (mobile)"
-// are +33612345678.
-// Only when none is found do keypad letters become digits, and only in a vanity number, libphonenumber's
-// isAlphaNumber (three digits first, three letters or more): "1-800-FLOWERS" is 18003569377. LineageOS converts every
-// letter (on keys and on a dial intent's number alike) and cannot tell a label from a vanity number.
-// https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/src/com/google/i18n/phonenumbers/PhoneNumberUtil.java#findNumbers
-// https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/src/com/google/i18n/phonenumbers/PhoneNumberUtil.java#isAlphaNumber
-// not ported: BasicTextFieldChangeReverseIterationSample (the sample's insert mode)
-// not ported: findNumbers, isAlphaNumber (libphonenumber's own, called as they are)
-private class UnicodeDialerKeyListener(private val defaultRegion: String) : InputTransformation {
-
-    // What a number dialled from here holds, as the dialpad's paste kept: digits, + * # and the pause and wait , ;
-    private val CHARACTERS = charArrayOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '*', '#', ',', ';')
-
-    override fun TextFieldBuffer.transformInput() {
-        changes.forEachChangeReversed { range, _ ->
-            if (!range.collapsed) {
-                val source = asCharSequence().substring(range.start, range.end)
-                val filtered = filter(source)
-                if (filtered != source) replace(range.start, range.end, filtered)
-            }
-        }
-    }
-
-    // UnicodeDialerKeyListener#filter: Unicode digits (Arabic-Indic, Persian, Devanagari...) made ASCII by
-    // replaceUnicodeDigits, character for character. A text without a letter is kept whole, as the model keeps it:
-    // only words need a search. With words, the number found in the text (findNumbers' first match, its rawString)
-    // and what follows it to dial (Android's extractPostDialPortion of the rest: its pauses, waits and their tones,
-    // so "Dial-in: +1 650 253 0000,,123456# (code)" keeps ,,123456#); else a vanity number's letters by
-    // convertKeypadLettersToDigits. Then DialerKeyListener's NumberKeyListener#filter keeps the accepted characters,
-    // counting down from the end.
-    // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/telephony/java/android/telephony/PhoneNumberUtils.java#extractPostDialPortion
-    // https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/src/com/google/i18n/phonenumbers/PhoneNumberUtil.java#findNumbers
-    // not ported: extractPostDialPortion (Android's own, called as it is), findNumbers (libphonenumber's own)
-    fun filter(source: String): String {
-        val unicode = PhoneNumberUtils.replaceUnicodeDigits(source)
-        val util = PhoneNumberUtil.getInstance()
-        val match = if (unicode.any { it.isLetter() }) util.findNumbers(unicode, defaultRegion).firstOrNull() else null
-        val converted = when {
-            match != null -> match.rawString() + PhoneNumberUtils.extractPostDialPortion(unicode.substring(match.end()))
-            util.isAlphaNumber(unicode) -> PhoneNumberUtils.convertKeypadLettersToDigits(unicode)
-            else -> unicode
-        }
-        var i = 0
-        while (i < converted.length && ok(CHARACTERS, converted[i])) i++
-        // It was all OK.
-        if (i == converted.length) return converted
-        val filtered = StringBuilder(converted)
-        // Only count down to i because the chars before that were all OK.
-        for (j in converted.length - 1 downTo i) {
-            if (!ok(CHARACTERS, converted[j])) filtered.deleteCharAt(j)
-        }
-        return filtered.toString()
-    }
-
-    // NumberKeyListener#ok
-    private fun ok(accept: CharArray, c: Char): Boolean = accept.contains(c)
-}
-
-// The grouping as the number is typed, for the eye only: androidx's BasicTextFieldOutputTransformationSample
-// (Apache-2.0) inserts a phone number's separators into what is shown while the state keeps the digits; here each
-// separator goes where DialFormat's AsYouTypeFormatter puts it. An insert is a place the cursor steps over, Compose
-// mapping it back to the digits; a result that is not the digits in their order is shown raw.
-// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/BasicTextFieldSamples.kt#BasicTextFieldOutputTransformationSample
-// not ported: BasicTextFieldOutputTransformationSample (the sample's field and its pad, no placeholder here)
-@Stable
-private data class PhoneNumberOutputTransformation(private val iso: String) : OutputTransformation {
-    override fun TextFieldBuffer.transformOutput() {
-        val digits = asCharSequence().toString()
-        val formatted = DialFormat.asYouType(digits, iso)
-        var matched = 0
-        for (c in formatted) if (matched < digits.length && c == digits[matched]) matched++
-        if (formatted == digits || matched != digits.length) return
-        var index = 0
-        for (c in formatted) {
-            if (index < length && charAt(index) == c) index++ else insert(index++, c.toString())
+            return rawNumberBuilder.toString()
         }
     }
 }
 
-// The Paste pill shows for a phone number on the clipboard alone, read from its description (no clip read, so
-// Android's notice that the app pasted never shows for a look): the text classifier's verdict, ClipDescription's
-// getConfidenceScore for TextClassifier.TYPE_PHONE once getClassificationStatus is CLASSIFICATION_COMPLETE (AOSP,
-// Apache-2.0). Read again at ON_RESUME, when the window takes the focus (ClipboardService answers only the app in
-// focus, clipboardAccessAllowed) and at each change of the clip, which ClipboardService announces again once the
-// classifier is done (applyClassificationAndSendBroadcastLocked); the listener goes when the box fills or the screen
-// leaves.
-// https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/core/java/android/content/ClipDescription.java#getConfidenceScore
+// LineageOS's InitPhoneNumberFormattingTextWatcherWorker: the watcher made off the main thread (its constructor loads
+// the country's formatting rules), added to the digits once made (onCreateView's coroutine, the model's onSuccess).
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#InitPhoneNumberFormattingTextWatcherWorker
+private object InitPhoneNumberFormattingTextWatcherWorker {
+    fun doInBackground(countryCode: String): DialerPhoneNumberFormattingTextWatcher =
+        DialerPhoneNumberFormattingTextWatcher(countryCode)
+}
+
+/**
+ * Format the provided string of digits into one that represents a properly formatted phone number, retaining any
+ * post-dial portion of the string. LineageOS's getFormattedDigits (Apache-2.0).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#getFormattedDigits
+ */
+internal fun getFormattedDigits(dialString: String, normalizedNumber: String?, countryIso: String): String {
+    var number = PhoneNumberUtils.extractNetworkPortion(dialString).orEmpty()
+    // Also retrieve the post dial portion of the provided data, so that the entire dial
+    // string can be reconstituted later.
+    val postDial = PhoneNumberUtils.extractPostDialPortion(dialString).orEmpty()
+
+    if (TextUtils.isEmpty(number)) {
+        return postDial
+    }
+
+    number = formatNumber(number, normalizedNumber, countryIso).orEmpty()
+
+    if (TextUtils.isEmpty(postDial)) {
+        return number
+    }
+
+    return number + postDial
+}
+
+// LineageOS's PhoneNumberHelper.formatNumber: Android's PhoneNumberUtils.formatNumber, else the number as it came.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumberutil/PhoneNumberHelper.java#formatNumber
+// not ported: MotorolaUtils (shouldDisablePhoneNumberFormatting, a Motorola carrier's switch off the formatting)
+internal fun formatNumber(number: String?, numberE164: String?, countryIso: String): String? {
+    // The number can be null e.g. schema is voicemail and uri content is empty.
+    if (number == null) {
+        return null
+    }
+
+    val formattedNumber = PhoneNumberUtils.formatNumber(number, numberE164, countryIso)
+    return formattedNumber ?: number
+}
+
+// The Paste pill shows while the clipboard holds text, read from its description alone (no clip read, so Android's
+// notice that the app pasted never shows for a look), with the MIME types TextView's canPasteAsPlainText reads: plain
+// text or HTML. Read again at ON_RESUME, when the window takes the focus (ClipboardService answers only the app in
+// focus, clipboardAccessAllowed) and at each change of the clip; the listener goes when the row leaves.
+// https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/TextView.java#canPasteAsPlainText
 // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/services/core/java/com/android/server/clipboard/ClipboardService.java#L1317-L1405
-// https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/services/core/java/com/android/server/clipboard/ClipboardService.java#L1157-L1167
-// not ported: getConfidenceScore (the platform's, called as it is)
-// not ported: clipboardAccessAllowed, applyClassificationAndSendBroadcastLocked (the system's own)
+// not ported: canPaste (hidden: the pill pastes through the digits' onTextContextMenuItem, which runs it), isStyledText
+// (a number is copied as plain text, which the pill takes too)
+// not ported: clipboardAccessAllowed (the system's own)
 @Composable
-private fun rememberPhoneClip(): Boolean {
+private fun rememberTextClip(): Boolean {
     val context = LocalContext.current
     val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
-    var pasteable by remember { mutableStateOf(hasPhoneNumber(clipboard)) }
+    var pasteable by remember { mutableStateOf(canPasteAsPlainText(clipboard)) }
     LifecycleResumeEffect(clipboard) {
-        pasteable = hasPhoneNumber(clipboard)
+        pasteable = canPasteAsPlainText(clipboard)
         onPauseOrDispose {}
     }
     val focused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(focused) { if (focused) pasteable = hasPhoneNumber(clipboard) }
+    LaunchedEffect(focused) { if (focused) pasteable = canPasteAsPlainText(clipboard) }
     DisposableEffect(clipboard) {
-        val listener = ClipboardManager.OnPrimaryClipChangedListener { pasteable = hasPhoneNumber(clipboard) }
+        val listener = ClipboardManager.OnPrimaryClipChangedListener { pasteable = canPasteAsPlainText(clipboard) }
         clipboard?.addPrimaryClipChangedListener(listener)
         onDispose { clipboard?.removePrimaryClipChangedListener(listener) }
     }
     return pasteable
 }
 
-private fun hasPhoneNumber(clipboard: ClipboardManager?): Boolean = runCatching {
-    val description = clipboard?.primaryClipDescription
-    description != null && description.classificationStatus == ClipDescription.CLASSIFICATION_COMPLETE &&
-        description.getConfidenceScore(TextClassifier.TYPE_PHONE) >= 0.5f
+internal fun canPasteAsPlainText(clipboard: ClipboardManager?): Boolean = runCatching {
+    val description: ClipDescription = clipboard?.primaryClipDescription ?: return@runCatching false
+    val isPlainType = description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)
+    isPlainType || description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)
 }.getOrDefault(false)
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun Keys(
-    digits: TextFieldState,
+    field: @Composable () -> Unit,
     number: String,
-    iso: String,
-    keyListener: InputTransformation,
-    cursorVisible: Boolean,
-    digitsContentDescription: String?,
+    dialString: String,
     lit: Char?,
     onKey: (Char) -> Unit,
     onKeyUp: () -> Unit,
     onHeld: (Char) -> Boolean,
-    onClick: () -> Unit,
     onPaste: () -> Unit,
     onVoicemail: () -> Unit,
     onSos: (String) -> Unit,
@@ -864,15 +1114,42 @@ private fun Keys(
     onCall: () -> Unit
 ) {
     val haptics = rememberHaptics()
+    val context = LocalContext.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 440.dp)) {
-        // The number, a field the keys write into. Before anything is typed, Voicemail and SOS stand over it, and Paste
-        // when the clipboard holds a phone number; around them a long press is the field's, Android's Paste.
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-            DigitsEditText(digits, number, iso, keyListener, cursorVisible, digitsContentDescription, onClick)
-            if (number.isEmpty()) {
+        // The number: the whole row is the digits, LineageOS's DigitsEditText across the row as in its dialpad_view.
+        field()
+        // Under it, a row of its own, never over the digits: before anything is typed Voicemail, Paste while the
+        // clipboard holds text, and SOS; then where the number rings, or "Emergency call", the line the released
+        // dialpad drew under its digits, moved here as it was. It keeps the height of a pill whatever it shows, so the
+        // keys never move.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/66b1e4f/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#L647-L670
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxWidth().heightIn(min = LocalMinimumInteractiveComponentSize.current)
+        ) {
+            if (number.isNotEmpty()) {
+                // Emergency numbers say so, in red, before they are dialled.
+                val emergency = remember(dialString) { isEmergency(context, dialString) }
+                // Its words only fade: the number never moves.
+                val emergencyAlpha by animateFloatAsState(
+                    if (emergency) 1f else 0f,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "emergency"
+                )
+                // Where it rings, and the time there when it is not the same.
+                if (!emergency) com.yaz.dialer.ui.component.PlaceLine(dialString, known = false, small = true)
+                if (emergency || emergencyAlpha > 0f) {
+                    Text(
+                        "Emergency call",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.graphicsLayer { alpha = emergencyAlpha }
+                    )
+                }
+            } else {
                 // Centred, a pill goes under the others when they do not fit (the 200 % font), as the call screen's
                 // status row: https://developer.android.com/develop/ui/compose/layouts/flow
-                val pasteable = rememberPhoneClip()
+                val pasteable = rememberTextClip()
                 // Each icon and its gap as Material sizes them for the button's height (a QuietButton is a text button
                 // of ButtonDefaults.MinHeight).
                 // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Button.kt#iconSizeFor
@@ -949,12 +1226,6 @@ private fun Keys(
             }
         }
     }
-}
-
-/** The clipboard's first item as text, as the text field's paste reads it; null when there is none. */
-private fun paste(context: Context): String? {
-    val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return null
-    return clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
 }
 
 /** The contacts the typed digits match, each a pane of glass that calls on a tap. */
