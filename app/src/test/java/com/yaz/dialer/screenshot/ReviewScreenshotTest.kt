@@ -1,0 +1,813 @@
+package com.yaz.dialer.screenshot
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Looper
+import android.provider.BlockedNumberContract
+import android.provider.ContactsContract
+import android.telecom.Call
+import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.yaz.dialer.core.call.AudioRoute
+import com.yaz.dialer.core.call.CallInfo
+import com.yaz.dialer.core.call.CallPhase
+import com.yaz.dialer.core.call.CallStore
+import com.yaz.dialer.core.call.CallsState
+import com.yaz.dialer.core.call.Participant
+import com.yaz.dialer.core.call.SimChoice
+import com.yaz.dialer.core.calllog.CallEntry
+import com.yaz.dialer.core.calllog.CallKind
+import com.yaz.dialer.core.dial.PhoneEntry
+import com.yaz.dialer.core.dial.T9
+import com.yaz.dialer.data.contacts.PhoneBook
+import com.yaz.dialer.data.settings.BlockedPrefix
+import com.yaz.dialer.data.settings.PrefixAction
+import com.yaz.dialer.data.settings.PrefixStore
+import com.yaz.dialer.feature.call.CallIsland
+import com.yaz.dialer.feature.call.CallScreen
+import com.yaz.dialer.feature.dialpad.DialpadScreen
+import com.yaz.dialer.feature.main.WelcomeContent
+import com.yaz.dialer.feature.main.rememberSetupTiles
+import com.yaz.dialer.feature.recents.NumberScreen
+import com.yaz.dialer.feature.settings.SettingsScreen
+import com.yaz.dialer.navigation.MainTabs
+import com.yaz.dialer.navigation.Readable
+import com.yaz.dialer.navigation.ReadableScroll
+import com.yaz.dialer.navigation.TopDestination
+import com.yaz.dialer.ui.glass.LocalGlass
+import com.yaz.dialer.ui.glass.glassGround
+import com.yaz.dialer.ui.glass.rememberGlassLook
+import com.yaz.dialer.ui.theme.DialerTheme
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.CallDetailsBuilder
+import org.robolectric.shadows.ShadowCall
+import org.robolectric.util.ReflectionHelpers
+import java.lang.reflect.Proxy
+
+/**
+ * Requests.md point 38: a picture of every interface and of what each button does, for the user's review. Each picture
+ * is the real screen (CallScreen, CallIsland, MainTabs, DialpadScreen, NumberScreen, SettingsScreen, the guide's
+ * WelcomeContent) after the real action, a tap, a long press or typed text, on the same fixed people and calls as the
+ * other screenshot tests (Calls), at phone size by day only: `review_<area>_<what>_phone_light.png`.
+ * The capture is Now in Android's captureMultiDevice and captureForDevice: for each device of the list (here the phone
+ * alone) the qualifiers set from its spec, the content set again on the activity in inspection mode, then one picture,
+ * pixel for pixel at half scale (DefaultRoborazziOptions). The picture is Roborazzi's captureScreenRoboImage, so a
+ * menu's or a dialog's own window is in it.
+ * https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureMultiDevice
+ * not ported: captureMultiTheme, generateDescription (the review is by day, Dialer's own scheme), extractSpecs and
+ * TestDeviceSpecs (the phone's qualifiers are written as ScreenshotBase's), DefaultTestDevices' foldable and tablet (phone
+ * only, the brief), captureForDevice's checkRoboAccessibility (the roborazzi-accessibility-check library is not in the
+ * shared catalogue, as ScreenshotBase says) and DeviceConfigurationOverride.DarkMode (DialerTheme takes darkTheme).
+ * Kept out because the JVM cannot reach them: the update dialog (only in a release build, after GitHub answers) and
+ * what Merge and Switch lead to (Telecom builds the conference and swaps the calls).
+ */
+@OptIn(ExperimentalRoborazziApi::class)
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = android.app.Application::class, sdk = [36])
+class ReviewScreenshotTest : ScreenshotBase() {
+
+    // Now in Android's DefaultTestDevices, the phone alone, in ScreenshotBase's qualifiers.
+    private val devices = listOf("phone" to "w411dp-h914dp-420dpi")
+
+    // Now in Android's DefaultRoborazziOptions: pixel-perfect matching, the PNGs at half scale.
+    private val defaultRoborazziOptions = RoborazziOptions(
+        compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f),
+        recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5)
+    )
+
+    /** One picture per device of [devices], named `review_<screenshotName>_<device>_light.png`. */
+    private fun captureMultiDevice(
+        screenshotName: String,
+        held: Boolean = true,
+        interact: () -> Unit = {},
+        body: @Composable () -> Unit
+    ) {
+        devices.forEach { (deviceName, deviceSpec) ->
+            captureForDevice(deviceName, deviceSpec, screenshotName, held, interact, body)
+        }
+    }
+
+    private fun captureForDevice(
+        deviceName: String,
+        deviceSpec: String,
+        screenshotName: String,
+        held: Boolean,
+        interact: () -> Unit,
+        body: @Composable () -> Unit
+    ) {
+        // Set qualifiers from specs
+        RuntimeEnvironment.setQualifiers(deviceSpec)
+        compose.mainClock.autoAdvance = !held
+        compose.activity.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                // MainActivity's DialerSurface by day: DialerTheme, the quiet glass look, the ground (ScreenshotBase's Frame).
+                DialerTheme(darkTheme = false, dynamicColor = false) {
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
+                    CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
+                            body()
+                        }
+                    }
+                }
+            }
+        }
+        settle(held)
+        restless = false
+        interact()
+        if (restless) clockFrames() else settle(held)
+        captureScreenRoboImage(
+            "src/test/screenshots/review_${screenshotName}_${deviceName}_light.png",
+            roborazziOptions = defaultRoborazziOptions
+        )
+    }
+
+    // A dialog holding a text field never rests (the main looper never idles while it is focused): after the tap that
+    // opens it, the clock alone moves, never waiting for idle, as DialpadScreenshotTest's openNote draws the note.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/FoldersScreenshotTest.kt#menuTravel
+    private var restless = false
+
+    private fun clockFrames() = repeat(30) { compose.mainClock.advanceTimeByFrame() }
+
+    private fun openRestless(text: String) {
+        compose.mainClock.autoAdvance = false
+        texted(text).performClick()
+        restless = true
+        clockFrames()
+    }
+
+    private fun settle(held: Boolean) {
+        if (held) frames() else compose.waitForIdle()
+    }
+
+    // A window of its own (a menu, a dialog) lays out between frames: with the clock held, frames one by one, as
+    // CallScreenshotTest's frames().
+    private fun frames(count: Int = 30) = repeat(count) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+    }
+
+    // ---- What the tests tap ----
+
+    private fun described(label: String): SemanticsNodeInteraction = compose.onAllNodesWithContentDescription(label).onFirst()
+
+    private fun texted(text: String): SemanticsNodeInteraction = compose.onAllNodesWithText(text).onFirst()
+
+    private fun tapDescribed(label: String) {
+        described(label).performClick()
+        frames()
+    }
+
+    private fun tapText(text: String) {
+        texted(text).performClick()
+        frames()
+    }
+
+    /** A key of GlassKeypad: a button known by its character, pressed by touch (its pointerInput, not a click action). */
+    private fun key(char: Char): SemanticsNodeInteraction = compose.onAllNodes(
+        hasContentDescription(char.toString()) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+    ).onFirst()
+
+    private fun pressKeys(keys: String) = keys.forEach { char ->
+        key(char).performTouchInput { click() }
+        compose.waitForIdle()
+    }
+
+    /** Held through its long press action named [label], as TabsScreenshotTest holds a card. */
+    private fun longPressed(label: String, extra: SemanticsMatcher? = null): SemanticsNodeInteraction {
+        val held = SemanticsMatcher("long press $label") { it.config.getOrNull(SemanticsActions.OnLongClick)?.label == label }
+        return compose.onAllNodes(if (extra != null) held and extra else held).onFirst()
+    }
+
+    private fun clickLabel(label: String) =
+        SemanticsMatcher("click $label") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
+
+    /**
+     * Android's answer to the permissions the screen just asked, refused: the request Robolectric's ShadowActivity kept
+     * (getLastRequestedPermission), answered through the activity's onRequestPermissionsResult, which hands it to the
+     * activity result launcher that asked.
+     */
+    @Suppress("DEPRECATION")
+    private fun refuseAsked() {
+        val asked = shadowOf(compose.activity).lastRequestedPermission ?: return
+        compose.activity.onRequestPermissionsResult(
+            asked.requestCode,
+            asked.requestedPermissions,
+            IntArray(asked.requestedPermissions.size) { PackageManager.PERMISSION_DENIED }
+        )
+        frames()
+    }
+
+    // ---- 1. The call ----
+
+    private val store: CallStore get() = GlobalContext.get().get()
+
+    // The call screen's people, read through Android's contacts as CallScreenshotTest reads them.
+    private fun callContacts() {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA)
+        Robolectric.buildContentProvider(CallScreenshotTest.TestContacts::class.java).create(ContactsContract.AUTHORITY)
+        val book: PhoneBook = GlobalContext.get().get()
+        book.refresh()
+        var tries = 0
+        while (book.entries.value.isEmpty() && tries++ < 500) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    private val earAndSpeaker = listOf(AudioRoute(AudioRoute.Kind.EARPIECE, "Phone"), AudioRoute(AudioRoute.Kind.SPEAKER, "Speaker"))
+
+    private fun call(
+        id: Int,
+        phase: CallPhase,
+        name: String?,
+        number: String,
+        connectedAgo: Long? = null,
+        canReplyByText: Boolean = false,
+        canMerge: Boolean = false,
+        video: Boolean = false,
+        encrypted: Boolean = false,
+        sims: List<SimChoice> = emptyList(),
+        endedReason: String? = null
+    ) = CallInfo(
+        id = id, phase = phase, name = name, number = number,
+        connectedAt = connectedAgo?.let { FIXED_NOW - it } ?: 0L,
+        isConference = false, canHold = true, canMute = true, canMerge = canMerge, canSwap = false,
+        endedReason = endedReason, sims = sims, canReplyByText = canReplyByText,
+        replies = if (canReplyByText) listOf("Can't talk now. What's up?", "I'll call you right back.", "I'll call you later.") else emptyList(),
+        video = video, encrypted = encrypted
+    )
+
+    /**
+     * The call screen over [first], as CallActivity draws CallStore's state; the store's Controls, which the bound
+     * InCallService sets, answer mute and route as Telecom answers them (CallKeysTest's), into the state shown.
+     */
+    private fun callScreen(name: String, first: CallsState, keypad: Boolean = false, tap: () -> Unit = {}) {
+        callContacts()
+        var state by mutableStateOf(first)
+        store.controls = object : CallStore.Controls {
+            override fun applyMute(muted: Boolean) {
+                state = state.copy(muted = muted)
+            }
+
+            override fun applyRoute(route: AudioRoute) {
+                state = state.copy(route = route)
+            }
+        }
+        captureMultiDevice(name, interact = {
+            Thread.sleep(1000)
+            frames()
+            tap()
+            frames()
+        }) {
+            CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = store)
+        }
+    }
+
+    private fun one(call: CallInfo, routes: List<AudioRoute> = earAndSpeaker) = CallsState(calls = listOf(call), route = routes.first(), routes = routes)
+
+    private val joelleActive get() = call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)
+
+    @Test
+    fun callMessage() = callScreen("call_message", one(call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER, canReplyByText = true))) {
+        tapDescribed("Message")
+    }
+
+    @Test
+    fun callSilence() = callScreen("call_silence", one(call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER, canReplyByText = true))) {
+        tapDescribed("Silence")
+    }
+
+    @Test
+    fun callWaiting() = callScreen(
+        "call_waiting",
+        CallsState(
+            calls = listOf(call(2, CallPhase.RINGING, SOFIA, SOFIA_NUMBER, canReplyByText = true), call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)),
+            route = earAndSpeaker.first(), routes = earAndSpeaker
+        )
+    )
+
+    @Test
+    fun callSimChooser() {
+        val service = ComponentName("com.android.phone", "com.android.services.telephony.TelephonyConnectionService")
+        callScreen(
+            "call_sim_chooser",
+            one(
+                call(
+                    1, CallPhase.CHOOSE_SIM, JOELLE, JOELLE_NUMBER,
+                    sims = listOf(SimChoice(PhoneAccountHandle(service, "1"), "Orange"), SimChoice(PhoneAccountHandle(service, "2"), "Free"))
+                )
+            )
+        )
+    }
+
+    @Test
+    fun callEnded() = callScreen("call_ended", one(call(1, CallPhase.ENDED, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES, endedReason = "Busy")))
+
+    @Test
+    fun callMute() = callScreen("call_mute", one(joelleActive)) { tapDescribed("Mute") }
+
+    private val everyRoute = earAndSpeaker + listOf(AudioRoute(AudioRoute.Kind.BLUETOOTH, "Pixel Buds Pro"), AudioRoute(AudioRoute.Kind.WIRED, "Wired headset"))
+
+    @Test
+    fun callRoutes() = callScreen("call_routes", one(joelleActive, everyRoute)) { tapDescribed("Audio") }
+
+    @Test
+    fun callSpeaker() = callScreen("call_speaker", one(joelleActive)) { tapDescribed("Speaker") }
+
+    @Test
+    fun callConference() = callScreen(
+        "call_conference",
+        one(
+            call(1, CallPhase.ACTIVE, null, "Conference", connectedAgo = MINUTES).copy(
+                isConference = true,
+                participants = listOf(
+                    Participant(11, JOELLE, canSplit = true, canHangUp = true),
+                    Participant(12, SOFIA, canSplit = true, canHangUp = true),
+                    Participant(13, KENJI, canSplit = true, canHangUp = true)
+                )
+            )
+        )
+    )
+
+    // The keypad's tones go to Telecom's call: one is made as CallKeysTest makes it (an InCallAdapter over a stand-in
+    // IInCallAdapter, Robolectric's CallDetailsBuilder), given to the store, so DialpadPresenter's processDtmf appends
+    // each key pressed to the keypad's line.
+    private fun telecomCall() {
+        val binder = Class.forName("com.android.internal.telecom.IInCallAdapter")
+        val telecom = Proxy.newProxyInstance(binder.classLoader, arrayOf(binder)) { proxy, method, args ->
+            when (method.name) {
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.get(0)
+                "toString" -> "IInCallAdapter"
+                else -> null
+            }
+        }
+        val adapter = Class.forName("android.telecom.InCallAdapter").getDeclaredConstructor(binder).apply { isAccessible = true }.newInstance(telecom)
+        val details = CallDetailsBuilder.newBuilder()
+            .setCallDirection(Call.Details.DIRECTION_OUTGOING)
+            .setState(Call.STATE_ACTIVE)
+            .setHandle(Uri.fromParts("tel", JOELLE_NUMBER, null))
+            .build()
+        ReflectionHelpers.setField(details, "mHandlePresentation", TelecomManager.PRESENTATION_ALLOWED)
+        val constructor = Call::class.java.declaredConstructors.first {
+            it.parameterCount == 5 && it.parameterTypes[0].name == "android.telecom.Phone"
+        }
+        constructor.isAccessible = true
+        val call = constructor.newInstance(null, "call1", adapter, compose.activity.packageName, 36) as Call
+        Shadow.extract<ShadowCall>(call).setDetails(details)
+        store.add(call)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun callKeypadTyped() {
+        telecomCall()
+        callScreen("call_keypad_typed", one(joelleActive), keypad = true) { pressKeys("1234#") }
+    }
+
+    @Test
+    fun callVideoCameraOff() = callScreen("call_video_camera_off", one(call(1, CallPhase.ACTIVE, SOFIA, SOFIA_NUMBER, connectedAgo = MINUTES, video = true))) {
+        tapDescribed("Controls")
+        tapDescribed("Camera off")
+    }
+
+    // The island inside the app, at the top of the page as the tabs' header holds it (ReturnToCallPill's call).
+    private fun island(name: String, first: CallsState, opened: Boolean, tap: () -> Unit = {}) {
+        var state by mutableStateOf(first)
+        store.controls = object : CallStore.Controls {
+            override fun applyMute(muted: Boolean) {
+                state = state.copy(muted = muted)
+            }
+
+            override fun applyRoute(route: AudioRoute) {
+                state = state.copy(route = route)
+            }
+        }
+        captureMultiDevice(name, interact = tap) {
+            var open by remember { mutableStateOf(opened) }
+            Box(Modifier.fillMaxSize().padding(top = 48.dp), contentAlignment = Alignment.TopCenter) {
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    CallIsland(state, state.primary!!, null, store, onOpenScreen = {}, room = maxWidth, opened = open, onOpened = { open = it })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun islandRinging() = island("call_island_ringing", one(call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER)), opened = false)
+
+    @Test
+    fun islandOpenMuted() = island("call_island_open_mute", one(joelleActive), opened = true) { tapDescribed("Mute") }
+
+    // ---- 2. The tabs ----
+
+    private val log get() = Calls.log(compose.activity.packageName)
+
+    // A favourite with two numbers, whose tap asks which one.
+    private val twoNumbers = listOf("+33711223344", "+33144556677").map { number ->
+        PhoneEntry(contactId = 20, name = "Lina Haddad", number = number, digits = T9.clean(number), photo = null, starred = true)
+    }
+
+    private fun allowTabs() = shadowOf(compose.activity.application).grantPermissions(
+        Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS,
+        Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG
+    )
+
+    // The one who may block: BlockedNumberContract's canCurrentUserBlockNumbers answered yes, no number blocked yet.
+    private fun blockable() {
+        Robolectric.buildContentProvider(TestBlockable::class.java).create(BlockedNumberContract.AUTHORITY)
+    }
+
+    private fun tabs(
+        name: String,
+        tab: TopDestination,
+        calls: List<CallEntry> = log,
+        contacts: List<PhoneEntry> = Calls.people,
+        allowed: Boolean = true,
+        hintSeen: Boolean = true,
+        tap: () -> Unit = {}
+    ) {
+        if (allowed) allowTabs()
+        settings.update { it.copy(welcomeSeen = true, dialpadHintSeen = hintSeen, lastTab = tab.ordinal) }
+        if (tab == TopDestination.CONTACTS) ContactsStandIn.serve(contacts)
+        captureMultiDevice(name, interact = {
+            if (tab == TopDestination.CONTACTS) {
+                compose.waitUntil(10_000) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.onAllNodes(clickLabel("Open")).fetchSemanticsNodes().isNotEmpty()
+                }
+                frames(5)
+            }
+            tap()
+            frames()
+        }) {
+            MainTabs(onOpenSettings = {}, onOpenNumber = {}, onShowNumber = { _, _ -> }, shownCalls = calls, contacts = contacts)
+        }
+    }
+
+    @Test
+    fun favoriteMenu() = tabs("tabs_favorite_menu", TopDestination.FAVORITES) {
+        longPressed("More", clickLabel("Call") and hasText("Valentina Ivanova")).performSemanticsAction(SemanticsActions.OnLongClick)
+    }
+
+    @Test
+    fun frequentMenu() = tabs("tabs_frequent_menu", TopDestination.FAVORITES) {
+        longPressed("More", clickLabel("Call") and SemanticsMatcher("a count of calls") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { Regex("\\d+ calls?").matches(it.text) }
+        }).performSemanticsAction(SemanticsActions.OnLongClick)
+    }
+
+    @Test
+    fun contactMenu() = tabs("tabs_contact_menu", TopDestination.CONTACTS) {
+        longPressed("More", clickLabel("Open")).performSemanticsAction(SemanticsActions.OnLongClick)
+    }
+
+    @Test
+    fun numberChooser() = tabs("tabs_number_chooser", TopDestination.FAVORITES, contacts = Calls.people + twoNumbers) {
+        compose.onAllNodes(clickLabel("Call") and hasText("Lina Haddad")).onFirst().performClick()
+    }
+
+    private fun search(text: String) {
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(text)
+    }
+
+    @Test
+    fun searchFavorites() = tabs("tabs_search_favorites", TopDestination.FAVORITES) { search("jo") }
+
+    @Test
+    fun searchRecents() = tabs("tabs_search_recents", TopDestination.RECENTS) { search("jo") }
+
+    @Test
+    fun searchContacts() = tabs("tabs_search_contacts", TopDestination.CONTACTS) { search("jo") }
+
+    @Test
+    fun searchNoOne() = tabs("tabs_search_no_one", TopDestination.FAVORITES) { search("zzz") }
+
+    @Test
+    fun noMissedCalls() = tabs("tabs_no_missed", TopDestination.RECENTS, calls = log.filter { it.kind != CallKind.MISSED }) {
+        compose.onNode(SemanticsMatcher("the Missed filter") {
+            it.config.getOrNull(SemanticsProperties.Text)?.map { t -> t.text } == listOf("Missed") &&
+                it.config.getOrNull(SemanticsActions.OnClick) != null
+        }).performClick()
+    }
+
+    private fun recentsCardMenu() {
+        longPressed("More", hasText("Incoming", substring = true)).performSemanticsAction(SemanticsActions.OnLongClick)
+        frames()
+    }
+
+    @Test
+    fun recentsUndo() = tabs("tabs_recents_undo", TopDestination.RECENTS) {
+        recentsCardMenu()
+        tapText("Delete from history")
+    }
+
+    @Test
+    fun recentsBlock() {
+        blockable()
+        tabs("tabs_recents_block", TopDestination.RECENTS) {
+            recentsCardMenu()
+            tapText("Block")
+        }
+    }
+
+    // The call log refused for good: Allow asks, Android answers no at once, the dialog says where to allow it.
+    @Test
+    fun permissionHelp() = tabs("tabs_permission_help", TopDestination.RECENTS, allowed = false) {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_CONTACTS)
+        tapText("Allow")
+        refuseAsked()
+    }
+
+    // The dialpad button's show, once after the guide: it starts 700 ms after the tabs.
+    @Test
+    fun dialpadHint() = tabs("tabs_dialpad_hint", TopDestination.FAVORITES, hintSeen = false) {
+        compose.mainClock.advanceTimeBy(1500L)
+    }
+
+    // ---- 3. The dialpad ----
+
+    private fun pad(name: String, typed: String, held: Boolean = false, entries: List<PhoneEntry> = Calls.people, tap: () -> Unit = {}) {
+        shadowOf(compose.activity.application).grantPermissions(
+            Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE
+        )
+        val calls = log
+        captureMultiDevice(name, held = held, interact = tap) {
+            DialpadScreen(initial = typed, onClose = {}, entries = entries, calls = calls)
+        }
+    }
+
+    // Two SIMs, as DialpadScreenshotTest's twoSims: the second Telecom's default, both sending a note; [video] makes the
+    // first take video calls too.
+    private fun twoSims(video: Boolean = false, draw: () -> Unit) {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val telecom = compose.activity.getSystemService(TelecomManager::class.java)
+        val handles = listOf("1" to "Orange", "2" to "Free").map { (id, label) ->
+            val handle = PhoneAccountHandle(ComponentName("com.android.phone", "com.android.services.telephony.TelephonyConnectionService"), id)
+            val builder = PhoneAccount.builder(handle, label)
+                .setCapabilities(
+                    PhoneAccount.CAPABILITY_CALL_PROVIDER or PhoneAccount.CAPABILITY_CALL_SUBJECT or
+                        (if (video && id == "1") PhoneAccount.CAPABILITY_VIDEO_CALLING else 0)
+                )
+                .addSupportedUriScheme(PhoneAccount.SCHEME_TEL)
+                .setHighlightColor(if (id == "1") Color.rgb(255, 121, 0) else Color.rgb(205, 30, 37))
+            PhoneAccount.Builder::class.java.getMethod("setIsEnabled", Boolean::class.javaPrimitiveType).invoke(builder, true)
+            telecom.registerPhoneAccount(builder.build())
+            handle
+        }
+        shadowOf(telecom).setDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL, handles[1])
+        try {
+            draw()
+        } finally {
+            handles.forEach { telecom.unregisterPhoneAccount(it) }
+            shadowOf(telecom).removeDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL)
+        }
+    }
+
+    private fun openMenu() = tapDescribed("More options")
+
+    @Test
+    fun dialpadCallVia() = twoSims { pad("dialpad_call_via", "0612345678") { openMenu(); tapText("Call via") } }
+
+    @Test
+    fun dialpadPause() = twoSims { pad("dialpad_pause", "0612345678") { openMenu(); tapText("Add 2-sec pause") } }
+
+    @Test
+    fun dialpadWait() = twoSims { pad("dialpad_wait", "0612345678") { openMenu(); tapText("Add wait") } }
+
+    // Not pictured: the note dialog's History list. The dialog's field keeps the main looper busy, so no tap inside it
+    // can be made on the JVM (Espresso's AppNotIdleException); DialpadScreenshotTest's note shows the dialog itself.
+
+    // A number nobody has, typed key by key: the search's action rows under it, video included (a SIM takes it).
+    @Test
+    fun dialpadActions() = twoSims(video = true) { pad("dialpad_actions", "") { pressKeys("0699887766") } }
+
+    // 2 held on an empty dialpad, no one given it yet: the speed dial's choice.
+    @Test
+    fun dialpadSpeedDial() = pad("dialpad_speed_dial", "") {
+        key('2').performTouchInput { longClick() }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun dialpadPlus() = pad("dialpad_plus", "") {
+        key('0').performTouchInput { longClick() }
+        compose.waitForIdle()
+    }
+
+    // ---- 4. A number's page ----
+
+    private fun page(name: String, number: String, tap: () -> Unit = {}) {
+        shadowOf(compose.activity.application).grantPermissions(
+            Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG
+        )
+        val calls = log
+        captureMultiDevice(name, interact = tap) {
+            NumberScreen(number = number, onBack = {}, onDial = {}, everyCall = calls, contacts = Calls.people)
+        }
+    }
+
+    // The page scrolled to its history, as NumberScreenshotTest's toHistory.
+    private fun toHistory() {
+        compose.mainClock.autoAdvance = true
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Delete this history"))
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+    }
+
+    @Test
+    fun numberBlock() {
+        blockable()
+        page("number_block", Calls.LONG_NUMBER) { tapText("Block") }
+    }
+
+    @Test
+    fun numberDelete() = page("number_delete", Calls.LONG_NUMBER) {
+        toHistory()
+        tapText("Delete this history")
+    }
+
+    @Test
+    fun numberPrefix() = page("number_prefix", Calls.SALES_NUMBER) { openRestless("Block numbers starting like this") }
+
+    @Test
+    fun numberHistoryMenu() = page("number_history_menu", Calls.LONG_NUMBER) {
+        toHistory()
+        longPressed("More", hasAnyDescendant(hasText("Incoming", substring = true)) or hasText("Incoming", substring = true))
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+    }
+
+    @Test
+    fun numberSalesToggled() = page("number_sales_toggled", Calls.SALES_NUMBER) { tapText("Not a sales call") }
+
+    // ---- 5. Settings ----
+
+    // Where sales call ranges are kept (France), as SettingsBothWaysTest sets the network's country.
+    private fun inFrance() {
+        shadowOf(compose.activity.getSystemService(TelephonyManager::class.java)).setNetworkCountryIso("fr")
+    }
+
+    // [field]: the last tap opens a dialog with a text field, which never rests.
+    private fun settingsScreen(name: String, section: String, vararg taps: String, field: Boolean = false) {
+        inFrance()
+        captureMultiDevice(name, held = false, interact = {
+            tapText(section)
+            taps.forEachIndexed { index, text -> if (field && index == taps.lastIndex) openRestless(text) else tapText(text) }
+        }) {
+            ReadableScroll { SettingsScreen(onBack = {}) }
+        }
+    }
+
+    @Test
+    fun settingsTheme() = settingsScreen("settings_theme", "Appearance", "Theme")
+
+    @Test
+    fun settingsTextSize() = settingsScreen("settings_text_size", "Appearance", "Text size")
+
+    @Test
+    fun settingsSortBy() = settingsScreen("settings_sort_by", "Appearance", "Sort by")
+
+    @Test
+    fun settingsNameFormat() = settingsScreen("settings_name_format", "Appearance", "Name format")
+
+    @Test
+    fun settingsAnnounce() = settingsScreen("settings_announce", "Calls", "Announce caller")
+
+    @Test
+    fun settingsUpdates() = settingsScreen("settings_updates", "About", "Updates")
+
+    @Test
+    fun settingsNotSales() {
+        settings.update { it.copy(blockSalesCalls = true, salesAllowed = setOf(Calls.SALES_NUMBER, "+33162000001")) }
+        settingsScreen("settings_not_sales", "Calls", "Not sales calls")
+    }
+
+    private fun prefixes() {
+        val store: PrefixStore = GlobalContext.get().get()
+        store.update {
+            listOf(BlockedPrefix("+3316212", "01 62 12", PrefixAction.BLOCK), BlockedPrefix("+3328103", "02 81 03", PrefixAction.SILENCE))
+        }
+    }
+
+    @Test
+    fun settingsPrefixes() {
+        prefixes()
+        settingsScreen("settings_prefixes", "Calls", "Blocked prefixes")
+    }
+
+    @Test
+    fun settingsAddPrefix() {
+        prefixes()
+        settingsScreen("settings_add_prefix", "Calls", "Blocked prefixes", "Add", field = true)
+    }
+
+    @Test
+    fun settingsCallsAllOn() {
+        settings.update {
+            it.copy(silenceUnknown = true, blockSpoofed = true, blockHidden = true, blockSalesCalls = true, flipToSilence = true)
+        }
+        settingsScreen("settings_calls_all_on", "Calls")
+    }
+
+    // ---- 6. The guide ----
+
+    // Contacts asked from its tile and refused for good: the tile says Refused.
+    @Test
+    fun guideRefused() {
+        val roles = shadowOf(compose.activity.getSystemService(android.app.role.RoleManager::class.java))
+        roles.addAvailableRole(android.app.role.RoleManager.ROLE_DIALER)
+        roles.addAvailableRole(android.app.role.RoleManager.ROLE_CALL_SCREENING)
+        captureMultiDevice("guide_refused", interact = {
+            tapText("Contacts")
+            refuseAsked()
+        }) {
+            Readable { WelcomeContent(rememberSetupTiles(), reopened = false, onStart = {}) }
+        }
+    }
+
+    /** The user may block numbers, and none is blocked yet. */
+    class TestBlockable : ContentProvider() {
+        override fun onCreate() = true
+
+        override fun call(method: String, arg: String?, extras: Bundle?): Bundle = Bundle().apply {
+            putBoolean("can_block", true)
+            putBoolean("blocked", false)
+        }
+
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+    }
+
+    private companion object {
+        const val MINUTES = 4 * 60_000L + 7_000L
+        const val JOELLE = "Joëlle Martin"
+        const val JOELLE_NUMBER = "+33698765432"
+        const val SOFIA = "Sofia Rossi"
+        const val SOFIA_NUMBER = "+393331234567"
+        const val KENJI = "Kenji Watanabe"
+    }
+}
