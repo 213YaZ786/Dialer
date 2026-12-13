@@ -474,6 +474,16 @@ private fun CallLine(
                     ContactAvatar(name, contact?.photo, ItemLeadingAvatarSize, look = contact?.look)
                     if (call.encrypted) CallFaceMark(AppIcons.Lock, "End-to-end encrypted", Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
                 }
+                // Bold if not read: a missed call not seen yet, as the model's call log row sets it (Apache-2.0, The
+                // Android Open Source Project): the name and the call's date in the bold typeface, the date in the
+                // primary text colour, the default typeface and the secondary colour once read. Its other steps are
+                // the card's own pieces: the call type icons, the count, the date and the account label are
+                // LastCallBubble's and the time's below, the name's text is name ?: shown.
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/PhoneCallDetailsHelper.java#setPhoneCallDetails
+                // not ported: callTypeIcons, setShowVideo, setShowHd, setShowWifi, setShowAssistedDialed, setShowRtt (LastCallBubble's CallTypeIconsView)
+                // not ported: setDetailText, callCount, callAccountLabel (LastCallBubble), setNameView (WholeText's name ?: shown)
+                val isRead = !group.unseen
+                val typeface = if (isRead) FontWeight.Normal else FontWeight.Bold
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     // First line: the name, then the time at its end (iOS Phone's recents put the time on the name's
                     // line). The name wraps whole on the lines it needs, never cut nor ellipsised, the card growing in
@@ -493,7 +503,7 @@ private fun CallLine(
                             // https://cs.android.com/androidx/platform/frameworks/support/+/androidx-main:compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/style/TextDirection.kt).
                             style = MaterialTheme.typography.titleMedium.copy(
                                 textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr,
-                                fontWeight = if (group.unseen) FontWeight.Bold else FontWeight.Normal
+                                fontWeight = typeface
                             ),
                             color = if (call.kind == CallKind.MISSED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.alignByBaseline()
@@ -506,7 +516,8 @@ private fun CallLine(
                             Text(
                                 timeLabel(context, call.date),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = typeface,
+                                color = if (isRead) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.width(IntrinsicSize.Max)
@@ -515,6 +526,11 @@ private fun CallLine(
                     }
                     LastCallBubble(group, why, allowedNow, callLogCache, Modifier.fillMaxWidth())
                 }
+                // The kit's mark of what is new, inside the row before the call button: the dot in the accent while the
+                // missed call is not seen, its slot opening and closing as NewDot's AnimatedVisibility makes it.
+                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/NewDot.kt#NewDot
+                // not ported: NewDot (the kit's own, called as it is with its visible and modifier)
+                NewDot(visible = !isRead, modifier = Modifier.padding(start = 6.dp))
                 Spacer(Modifier.width(6.dp))
                 // The call circle as large as Material's minimum target, so the whole target is the circle's own: a touch
                 // beside a smaller one would land on the card first.

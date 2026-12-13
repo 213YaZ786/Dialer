@@ -42,7 +42,7 @@ internal data class CallTypeIcons(
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/res/values/dimens.xml
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/theme/common/res/values/dimens.xml
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/layout/call_log_list_item.xml
- * not ported: clear, add, getCount, getCallTypeDrawable (the call's own type is the row's KindBadge, drawn before these symbols, its missed call ring kept)
+ * not ported: clear, add, getCount, getCallTypeDrawable (the call's own type is the row's KindBadge, drawn before these symbols)
  * not ported: setShowVideo, isVideoShown, setShowHd, setShowWifi, setShowAssistedDialed, setShowRtt (CallTypeIcons' values, set once by the row)
  * not ported: onMeasure (Compose's Row measures the symbols), onDraw (this function draws as it does)
  * not ported: getBitmap, getScaledBitmap (painterResource draws the vectors; Icon tints them, in place of the PorterDuff MULTIPLY filter, and sizes them)

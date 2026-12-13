@@ -421,7 +421,12 @@ class SettingsBothWaysTest : ScreenshotBase() {
 
     // ---- Appearance ----
 
-    private class Seen(var scheme: ColorScheme? = null, var glass: GlassLook? = null, var body: TextUnit = TextUnit.Unspecified)
+    private class Seen(
+        var scheme: ColorScheme? = null,
+        var glass: GlassLook? = null,
+        var body: TextUnit = TextUnit.Unspecified,
+        var custom: com.yaz.dialer.ui.theme.CustomColors? = null
+    )
 
     // The app's own frame, DialerSurface, as MainActivity and CallActivity draw every window in it.
     private fun surface(): Seen {
@@ -432,10 +437,12 @@ class SettingsBothWaysTest : ScreenshotBase() {
                     val scheme = MaterialTheme.colorScheme
                     val glass = LocalGlass.current
                     val body = MaterialTheme.typography.bodyLarge.fontSize
+                    val custom = com.yaz.dialer.ui.theme.customColors()
                     SideEffect {
                         seen.scheme = scheme
                         seen.glass = glass
                         seen.body = body
+                        seen.custom = custom
                     }
                 }
             }
@@ -481,6 +488,28 @@ class SettingsBothWaysTest : ScreenshotBase() {
         assertNull(seen.glass)
         change { it.copy(glass = true) }
         assertNotNull(seen.glass)
+    }
+
+    // On: Answer in the theme's primary roles, Hang up in its error roles, tints and fills alike; off: green and red back.
+    // As the glass test above reads what the surface gives.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/SettingsBothWaysTest.kt#glass
+    @Test
+    fun materialCallButtons() {
+        val seen = surface()
+        change { it.copy(materialCallButtons = true) }
+        assertEquals(seen.scheme!!.primary, seen.custom!!.answer.accent)
+        assertEquals(seen.scheme!!.primary, seen.custom!!.answerFill.accent)
+        assertEquals(seen.scheme!!.onPrimary, seen.custom!!.answerFill.onAccent)
+        assertEquals(seen.scheme!!.error, seen.custom!!.hangUp.accent)
+        assertEquals(seen.scheme!!.error, seen.custom!!.hangUpFill.accent)
+        assertEquals(seen.scheme!!.onError, seen.custom!!.hangUpFill.onAccent)
+        change { it.copy(materialCallButtons = false) }
+        assertNotEquals(seen.scheme!!.primary, seen.custom!!.answerFill.accent)
+        assertNotEquals(seen.scheme!!.error, seen.custom!!.hangUpFill.accent)
+        val green = com.yaz.dialer.ui.theme.getColorRoles(0xFF1E8E3E.toInt(), isLightTheme = true)
+        val red = com.yaz.dialer.ui.theme.getColorRoles(0xFFC5221F.toInt(), isLightTheme = true)
+        assertEquals(green.accent, seen.custom!!.answerFill.accent)
+        assertEquals(red.accent, seen.custom!!.hangUpFill.accent)
     }
 
     // Every text style grows by the step chosen, and comes back.

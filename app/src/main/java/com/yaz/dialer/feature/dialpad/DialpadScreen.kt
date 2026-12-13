@@ -838,9 +838,11 @@ fun DialpadScreen(
         val cell: CellWatch = koinInject()
         val sims by cell.sims.collectAsState()
         val inCall = com.yaz.dialer.feature.call.ongoingCall() != null
+        val protocol = if (inCall) null else sims.firstOrNull { it.isDefaultVoice }?.forCalls?.takeIf { it != Protocol.NONE }
         Keys(
             field = field,
-            protocol = if (inCall) null else sims.firstOrNull { it.isDefaultVoice }?.forCalls?.takeIf { it != Protocol.NONE },
+            // On 2G the notice at the top says it (Alert, below the top row): no word of it under the digits.
+            protocol = protocol?.takeUnless { CellProtection.protectionOf(it) == com.yaz.dialer.core.network.Protection.UNPROTECTED },
             number = number,
             dialString = dialString,
             lit = lit,
@@ -908,6 +910,13 @@ fun DialpadScreen(
                 // the line under the digits (Keys).
                 if (com.yaz.dialer.feature.call.ongoingCall() != null) com.yaz.dialer.feature.call.ReturnToCall()
             }
+            // Calls would go over 2G: the call screen's one notice, in the page's flow under the top (what follows moves
+            // down, nothing is covered); none while a call goes on (its island says it).
+            val cell: CellWatch = koinInject()
+            val sims by cell.sims.collectAsState()
+            val twoG = com.yaz.dialer.feature.call.ongoingCall() == null &&
+                sims.firstOrNull { it.isDefaultVoice }?.forCalls?.let(CellProtection::protectionOf) == com.yaz.dialer.core.network.Protection.UNPROTECTED
+            if (twoG) com.yaz.dialer.feature.call.Alert("2G, calls can be listened to")
             // What scrolls up under the top fades out, never a hard clip (FloatingFrame's soft edge, the user 2026-11-01).
             val soft = Modifier.softTopEdge(height = { 0.dp }, strength = { 1f })
             if (wide) {

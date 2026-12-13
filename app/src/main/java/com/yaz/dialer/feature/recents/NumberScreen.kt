@@ -303,7 +303,7 @@ fun NumberScreen(
                     ).then(column)) {
                         ZoneSurface(shape = segmentedShapes(i, calls.size), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(top = if (i == 0) 6.dp else 0.dp, bottom = if (i == calls.lastIndex) 6.dp else 0.dp)) {
-                                HistoryRow(call, blockedWhy(context, call, prefixes)) { undo.delete(listOf(call.id)) }
+                                HistoryRow(call, blockedWhy(context, call, prefixes), onDial = onDial) { undo.delete(listOf(call.id)) }
                             }
                         }
                     }
@@ -408,7 +408,7 @@ private fun segmentedShapes(index: Int, count: Int): Shape {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?, onDelete: () -> Unit) {
+private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?, onDial: (String) -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
     val menu = rememberPillMenu()
     com.yaz.dialer.ui.component.SwipeRow(
@@ -457,7 +457,28 @@ private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?
                     }
                 }
             }
-            PillMenu(menu, listOf(PillItem(AppIcons.Delete, "Delete from history", PillMotion.DROP, danger = true) { onDelete() }))
+            // The model's actions on a call (its call details footer, Apache-2.0, The Android Open Source Project), in
+            // its order: copy the number, edit it before the call, delete last, in red. setPhoneNumber hides copy and
+            // edit for an empty number (here a hidden one, and edit too for a number that cannot be dialled,
+            // canEditBeforeCall); onClick's copyText is NumberActions.copy, its ACTION_DIAL our own dialpad opened on
+            // the number ([onDial]), its delete the row's undoable delete.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calldetails/CallDetailsFooterViewHolder.java#onClick
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calldetails/CallDetailsFooterViewHolder.java#setPhoneNumber
+            // not ported: reportCallerId, ReportCallIdListener (Google's caller id service)
+            // not ported: DeleteCallDetailsListener (onDelete is its delete)
+            val number = if (call.hidden) "" else call.number
+            PillMenu(
+                menu,
+                buildList {
+                    if (number.isNotEmpty()) {
+                        add(PillItem(AppIcons.Copy, "Copy number", PillMotion.BOUNCE) { NumberActions.copy(context, number) })
+                        if (canEditBeforeCall(number, call.hidden)) {
+                            add(PillItem(AppIcons.Dialpad, "Edit number before call", PillMotion.BOUNCE) { onDial(number) })
+                        }
+                    }
+                    add(PillItem(AppIcons.Delete, "Delete", PillMotion.DROP, danger = true) { onDelete() })
+                }
+            )
         }
     }
 }

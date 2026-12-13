@@ -33,6 +33,9 @@ import com.yaz.dialer.ui.component.drawGlassWave
 import androidx.compose.ui.draw.drawWithContent
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.layout.onSizeChanged
+import com.yaz.dialer.core.network.Protocol
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
@@ -230,7 +233,7 @@ fun CallScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Seeing the person: their picture, one line at the top, the controls folded at the bottom right.
     if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING) && state.secondary == null && !keypadOpen) {
-        VideoStage(call, actions)
+        VideoStage(call, actions, photo = photo, look = entry?.look)
         VideoCallLayer(state, call, actions, onAddCall = onAddCall, onHangUp = { at ->
             wave = GlassWave(custom.hangUpFill.accent, at)
             actions.hangUp(call.id)
@@ -250,7 +253,7 @@ fun CallScreen(
             .then(if (behind > 0f) Modifier.blur((28 * behind).dp) else Modifier)
             .drawWithContent { drawContent(); drawRect(scrim.copy(alpha = 0.22f * behind)) }
     ) {
-        if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING)) VideoStage(call, actions)
+        if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING)) VideoStage(call, actions, photo = photo, look = entry?.look)
         else if (poster) PosterStage(entry)
         else CallingCard(photo, tone = if (saved) entry.look?.color?.let { Color(it) } ?: MaterialTheme.colorScheme.primary else null)
     }
@@ -291,6 +294,11 @@ fun CallScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+        // The call on 2G: its notice first in the column, under the status bar, so what follows moves down and nothing
+        // is covered; none with the keypad open (its room is the keys') nor on an encrypted or ended call.
+        if (!call.encrypted && call.phase != CallPhase.ENDED && !compact) {
+            NetworkAlertBanner(call, callProtocol(call))
+        }
         // incall_on_hold_banner: the call behind, at the top.
         state.secondary?.let { other ->
             OnHoldFragment(other, rowStyle.copy(color = MaterialTheme.colorScheme.onSurface))
@@ -334,13 +342,32 @@ fun CallScreen(
         // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
         // not ported: SizeTransform (Compose's own, called with the scheme's spec), expressive (the theme's MotionScheme.expressive(), Theme.kt)
         val menuPane = remember { MenuPane() }
-        ZoneSurface(shape = BottomSheetDefaults.ExpandedShape, modifier = Modifier.fillMaxWidth().menuPane(menuPane)) {
+        // Once the call has ended, the sheet goes whole, its buttons and Hang up with it, in one motion: it slides down
+        // out of the window and fades (EndingSheet). The model does not: LineageOS keeps its button grid and End call
+        // on the screen, the grid disabled (CallButtonPresenter.updateUi's setEnabled(false), CallCardPresenter's
+        // shouldShowEndCallButton true for DISCONNECTED); the sheet leaves here on the user's word (2026-12-13, "la zone
+        // en bas reste mais sans les boutons c'est bizarre"). While it goes, it keeps the last panel of the live call,
+        // never an empty one; once gone, its last height stays as room, so the photo, the name and the reason keep the
+        // places they had during the call.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/InCallFragment.java#setCallState
+        // not ported: setCallState (the contact grid's state is the rows above; the button chooser is CallControls')
+        val ended = sheetPanel == Panel.ENDED
+        val livePanel = remember(call.id) { mutableStateOf(sheetPanel) }
+        if (!ended && livePanel.value != sheetPanel) livePanel.value = sheetPanel
+        var sheetHeight by remember(call.id) { mutableStateOf(0) }
+        val sheetRoom = with(androidx.compose.ui.platform.LocalDensity.current) { sheetHeight.toDp() }
+        Box(Modifier.fillMaxWidth().heightIn(min = if (ended) sheetRoom else 0.dp)) {
+        EndingSheet(visible = !ended) {
+        ZoneSurface(
+            shape = BottomSheetDefaults.ExpandedShape,
+            modifier = Modifier.fillMaxWidth().menuPane(menuPane).onSizeChanged { sheetHeight = it.height }
+        ) {
         CompositionLocalProvider(LocalMenuPane provides menuPane) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(14.dp))
         Box(Modifier.padding(horizontal = 12.dp).widthIn(max = 440.dp).fillMaxWidth()) {
             AnimatedContent(
-                targetState = sheetPanel,
+                targetState = livePanel.value,
                 // Fade through, never both at once: the old panel fades out on the theme's fast effects spring, gone
                 // within the 90 ms the new one waits; the new one then fades in and grows, each over the time the
                 // scheme's own spring takes (the default effects one for the fade, the default spatial one for the
@@ -389,22 +416,18 @@ fun CallScreen(
                         onKeypad = { onKeypad(true) },
                         onAddCall = onAddCall
                     )
-                    // The call's end and why are the bottom row's.
+                    // Never shown: the sheet keeps the live call's last panel while it leaves (livePanel).
                     Panel.ENDED -> Spacer(Modifier.fillMaxWidth())
                 }
             }
         }
         // Hang up alone under the grid and the keypad, at the same place for both (incall_end_call, apart from the
-        // buttons); once the call has ended its room stays, so nothing above jumps.
-        if (sheetPanel == Panel.CONTROLS || sheetPanel == Panel.KEYPAD || sheetPanel == Panel.ENDED) {
+        // buttons); once the call has ended it leaves with the sheet.
+        if (livePanel.value == Panel.CONTROLS || livePanel.value == Panel.KEYPAD) {
             Spacer(Modifier.height(28.dp))
-            if (sheetPanel == Panel.ENDED) {
-                Spacer(Modifier.height(72.dp))
-            } else {
-                EndCallButton(onCenter = { hangUpAt = it }) {
-                    wave = GlassWave(custom.hangUpFill.accent, hangUpAt)
-                    actions.hangUp(call.id)
-                }
+            EndCallButton(onCenter = { hangUpAt = it }) {
+                wave = GlassWave(custom.hangUpFill.accent, hangUpAt)
+                actions.hangUp(call.id)
             }
         }
         Spacer(Modifier.height(40.dp))
@@ -412,17 +435,7 @@ fun CallScreen(
         }
         }
         }
-    }
-    // The call gone onto 2G: its alert over the top of the screen, outside the column, so the face and the name never
-    // shrink or move for it; laid in the screen's whole size, its own height wrapped and aligned at the top.
-    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/Size.kt#wrapContentHeight
-    // not ported: wrapContentHeight (foundation-layout's own, called as it is)
-    if (!call.encrypted && call.phase != CallPhase.ENDED && !compact) {
-        Box(
-            Modifier.matchParentSize().wrapContentHeight(align = Alignment.Top).windowInsetsPadding(WindowInsets.statusBars),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            NetworkAlertBanner(call, callProtocol(call))
+        }
         }
     }
     // Back closes the keypad, as its Hide does.
@@ -440,6 +453,30 @@ fun CallScreen(
 }
 
 private enum class Panel { RINGING, REPLY, SIM, KEYPAD, CONTROLS, ENDED }
+
+/**
+ * The call's sheet while [visible], leaving in one motion when it is not: Compose's AnimatedVisibility, its exit the
+ * sheet sliding down by its own height, out of the window (the call column's scroll clips it there), and fading, both
+ * on the theme's expressive scheme (the move on its default spatial spring, the fade on its default effects spec).
+ * Outside any layout scope, so the column's own AnimatedVisibility (which adds a shrink) is not the one called.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedVisibility.kt#AnimatedVisibility
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+ * not ported: AnimatedVisibility (Compose's own, called as it is with its visible, modifier, enter, exit, label and content)
+ * not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
+ */
+@Composable
+private fun EndingSheet(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val motionScheme = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(motionScheme.defaultEffectsSpec()),
+        exit = slideOutVertically(motionScheme.defaultSpatialSpec()) { fullHeight -> fullHeight } + fadeOut(motionScheme.defaultEffectsSpec()),
+        label = "call sheet"
+    ) {
+        content()
+    }
+}
 
 /**
  * The digits after a wait ";" of the number dialled, which Telecom holds until the user answers, asked as LineageOS
@@ -787,12 +824,22 @@ private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextVie
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun updateSimRow(call: CallInfo, style: TextStyle) {
+    val ended = call.phase == CallPhase.ENDED
+    // Once the call has ended the line keeps its room, its last words unseen, so the name and the reason above it
+    // stay where they were during the call (the sheet's room below does the same).
+    val lastProtocol = remember(call.id) { mutableStateOf<Protocol?>(null) }
+    val lastEncrypted = remember(call.id) { mutableStateOf(false) }
+    val live = if (call.encrypted || ended) null else callProtocol(call)
+    if (!ended) {
+        if (lastProtocol.value != live) lastProtocol.value = live
+        if (lastEncrypted.value != call.encrypted) lastEncrypted.value = call.encrypted
+    }
     val connectionLabel = call.connectionLabel?.takeIf { it.isNotEmpty() }
-    val protocol = if (call.encrypted || call.phase == CallPhase.ENDED) null else callProtocol(call)
-    val encrypted = call.encrypted && call.phase != CallPhase.ENDED
+    val protocol = if (ended) lastProtocol.value else live
+    val encrypted = if (ended) lastEncrypted.value else call.encrypted
     if (connectionLabel == null && protocol == null && !encrypted) return
     FlowRow(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().graphicsLayer { alpha = if (ended) 0f else 1f },
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically

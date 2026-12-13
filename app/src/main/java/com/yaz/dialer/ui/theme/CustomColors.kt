@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -151,13 +152,35 @@ class CustomColors(
     val voice: ColorRoles
 )
 
-/** The custom colours of the theme in place, made again only when its primary or its lightness changes. */
+/**
+ * The custom colours of the theme in place, made again only when its primary, its lightness or the call buttons'
+ * setting changes. With "Material You call buttons" on (Settings, off by default), answer and hang up take the theme's
+ * own roles instead of green and red: answer its primary ones, hang up its error ones, tints and fills alike, so every
+ * user of these roles follows (the call screen, the island, Recents' marks, SOS). The setting is read from the app's
+ * SettingsStore when Koin holds one (a test without Koin keeps green and red).
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/theme/CustomColors.kt#customColors
+ */
 @Composable
 fun customColors(): CustomColors {
     val scheme = MaterialTheme.colorScheme
     val isLightTheme = isLightTheme(scheme)
-    return remember(scheme.primary, isLightTheme) {
+    val store = remember { org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<com.yaz.dialer.data.settings.SettingsStore>() }
+    val materialCallButtons = store?.settings?.collectAsState()?.value?.materialCallButtons ?: false
+    return remember(scheme.primary, scheme.primaryContainer, scheme.error, scheme.errorContainer, isLightTheme, materialCallButtons) {
         fun roles(color: Long) = getColorRoles(harmonizeWithPrimary(scheme, color.toInt()), isLightTheme)
+        val primaryRoles = ColorRoles(scheme.primary, scheme.onPrimary, scheme.primaryContainer, scheme.onPrimaryContainer)
+        val errorRoles = ColorRoles(scheme.error, scheme.onError, scheme.errorContainer, scheme.onErrorContainer)
+        if (materialCallButtons) return@remember CustomColors(
+            star = roles(0xFFFFB300),
+            night = roles(0xFFE39400),
+            protectedNetwork = roles(0xFF1E8E3E),
+            oldNetwork = roles(0xFFE37400),
+            answer = primaryRoles,
+            hangUp = errorRoles,
+            answerFill = primaryRoles,
+            hangUpFill = errorRoles,
+            voice = roles(0xFFD7F56B)
+        )
         CustomColors(
             star = roles(0xFFFFB300),
             night = roles(0xFFE39400),

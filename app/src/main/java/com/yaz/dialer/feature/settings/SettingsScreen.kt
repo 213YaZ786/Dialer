@@ -248,6 +248,11 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 id = "glass", name = "Glass effects", title = "Glass effects", icon = AppIcons.Sparkles,
                 summary = "Buttons and panes in liquid glass.",
                 checked = settings.glass, onChange = viewModel::setGlass
+            ),
+            SettingsSwitchTile(
+                id = "callbuttons", name = "Material You call buttons", title = "Material You call buttons", icon = AppIcons.Palette,
+                summary = "Answer and Hang up in your theme's colours.",
+                checked = settings.materialCallButtons, onChange = viewModel::setMaterialCallButtons
             )
         ),
         ABOUT to listOf(

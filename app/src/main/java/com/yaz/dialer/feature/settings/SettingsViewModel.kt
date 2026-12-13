@@ -26,6 +26,8 @@ class SettingsViewModel(private val store: SettingsStore, private val prefixStor
     fun setTheme(mode: ThemeMode) = store.update { it.copy(themeMode = mode) }
     fun setPureBlack(on: Boolean) = store.update { it.copy(pureBlack = on) }
     fun setGlass(on: Boolean) = store.update { it.copy(glass = on) }
+    // As setGlass: https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/settings/SettingsViewModel.kt#setGlass
+    fun setMaterialCallButtons(on: Boolean) = store.update { it.copy(materialCallButtons = on) }
     fun setTextScale(scale: Float) = store.update { it.copy(textScale = scale) }
     fun setUpdates(mode: UpdateMode) = store.update { it.copy(updates = mode) }
     fun setSilenceUnknown(on: Boolean) = store.update { it.copy(silenceUnknown = on) }

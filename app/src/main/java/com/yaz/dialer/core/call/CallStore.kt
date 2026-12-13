@@ -74,6 +74,8 @@ data class CallInfo(
     val encrypted: Boolean = false,
     /** A video call: the other side's picture and one's own. */
     val video: Boolean = false,
+    /** Telecom's video state of the call (VideoProfile's STATE_ flags): whether each side's picture is sent. */
+    val videoState: Int = android.telecom.VideoProfile.STATE_BIDIRECTIONAL,
     /** The SIM the call goes over, or -1 when it is not known (or not a SIM's call). */
     val subId: Int = -1,
     /** Answered here, the other side's line not yet connected: shown as "Connecting", not as ringing. */
@@ -758,6 +760,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             forwarded = !getLastForwardedNumber(id).isNullOrEmpty() || isCallForwarded(id),
             encrypted = EncryptedCalls.isEncrypted(context, call),
             video = android.telecom.VideoProfile.isVideo(details.videoState) && call.videoCall != null,
+            videoState = details.videoState,
             connecting = connecting,
             postDialWait = postDialWaits[id],
             connectionLabel = getConnectionLabel(details),

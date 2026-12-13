@@ -379,8 +379,14 @@ class ReviewScreenshotTest : ScreenshotBase() {
         )
     }
 
+    // The call ends while shown (ending, below): it is never drawn ended from its first frame.
     @Test
-    fun callEnded() = callScreen("call_ended", one(call(1, CallPhase.ENDED, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES, endedReason = "Busy")))
+    fun callEnded() = ending(
+        joelleActive,
+        call(1, CallPhase.ENDED, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES, endedReason = "Busy"),
+        listOf("ended" to null),
+        prefix = "call"
+    )
 
     @Test
     fun callMute() = callScreen("call_mute", one(joelleActive)) { tapDescribed("Mute") }
@@ -962,6 +968,138 @@ class ReviewScreenshotTest : ScreenshotBase() {
             it.copy(silenceUnknown = true, blockSpoofed = true, blockHidden = true, blockSalesCalls = true, flipToSilence = true)
         }
         settingsScreen("settings_calls_all_on", "Calls")
+    }
+
+    // ---- 7. Lot 2 (points 42, 45, 49, 50, 52, 53, 54): `review_lot2_<state>` ----
+
+    /**
+     * One SIM put on [protocol] while [draw] runs, then let go: DialpadScreenshotTest's onNetwork as it is.
+     * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/DialpadScreenshotTest.kt#onNetwork
+     */
+    private fun onNetwork(protocol: com.yaz.dialer.core.network.Protocol, draw: () -> Unit) {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val subscriptions = compose.activity.getSystemService(android.telephony.SubscriptionManager::class.java)
+        shadowOf(subscriptions).setActiveSubscriptionInfos(
+            org.robolectric.shadows.ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder().setId(1).setDisplayName("SIM").buildSubscriptionInfo()
+        )
+        com.yaz.dialer.core.network.CellWatch.forced.value = protocol
+        try {
+            draw()
+        } finally {
+            com.yaz.dialer.core.network.CellWatch.forced.value = null
+        }
+    }
+
+    @Test
+    fun lot2Call2g() = onNetwork(com.yaz.dialer.core.network.Protocol.G2) { callScreen("lot2_call_2g", one(joelleActive)) }
+
+    @Test
+    fun lot2Dialpad2g() = onNetwork(com.yaz.dialer.core.network.Protocol.G2) { pad("lot2_dialpad_2g", "") }
+
+    // The log's missed calls not seen yet (Kenji's, the hidden one) beside the seen ones.
+    @Test
+    fun lot2RecentsUnseen() = tabs("lot2_recents_unseen", TopDestination.RECENTS)
+
+    /**
+     * A call that ends while the screen shows it, as captureForDevice draws a screen (the phone, by day, the app's
+     * theme and quiet glass): [first] live, then, after [tap], Telecom's DISCONNECTED as CallStore turns it into the
+     * ended call [ended]; each of [shots] a picture `review_lot2_<name>_phone_light.png` taken that many milliseconds
+     * after the tap on the paused clock, null once everything has settled.
+     * https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureForDevice
+     * not ported: DeviceConfigurationOverride, ForcedSize, extractSpecs (the qualifiers are set as a string), darkMode (by day)
+     */
+    private fun ending(first: CallInfo, ended: CallInfo, shots: List<Pair<String, Long?>>, prefix: String = "lot2", tap: () -> Unit = {}) {
+        callContacts()
+        var state by mutableStateOf(one(first))
+        val (deviceName, deviceSpec) = devices.first()
+        RuntimeEnvironment.setQualifiers(deviceSpec)
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                DialerTheme(darkTheme = false, dynamicColor = false) {
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
+                    CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
+                            CallScreen(state = state, keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = store)
+                        }
+                    }
+                }
+            }
+        }
+        Thread.sleep(1000)
+        frames()
+        tap()
+        state = one(ended)
+        var at = 0L
+        shots.forEach { (name, ms) ->
+            if (ms == null) frames(120) else {
+                if (ms > at) compose.mainClock.advanceTimeBy(ms - at, ignoreFrameDuration = true)
+                at = ms
+            }
+            captureScreenRoboImage(
+                "src/test/screenshots/review_${prefix}_${name}_${deviceName}_light.png",
+                roborazziOptions = defaultRoborazziOptions
+            )
+        }
+    }
+
+    // Hang up tapped: frames of the sheet leaving, then the ended call as it stays until the screen closes.
+    @Test
+    fun lot2HangUp() = ending(
+        joelleActive,
+        joelleActive.copy(phase = CallPhase.ENDED),
+        listOf("hangup_0" to 0L, "hangup_100" to 100L, "hangup_200" to 200L, "hangup_400" to 400L, "hangup_settled" to null)
+    ) { described("Hang up").performClick() }
+
+    // The person called is busy: the call being placed ends with the network's reason.
+    @Test
+    fun lot2EndedBusy() = ending(
+        call(1, CallPhase.DIALING, JOELLE, JOELLE_NUMBER).copy(outgoing = true),
+        call(1, CallPhase.ENDED, JOELLE, JOELLE_NUMBER, endedReason = "Busy").copy(outgoing = true),
+        listOf("ended_busy" to null)
+    )
+
+    // The other side hung up.
+    @Test
+    fun lot2EndedCallEnded() = ending(joelleActive, joelleActive.copy(phase = CallPhase.ENDED), listOf("ended_call_ended" to null))
+
+    private val sofiaVideo get() = call(1, CallPhase.ACTIVE, SOFIA, SOFIA_NUMBER, connectedAgo = MINUTES, video = true)
+
+    // Telecom's video state receiving nothing: their picture off.
+    @Test
+    fun lot2VideoTheirCameraOff() = callScreen(
+        "lot2_video_their_camera_off",
+        one(sofiaVideo.copy(videoState = android.telecom.VideoProfile.STATE_TX_ENABLED))
+    )
+
+    // One's own camera turned off from the controls, the controls closed again.
+    @Test
+    fun lot2VideoMyCameraOff() {
+        store.camera(1, CallStore.Camera(on = false))
+        callScreen("lot2_video_my_camera_off", one(sofiaVideo))
+    }
+
+    @Test
+    fun lot2NumberHistoryMenu() = page("lot2_number_history_menu", Calls.LONG_NUMBER) {
+        toHistory()
+        longPressed("More", hasAnyDescendant(hasText("Incoming", substring = true)) or hasText("Incoming", substring = true))
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+    }
+
+    @Test
+    fun lot2SettingsAppearance() = settingsScreen("lot2_settings_appearance", "Appearance")
+
+    // "Material You call buttons" on: Answer and Hang up in the theme's primary and error roles.
+    @Test
+    fun lot2MaterialIncoming() {
+        settings.update { it.copy(materialCallButtons = true) }
+        newCall("material_incoming", one(joelleRinging), prefix = "lot2")
+    }
+
+    @Test
+    fun lot2MaterialActive() {
+        settings.update { it.copy(materialCallButtons = true) }
+        newCall("material_active", one(joelleActive), prefix = "lot2")
     }
 
     // ---- 6. The guide ----

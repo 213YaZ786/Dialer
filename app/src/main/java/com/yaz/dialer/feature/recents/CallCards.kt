@@ -105,7 +105,7 @@ internal fun LastCallBubble(group: CallGroup, why: String?, allowed: Boolean, ca
     }
     Column(modifier) {
         Row(verticalAlignment = Alignment.Top) {
-            KindBadge(call.kind, size = 18.dp, unseen = group.unseen)
+            KindBadge(call.kind, size = 18.dp)
             Spacer(Modifier.width(4.dp))
             // The symbols centred on the glyph's height, the words after them.
             CallTypeIconsView(callTypeIcons, Modifier.heightIn(min = 18.dp))

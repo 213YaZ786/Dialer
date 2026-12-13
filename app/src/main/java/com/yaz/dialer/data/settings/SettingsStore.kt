@@ -34,6 +34,8 @@ data class Settings(
     val pureBlack: Boolean = false,
     /** Zones and floating controls in liquid glass, over a soft light in the wallpaper's colours. */
     val glass: Boolean = true,
+    /** Answer and Hang up in the theme's primary and error colours instead of green and red. */
+    val materialCallButtons: Boolean = false,
     /** Multiplier on every text style, one of the steps in ui.theme.TEXT_SCALES. */
     val textScale: Float = 1f,
     /** Index of the tab shown last, so the app reopens where it was left. */

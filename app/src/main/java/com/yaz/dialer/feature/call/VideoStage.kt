@@ -34,8 +34,28 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import android.telecom.VideoProfile
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import com.yaz.dialer.core.call.CallInfo
+import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallStore
+import com.yaz.dialer.core.dial.ContactLook
+import com.yaz.dialer.ui.component.ContactAvatar
+import com.yaz.dialer.ui.icon.AppIcons
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
@@ -46,7 +66,7 @@ import kotlin.math.roundToInt
  * camera, which Android lets only the phone app holding the camera do.
  */
 @Composable
-fun VideoStage(call: CallInfo, actions: CallStore) {
+fun VideoStage(call: CallInfo, actions: CallStore, photo: String? = null, look: ContactLook.Look? = null) {
     val context = LocalContext.current
     val camera by actions.camera.collectAsState()
     var allowed by remember {
@@ -81,7 +101,7 @@ fun VideoStage(call: CallInfo, actions: CallStore) {
     val haptics = com.yaz.dialer.ui.component.rememberHaptics()
     // The other side large by default; a tap on the small picture swaps the two.
     var swapped by remember(call.id) { mutableStateOf(false) }
-    val mine = camera.on && allowed
+    val mine = showOutgoingVideo(allowed, camera.on, call.videoState)
     if (!mine) swapped = false
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -112,12 +132,148 @@ fun VideoStage(call: CallInfo, actions: CallStore) {
                 }
             }
         val large = Modifier.fillMaxSize()
-        Picture(if (swapped) small else large, remoteSize) { surface -> actions.videoCall(call.id)?.setDisplaySurface(surface) }
+        // The pictures as the stage drew them, the other side's now in a box with its off view over it
+        // (updateRemoteOffView), one's own off in the small picture's place (updatePreviewOffView), moved by the finger
+        // as the small picture is.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/VideoStage.kt#VideoStage
+        // not ported: VideoStage, onPeerDimensionsChanged, onCameraCapabilitiesChanged (the stage above, kept as it is)
+        // not ported: onSessionModifyRequestReceived, onSessionModifyResponseReceived (the stage above, kept as it is)
+        // not ported: onCallSessionEvent, onCallDataUsageChanged, onVideoQualityChanged (the stage above, kept as it is)
+        Box(if (swapped) small else large) {
+            Picture(Modifier.fillMaxSize(), remoteSize) { surface -> actions.videoCall(call.id)?.setDisplaySurface(surface) }
+            updateRemoteOffView(call, photo, look, compact = swapped)
+        }
         if (mine) {
             Picture(if (swapped) large else small, localSize) { surface -> actions.videoCall(call.id)?.setPreviewSurface(surface) }
+        } else {
+            // One's own picture off: its place kept, the camera off mark in it; a touch asks for the camera when it is
+            // refused, as the model's previewOffOverlay checks the permission (checkCameraPermission).
+            updatePreviewOffView(
+                Modifier
+                    .zIndex(1f)
+                    .offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }
+                    .size(width, height)
+                    .clip(ShapeDefaults.Large)
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            at = Offset((at.x + drag.x).coerceIn(margin, maxX), (at.y + drag.y).coerceIn(margin, maxY))
+                        }
+                    }
+                    .pointerInput(allowed) {
+                        detectTapGestures { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
+                    }
+            )
         }
     }
 }
+
+/**
+ * Whether the other side's picture is shown, as the model's presenter decides it: not paused, the call active or
+ * still being placed (early media), and Telecom's video state receiving.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/VideoCallPresenter.java#L167-L178
+ */
+internal fun showIncomingVideo(videoState: Int, callState: CallPhase): Boolean {
+    val isPaused = VideoProfile.isPaused(videoState)
+    val isCallActive = callState == CallPhase.ACTIVE
+    // Show incoming Video for dialing calls to support early media
+    val isCallOutgoingPending = callState == CallPhase.DIALING
+    return !isPaused && (isCallActive || isCallOutgoingPending) && VideoProfile.isReceptionEnabled(videoState)
+}
+
+/**
+ * Whether one's own picture is shown, as the model's presenter decides it: the camera permission given and Telecom's
+ * video state transmitting; here also the camera the user left on (CallStore's camera).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/VideoCallPresenter.java#L187-L196
+ * not ported: isVideoUpgrade, sessionModificationState (no upgrade to video is offered here)
+ * not ported: VideoUtils, hasCameraPermissionAndShownPrivacyToast (the stage's own permission check, ContextCompat)
+ * not ported: LogUtil (nothing logged)
+ */
+internal fun showOutgoingVideo(hasCameraPermission: Boolean, cameraOn: Boolean, videoState: Int): Boolean {
+    if (!hasCameraPermission) return false
+    return VideoProfile.isTransmissionEnabled(videoState) && cameraOn
+}
+
+/**
+ * The other side's picture off, as the model's VideoCallFragment shows it (Apache-2.0, The Android Open Source
+ * Project): while they send no video, remoteVideoOff in the middle, the camera off icon over the words "Their video is
+ * off" (videocall_remote_video_off, the call's 18 sp text, 8 dp between, 64 dp around); once their video comes back,
+ * "Their video is on" (videocall_remote_video_on) for VIDEO_OFF_VIEW_FADE_OUT_DELAY_IN_MILLIS, then gone. A live
+ * region, so TalkBack says each change. Behind the words, in place of the model's blurred last frame, the person: their
+ * photo, else their face or initial (ContactAvatar, the app's avatar and look). Small (the pictures swapped), the
+ * icon alone.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/video/impl/VideoCallFragment.java#updateRemoteOffView
+ * not ported: isRemotelyHeld, videocall_remotely_held, videocall_remotely_resumed (Telecom's remote hold is not followed by CallStore)
+ * not ported: isInGreenScreenMode (no green screen mode here)
+ * not ported: updateBlurredImageView, remoteTextureView, remoteOffBlurredImageView (no last frame blurred: the person's photo instead)
+ * not ported: BLUR_REMOTE_RADIUS, BLUR_REMOTE_SCALE_FACTOR (no blur, as above)
+ * not ported: LogUtil (nothing logged), TextUtils (the text is a state here), postDelayed (a coroutine's delay)
+ */
+@Composable
+private fun updateRemoteOffView(call: CallInfo, photo: String?, look: ContactLook.Look?, compact: Boolean) {
+    val shouldShowRemote = showIncomingVideo(call.videoState, call.phase)
+    val remoteEnabled = shouldShowRemote
+    var wasRemoteVideoOff by remember(call.id) { mutableStateOf(false) }
+    var isResumed by remember(call.id) { mutableStateOf(false) }
+    LaunchedEffect(remoteEnabled) {
+        if (remoteEnabled) {
+            // The text needs to be updated and hidden after enough delay in order to be announced by talkback.
+            if (wasRemoteVideoOff) {
+                isResumed = true
+                delay(VIDEO_OFF_VIEW_FADE_OUT_DELAY_IN_MILLIS)
+                isResumed = false
+            }
+            wasRemoteVideoOff = false
+        } else {
+            wasRemoteVideoOff = true
+            isResumed = false
+        }
+    }
+    if (remoteEnabled && !isResumed) return
+    val remoteVideoOff = if (remoteEnabled) "Their video is on" else "Their video is off"
+    val textAppearance = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
+    Box(
+        Modifier.fillMaxSize().then(if (!remoteEnabled) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (compact) {
+            if (!remoteEnabled) Icon(AppIcons.VideocamOff, contentDescription = remoteVideoOff, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Box
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(64.dp).semantics { liveRegion = LiveRegionMode.Polite }
+        ) {
+            if (!remoteEnabled) {
+                ContactAvatar(call.name, photo, 168.dp, look = look)
+                Spacer(Modifier.height(24.dp))
+                Icon(AppIcons.VideocamOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+            }
+            Text(remoteVideoOff, style = textAppearance, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/**
+ * One's own picture off, as the model's VideoCallFragment shows it: previewOffOverlay over the preview's place, the
+ * camera off icon centred in it, unread by TalkBack (the controls say the camera is off). The place is the stage's
+ * small picture's.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/video/impl/VideoCallFragment.java#updatePreviewOffView
+ * not ported: isInGreenScreenMode (no green screen mode here)
+ * not ported: updateBlurredImageView, previewTextureView, previewOffBlurredImageView (no last frame: the preview's surface is released)
+ * not ported: BLUR_PREVIEW_RADIUS, BLUR_PREVIEW_SCALE_FACTOR (no blur, as above)
+ * not ported: LogUtil (nothing logged), videocall_video_preview_mute_overlay (the mute state is the controls')
+ */
+@Composable
+private fun updatePreviewOffView(modifier: Modifier) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+        Icon(AppIcons.VideocamOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** How long "Their video is on" stays, VideoCallFragment's VIDEO_OFF_VIEW_FADE_OUT_DELAY_IN_MILLIS. */
+private const val VIDEO_OFF_VIEW_FADE_OUT_DELAY_IN_MILLIS = 2000L
 
 /**
  * A surface to draw a picture in, handed over while it exists; the
