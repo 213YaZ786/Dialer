@@ -259,9 +259,12 @@
 
         <!-- Missed calls: Telecom gives the notification to the phone app. Only
              the system may send it (it holds every permission): another app
-             cannot fake a missed call whose Call back dials its number. -->
+             cannot fake a missed call whose Call back dials its number. Direct boot
+             aware as LineageOS Dialer's MissedCallNotificationReceiver: before the
+             first unlock it posts the count and the number, no name. -->
         <receiver
             android:name=".core.call.MissedCallReceiver"
+            android:directBootAware="true"
             android:exported="true"
             android:permission="android.permission.MODIFY_PHONE_STATE">
             <intent-filter>
@@ -284,10 +287,20 @@
             </intent-filter>
         </service>
 
-        <!-- Decline and Hang up in the call notifications, Call back on a missed call. -->
+        <!-- Decline and Hang up in the call notifications, Call back and swipes on a missed call. -->
         <receiver
             android:name=".core.call.CallActionReceiver"
             android:exported="false" />
+
+        <!-- Message on a missed call notice: an activity, never seen, that opens the messaging app
+             (LineageOS Dialer's CallLogNotificationsActivity). Not exported, no filter. -->
+        <activity
+            android:name=".core.call.CallLogNotificationsActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- After an update the app installed itself: a notification to open it again. -->
         <receiver

@@ -11,7 +11,7 @@ import android.provider.CallLog.Calls
 import android.telecom.TelecomManager
 import androidx.annotation.WorkerThread
 import androidx.core.content.ContextCompat
-import com.yaz.dialer.core.call.MissedCallNotifier
+import com.yaz.dialer.core.call.MissedCallNotificationCanceller
 import com.yaz.dialer.core.calllog.CallEntry
 import com.yaz.dialer.core.calllog.CallKind
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +76,8 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
                     context.contentResolver.update(Calls.CONTENT_URI, seen, "${Calls.NEW} = 1 AND ${Calls.TYPE} = ?", arrayOf(Calls.MISSED_TYPE.toString()))
                 }
             }
+            // The app's missed call notices go with the dots (MissedCallNotificationCanceller.cancelAll).
+            runCatching { MissedCallNotificationCanceller.cancelAll(context) }
             runCatching { context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification() }
         }
     }
@@ -118,14 +120,14 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
 
     /**
      * CallLogNotificationsService.cancelAllMissedCallsBackground: the app's missed call notification cancelled
-     * (MissedCallNotificationCanceller.cancelAll: our MissedCallNotifier shown with no call cancels it), then Telecom's
+     * (MissedCallNotificationCanceller.cancelAll), then Telecom's
      * count of missed calls reset (TelecomUtil.cancelMissedCallsNotification), as the app's CallActionReceiver.clearMissed.
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#cancelAllMissedCallsBackground
      * not ported: markAllMissedCallsInCallLogAsRead (the rows are deleted right after by ClearCallLogWorker)
      */
     @WorkerThread
     private fun cancelAllMissedCallsBackground() {
-        MissedCallNotifier(context).show(0, null)
+        MissedCallNotificationCanceller.cancelAll(context)
         context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification()
     }
 

@@ -41,4 +41,22 @@
          https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contacts/resources/res/values/strings.xml#description_search_video_call -->
     <string name="call_subject_type_and_number">%1$s %2$s</string>
     <string name="description_search_video_call">Video call</string>
+
+    <!-- The missed call notices' words, LineageOS Dialer's (Apache-2.0, The Android Open Source Project).
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/values/strings.xml#notification_missedCallTitle
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/notification/res/values/strings.xml#notification_channel_missed_call
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/theme/common/res/values/strings.xml#unknown
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumberutil/res/values/strings.xml#private_num_non_verizon
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/res/values/strings.xml#voicemail_string -->
+    <string name="notification_missedCallTitle">Missed call</string>
+    <string name="notification_missedCallsTitle">Missed calls</string>
+    <string name="notification_missedCallsMsg"><xliff:g id="num_missed_calls" xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">%d</xliff:g> missed calls</string>
+    <string name="notification_missedCall_call_back">Call back</string>
+    <string name="notification_missedCall_message">Message</string>
+    <string name="handle_restricted" translatable="false">RESTRICTED</string>
+    <string name="notification_channel_missed_call">Missed calls</string>
+    <string name="unknown">Unknown</string>
+    <string name="payphone">Payphone</string>
+    <string name="private_num_non_verizon">Private number</string>
+    <string name="voicemail_string">Voicemail</string>
 </resources>

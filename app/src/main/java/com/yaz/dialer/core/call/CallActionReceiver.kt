@@ -1,16 +1,23 @@
 package com.yaz.dialer.core.call
 
+import android.Manifest
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.telecom.CallAudioState
 import android.telecom.TelecomManager
+import android.util.Log
+import androidx.annotation.WorkerThread
+import androidx.core.content.ContextCompat
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
 /**
- * Decline, Hang up and the speaker, pressed in a call notification, and Call back on a
- * missed call. Not exported: only our own notifications reach it.
+ * Decline, Hang up and the speaker, pressed in a call notification, and the missed call notices' Call back and
+ * swipes. Not exported: only our own notifications reach it.
  */
 class CallActionReceiver : BroadcastReceiver(), KoinComponent {
 
@@ -25,13 +32,12 @@ class CallActionReceiver : BroadcastReceiver(), KoinComponent {
     // not ported: pullExternalCall, closeSystemDialogs (no external calls are shown)
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            CallNotifier.ACTION_CALL_BACK -> {
-                intent.getStringExtra(CallNotifier.EXTRA_NUMBER)?.let { Dialing.call(context, it) }
-                clearMissed(context)
-                return
-            }
-            CallNotifier.ACTION_CLEAR_MISSED -> {
-                clearMissed(context)
+            ACTION_CANCEL_ALL_MISSED_CALLS,
+            ACTION_CANCEL_SINGLE_MISSED_CALL,
+            ACTION_CALL_BACK_FROM_MISSED_CALL_NOTIFICATION -> {
+                val pendingResult = goAsync()
+                val app = context.applicationContext
+                DialerExecutor.executeSerial(pendingResult) { onHandleIntent(app, intent) }
                 return
             }
         }
@@ -95,9 +101,77 @@ class CallActionReceiver : BroadcastReceiver(), KoinComponent {
         }
     }
 
-    /** Telecom keeps its own count of missed calls; this resets it, and the notification goes. */
-    private fun clearMissed(context: Context) {
+    /**
+     * The missed call notices' actions, LineageOS Dialer's CallLogNotificationsService (Apache-2.0, The Android Open
+     * Source Project): cancel all (a swipe of the summary), cancel single (a swipe of one call's notice) and call back,
+     * each marking the call log read and cancelling as the model does. Its IntentService becomes this receiver's
+     * goAsync, the work on DialerExecutor off the main thread: nothing stays running once it is done.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#onHandleIntent
+     * not ported: markAllNewVoicemailsAsOld, createMarkAllNewVoicemailsAsOldIntent, createMarkSingleNewVoicemailAsOldIntent,
+     * createLegacyVoicemailDismissedPendingIntent (no voicemail notices here)
+     * not ported: CancelAllMissedCallsWorker, cancelAllMissedCalls (onHandleIntent already runs on DialerExecutor;
+     * CallHistory keeps its own cancelAllMissedCalls)
+     */
+    @WorkerThread
+    private fun onHandleIntent(context: Context, intent: Intent) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALL_LOG) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.e("CallLogNotifications", "no READ_CALL_LOG permission")
+            return
+        }
+
+        when (intent.action) {
+            ACTION_CANCEL_ALL_MISSED_CALLS -> cancelAllMissedCallsBackground(context)
+            ACTION_CANCEL_SINGLE_MISSED_CALL -> {
+                val callUri = intent.data
+                CallLogNotificationsQueryHelper.markSingleMissedCallInCallLogAsRead(context, callUri)
+                MissedCallNotificationCanceller.cancelSingle(context, callUri)
+                cancelMissedCallsNotification(context)
+            }
+            ACTION_CALL_BACK_FROM_MISSED_CALL_NOTIFICATION ->
+                MissedCallNotifier.getInstance(context).callBackFromMissedCall(
+                    intent.getStringExtra(MissedCallReceiver.EXTRA_NOTIFICATION_PHONE_NUMBER),
+                    intent.data
+                )
+        }
+    }
+
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#cancelAllMissedCallsBackground
+    @WorkerThread
+    private fun cancelAllMissedCallsBackground(context: Context) {
+        CallLogNotificationsQueryHelper.markAllMissedCallsInCallLogAsRead(context)
+        MissedCallNotificationCanceller.cancelAll(context)
+        cancelMissedCallsNotification(context)
+    }
+
+    /** TelecomUtil's cancelMissedCallsNotification: Telecom keeps its own count of missed calls, this resets it. */
+    private fun cancelMissedCallsNotification(context: Context) {
         runCatching { context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification() }
-        MissedCallNotifier(context).show(0, null)
+    }
+
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#createCancelAllMissedCallsPendingIntent
+    companion object {
+        internal const val ACTION_CANCEL_ALL_MISSED_CALLS = "com.yaz.dialer.calllog.ACTION_CANCEL_ALL_MISSED_CALLS"
+
+        internal const val ACTION_CANCEL_SINGLE_MISSED_CALL = "com.yaz.dialer.calllog.ACTION_CANCEL_SINGLE_MISSED_CALL"
+
+        /** Action to call back a missed call. */
+        const val ACTION_CALL_BACK_FROM_MISSED_CALL_NOTIFICATION = "com.yaz.dialer.calllog.CALL_BACK_FROM_MISSED_CALL_NOTIFICATION"
+
+        const val UNKNOWN_MISSED_CALL_COUNT = -1
+
+        fun createCancelAllMissedCallsPendingIntent(context: Context): PendingIntent {
+            val intent = Intent(context, CallActionReceiver::class.java)
+            intent.setAction(ACTION_CANCEL_ALL_MISSED_CALLS)
+            return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        }
+
+        fun createCancelSingleMissedCallPendingIntent(context: Context, callUri: Uri?): PendingIntent {
+            val intent = Intent(context, CallActionReceiver::class.java)
+            intent.setAction(ACTION_CANCEL_SINGLE_MISSED_CALL)
+            intent.setData(callUri)
+            return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        }
     }
 }

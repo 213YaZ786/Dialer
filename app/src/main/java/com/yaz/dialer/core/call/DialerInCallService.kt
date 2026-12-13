@@ -85,9 +85,14 @@ class DialerInCallService : InCallService(), KoinComponent, CallStore.Controls {
 
     override fun onCallRemoved(call: Call) {
         store.remove(call)
-        // An encrypted call is not in Android's history by itself: written in here.
-        if (EncryptedCalls.isEncrypted(this, call) &&EncryptedCalls.log(this, call)) {
-            MissedCallNotifier(this).show(1, call.details.handle?.schemeSpecificPart)
+        // An encrypted call is not in Android's history by itself: written in here. Missed, it is one more notice of
+        // the missed calls' group, read back from the log off the main thread.
+        if (EncryptedCalls.isEncrypted(this, call) && EncryptedCalls.log(this, call)) {
+            val number = call.details.handle?.schemeSpecificPart
+            val app = applicationContext
+            DialerExecutor.executeSerial(null) {
+                MissedCallNotifier.getInstance(app).updateMissedCallNotification(CallActionReceiver.UNKNOWN_MISSED_CALL_COUNT, number)
+            }
         }
     }
 

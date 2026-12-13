@@ -18,7 +18,9 @@ import com.yaz.dialer.core.call.CallInfo
 import com.yaz.dialer.core.call.CallNotifier
 import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallsState
+import com.yaz.dialer.core.call.CallLogNotificationsActivity
 import com.yaz.dialer.core.call.MissedCallNotifier
+import com.yaz.dialer.core.call.MissedCallNotifierTest
 import com.yaz.dialer.core.update.UpdatedReceiver
 import com.yaz.dialer.core.update.Updates
 import com.yaz.dialer.feature.call.CallActivity
@@ -30,6 +32,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -138,24 +141,29 @@ class IntentMatchingTest {
 
     @Test
     fun `the missed call's notification opens Recents by its filter, calls back and clears through the receiver`() {
-        MissedCallNotifier(context).show(1, "+33612345678")
+        shadowOf(context as Application).grantPermissions(android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.POST_NOTIFICATIONS)
+        val log = Robolectric.buildContentProvider(MissedCallNotifierTest.TestCallLog::class.java).create(CallLog.AUTHORITY).get()
+        log.missed("+33612345678", date = 1_000L)
+        MissedCallNotifier.getInstance(context).updateMissedCallNotification(1, "+33612345678")
         val manager = context.getSystemService(NotificationManager::class.java)
-        val note = shadowOf(manager).allNotifications.single { it.category == Notification.CATEGORY_MISSED_CALL }
+        val note = shadowOf(manager).allNotifications.single {
+            it.category == Notification.CATEGORY_MISSED_CALL && (it.flags and Notification.FLAG_GROUP_SUMMARY) == 0
+        }
         val recents = saved(note.contentIntent)
         assertEquals(Intent.ACTION_VIEW, recents.action)
         assertEquals(CallLog.Calls.CONTENT_TYPE, recents.type)
         assertTrue(filtersOf(recents.component!!, Kind.ACTIVITY).isNotEmpty())
         assertReaches(recents, MainActivity::class.java, Kind.ACTIVITY)
         val clear = saved(note.deleteIntent)
-        assertEquals(CallNotifier.ACTION_CLEAR_MISSED, clear.action)
+        assertEquals(CallActionReceiver.ACTION_CANCEL_SINGLE_MISSED_CALL, clear.action)
         assertReaches(clear, CallActionReceiver::class.java, Kind.RECEIVER)
         val callBack = saved(note.actions[0].actionIntent)
-        assertEquals(CallNotifier.ACTION_CALL_BACK, callBack.action)
+        assertEquals(CallActionReceiver.ACTION_CALL_BACK_FROM_MISSED_CALL_NOTIFICATION, callBack.action)
         assertReaches(callBack, CallActionReceiver::class.java, Kind.RECEIVER)
-        // Message goes to the user's messaging app: implicit, never one of our components.
+        // Message goes through the app's own activity without a filter, which opens the user's messaging app.
         val message = saved(note.actions[1].actionIntent)
-        assertNull(message.component)
-        assertEquals(Intent.ACTION_SENDTO, message.action)
+        assertReaches(message, CallLogNotificationsActivity::class.java, Kind.ACTIVITY)
+        assertEquals(CallLogNotificationsActivity.ACTION_SEND_SMS_FROM_MISSED_CALL_NOTIFICATION, message.action)
     }
 
     @Test
