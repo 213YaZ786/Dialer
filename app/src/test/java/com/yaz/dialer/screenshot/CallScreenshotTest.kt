@@ -122,7 +122,9 @@ class CallScreenshotTest : ScreenshotBase() {
         wifi: Boolean = false,
         hd: Boolean = false,
         work: Boolean = false,
-        forwarded: Boolean = false
+        forwarded: Boolean = false,
+        canSwap: Boolean = false,
+        connectionLabel: String? = null
     ) = CallInfo(
         id = id,
         phase = phase,
@@ -133,7 +135,7 @@ class CallScreenshotTest : ScreenshotBase() {
         canHold = true,
         canMute = true,
         canMerge = canMerge,
-        canSwap = false,
+        canSwap = canSwap,
         endedReason = null,
         sims = emptyList(),
         canReplyByText = canReplyByText,
@@ -145,7 +147,8 @@ class CallScreenshotTest : ScreenshotBase() {
         wifi = wifi,
         hd = hd,
         work = work,
-        forwarded = forwarded
+        forwarded = forwarded,
+        connectionLabel = connectionLabel
     )
 
     private fun calls(vararg calls: CallInfo) = CallsState(calls = calls.toList(), route = routes.first(), routes = routes)
@@ -262,9 +265,14 @@ class CallScreenshotTest : ScreenshotBase() {
     @Test
     fun keypad() = screen("call_keypad", calls(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)), keypad = true)
 
-    // More opened by a tap on its pill: its menu lives in a window of its own, so the whole screen is taken.
+    // More opened by a tap: a conference line that swaps and merges leaves Swap out of the grid's six cells (the GSM
+    // chooser maps no BUTTON_SWAP), so More takes the last cell; its menu lives in a window of its own.
     @Test
-    fun more() = screen("call_more", calls(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)), window = true) {
+    fun more() = screen(
+        "call_more",
+        calls(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES, canMerge = true, canSwap = true)),
+        window = true
+    ) {
         tap("More")
     }
 
@@ -356,7 +364,7 @@ class CallScreenshotTest : ScreenshotBase() {
         compose.mainClock.advanceTimeBy(500L)
         Thread.sleep(1000)
         frames()
-        compose.onNodeWithContentDescription("More").assertExists()
+        compose.onNodeWithContentDescription("Mute").assertExists()
         keypad = true
         // The frame that composes the keys (AnimatedContent composes the new panel at once), then the next one, where
         // the transition takes its start time: from there the clock is the swap's own.
@@ -371,7 +379,7 @@ class CallScreenshotTest : ScreenshotBase() {
             )
         )
         compose.onNodeWithContentDescription("Hide").assertExists()
-        compose.onAllNodesWithContentDescription("More").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Mute").assertCountEquals(0)
     }
 
     /**

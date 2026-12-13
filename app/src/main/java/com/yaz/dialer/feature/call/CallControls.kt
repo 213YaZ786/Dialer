@@ -1,3 +1,21 @@
+/*
+ * Parts of this file (the button grid, updateButtonStates, CheckableLabeledButton, ButtonChooser and its mappings,
+ * CallButtonPresenter's rules) are ported from LineageOS Dialer:
+ * Copyright (C) 2016-2017 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License
+ */
+
 package com.yaz.dialer.feature.call
 
 import android.telephony.TelephonyManager
@@ -8,7 +26,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
-import com.yaz.dialer.ui.component.BalancedFlow
 import com.yaz.dialer.ui.component.DropdownMenuGroup
 import com.yaz.dialer.ui.component.DropdownMenuItemContent
 import com.yaz.dialer.ui.component.GlassMenu
@@ -34,8 +51,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,14 +61,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ShapeDefaults
-import androidx.compose.material3.ToggleButtonColors
-import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButtonColors
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -103,7 +122,6 @@ import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.theme.customColors
-import com.yaz.dialer.ui.theme.zone
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 
@@ -126,14 +144,31 @@ private class CallButton(
 )
 
 /**
- * The controls of a call, Google Phone 2025's layout in our glass (the visual validated 2026-11-06): one row of
- * four pills, Keypad, Mute, Speaker and More, then Hang up apart under them as a wide red pill. LineageOS's
- * ButtonChooser, with three slots, picks the three buttons that get a pill; the others (Add call, Hold, the
- * camera of a video call) are listed in More. They rise one after the other when the call screen opens.
+ * The controls of a call, LineageOS InCallUI's button grid (Apache-2.0, The Android Open Source Project): three
+ * columns of equal weight, two rows, a CheckableLabeledButton in each cell (incall_button_grid.xml's GridLayout,
+ * columnCount 3, layout_columnWeight 1, the second row incall_button_vertical_padding below the first), inside the
+ * window's horizontal margin. Which button takes which cell is InCallButtonGridFragment's updateButtonStates: the
+ * allowed buttons and the disabled ones among them handed to the ButtonChooser of the call's network for
+ * incall_num_rows (2) times BUTTONS_PER_ROW cells, each placed button in its cell in the chooser's order, a cell left
+ * over kept in its place, empty (INVISIBLE). Buttons the chooser leaves out while enabled go to More, which then takes
+ * the last cell. Hang up is CallScreen's, under the grid. The buttons rise one after the other when the screen opens.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/layout/incall_button_grid.xml
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/values-w260dp-h580dp/dimens.xml
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/InCallButtonGridFragment.java#updateButtonStates
+ * not ported: onCreate, onCreateView, onViewCreated, onDestroyView, OnButtonGridCreatedListener, newInstance (the
+ * fragment's life: the grid is composed here), onInCallScreenDialpadVisibilityChange (the keypad replaces the grid,
+ * which leaves the composition and the accessibility tree with it), ButtonController.setButton (each CallButton carries
+ * its own state and action)
  *
- * The row is laid out as LineageOS's incall_button_grid.xml centres its buttons in their cells, here four pills
- * 14 dp apart; the 140 dp of the row above the bottom and the 40 dp under Hang up are the sheet's (CallScreen).
- * https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/res/layout/incall_button_grid.xml#GridLayout
+ * The buttons and their rules are CallButtonPresenter's updateButtonsState: Swap (the conference swap) or Hold, never
+ * both, Hold only when the call can hold; Add call always shown, enabled only when another call can be added; Merge when
+ * the call can merge; Mute when it can; Keypad and Audio always. A second call held behind is the model's
+ * SWITCH_TO_SECONDARY button, "Swap" too (its SwitchToSecondaryController's label).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallButtonPresenter.java#updateButtonsState
+ * not ported: showUpgradeToVideo, showDowngradeToAudio, BUTTON_SWITCH_CAMERA, showPauseVideo (a video call has its own
+ * screen, VideoControls; its camera buttons go into More here), showCallRecordOption, CallRecorder (no app can record
+ * a call), showSwapSim, otherAccount (Telecom offers the SIM before the call), showUpgradeToRtt (no RTT screen),
+ * hasVideoCallCapabilities, isDowngradeToAudioSupported, LogUtil
  */
 @Composable
 fun CallControls(
@@ -141,8 +176,7 @@ fun CallControls(
     call: CallInfo,
     actions: CallStore,
     onKeypad: () -> Unit,
-    onAddCall: () -> Unit,
-    onHangUp: (Offset) -> Unit
+    onAddCall: () -> Unit
 ) {
     var routes by rememberSaveable { mutableStateOf(false) }
     var more by rememberSaveable { mutableStateOf(false) }
@@ -152,7 +186,6 @@ fun CallControls(
     val route = state.route
     val held = call.phase == CallPhase.HOLDING
     val camera by actions.camera.collectAsState()
-    var hangUpAt by remember { mutableStateOf(Offset.Zero) }
 
     // The chooser of the call's network: the voice network type and phone type of the call's SIM, Wi-Fi from the call.
     // https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/ButtonChooserFactory.java#newButtonChooser
@@ -206,21 +239,50 @@ fun CallControls(
         }
     }
     if (!call.video) {
+        // CallButtonPresenter's updateButtonsState: show either HOLD or SWAP, but not both: SWAP for a line that swaps
+        // its conference itself (canSwap with no second call behind), HOLD only when the call can hold.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallButtonPresenter.java#updateButtonsState
+        val showSwap = call.canSwap && state.secondary == null
+        val showHold = !showSwap && call.canHold
+        val showAddCall = state.secondary == null && !call.encrypted
+        val showMerge = call.canMerge
         // A second call: the dialpad opens, Telecom holds this one when the new one goes out, and Merge joins them after.
         buttons[InCallButtonIds.BUTTON_ADD_CALL] = CallButton(
             AppIcons.AddCall,
             "Add call",
             on = false,
-            enabled = state.secondary == null && !call.encrypted,
+            enabled = showAddCall,
             motion = ControlMotion.TURN,
             onClick = onAddCall
         )
-        buttons[InCallButtonIds.BUTTON_HOLD] = CallButton(
-            icon = if (held) AppIcons.Play else AppIcons.Hold,
-            label = if (held) "Resume" else "Hold",
-            on = held,
-            enabled = call.canHold
-        ) { actions.hold(call.id, !held) }
+        if (showHold) {
+            buttons[InCallButtonIds.BUTTON_HOLD] = CallButton(
+                icon = if (held) AppIcons.Play else AppIcons.Hold,
+                label = if (held) "Resume" else "Hold",
+                on = held,
+                enabled = true
+            ) { actions.hold(call.id, !held) }
+        }
+        if (showSwap) {
+            buttons[InCallButtonIds.BUTTON_SWAP] = CallButton(AppIcons.Swap, "Swap", on = false, enabled = true, motion = ControlMotion.TURN) {
+                actions.swap(call.id)
+            }
+        }
+        state.secondary?.let { other ->
+            // The call behind: SWITCH_TO_SECONDARY, "Swap" as its SwitchToSecondaryController names it.
+            buttons[InCallButtonIds.BUTTON_SWITCH_TO_SECONDARY] = CallButton(
+                AppIcons.Swap,
+                "Swap",
+                on = false,
+                enabled = call.phase != CallPhase.RINGING && other.phase != CallPhase.RINGING,
+                motion = ControlMotion.TURN
+            ) { actions.swap(call.id) }
+        }
+        if (showMerge) {
+            buttons[InCallButtonIds.BUTTON_MERGE] = CallButton(AppIcons.Merge, "Merge", on = false, enabled = call.phase != CallPhase.RINGING) {
+                actions.merge(call.id)
+            }
+        }
     }
     // A video call's camera, which LineageOS's mapping does not hold (its video screen has its own buttons): after the others.
     val videoButtons = if (call.video) {
@@ -237,17 +299,14 @@ fun CallControls(
         )
     } else emptyList()
 
-    // The three slots: ButtonChooser over the allowed buttons, the disabled ones apart (it does not move them in).
-    val allowedButtons = buttons.keys
-    val disabledButtons = buttons.filterValues { !it.enabled }.keys
-    val numUiButtons = 3
-    val placed = chooser.getButtonPlacement(numUiButtons, allowedButtons, disabledButtons)
-    // The pills in the visual's order, Keypad, Mute, Speaker; the rest, in the chooser's order, goes to More.
-    val visualOrder = listOf(InCallButtonIds.BUTTON_DIALPAD, InCallButtonIds.BUTTON_MUTE, InCallButtonIds.BUTTON_AUDIO)
-    val pills = placed.sortedBy { id -> visualOrder.indexOf(id).let { if (it < 0) visualOrder.size else it } }
-    val all = chooser.getButtonPlacement(allowedButtons.size, allowedButtons, disabledButtons)
-    val chosenRest = ((all + allowedButtons).distinct() - pills.toSet()).mapNotNull { buttons[it] }
-    val rest = chosenRest + videoButtons
+    // The cells: updateButtonStates over the grid's six; what the chooser leaves out takes More, in the last cell, only
+    // when one of them can be used.
+    val numVisibleButtons = INCALL_NUM_ROWS * BUTTONS_PER_ROW
+    val everyButton = (updateButtonStates(buttons, chooser, buttons.size) + buttons.keys).distinct()
+    var buttonsToPlace = updateButtonStates(buttons, chooser, numVisibleButtons)
+    val needsMore = ((everyButton - buttonsToPlace.toSet()).mapNotNull { buttons[it] } + videoButtons).any { it.enabled }
+    if (needsMore) buttonsToPlace = updateButtonStates(buttons, chooser, numVisibleButtons - 1)
+    val chosenRest = (everyButton - buttonsToPlace.toSet()).mapNotNull { buttons[it] }
     val moreButton = CallButton(
         icon = AppIcons.MoreVert,
         label = "More",
@@ -256,48 +315,117 @@ fun CallControls(
         // Two groups in the callers' order: what ButtonChooser left, then a video call's camera.
         extra = { MoreMenu(expanded = more, groups = listOf(chosenRest, videoButtons), onDismissRequest = { more = false }) }
     ) { more = true }
-    val slots = pills.mapNotNull { buttons[it] } + if (rest.isNotEmpty()) listOf(moreButton) else emptyList()
+    val buttonsPlaced = buttonsToPlace.mapNotNull { buttons[it] } + if (needsMore) listOf(moreButton) else emptyList()
+    IncallButtonGrid(buttonsPlaced)
+}
 
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Wide medium icon buttons: leading space, icon, trailing space (MediumIconButtonTokens), 14 dp apart; on a
-        // window too narrow for them the pills narrow together.
-        val gap = 14.dp
-        val wide = MediumIconButtonTokens.WideLeadingSpace + MediumIconButtonTokens.IconSize + MediumIconButtonTokens.WideTrailingSpace
-        val width = minOf(wide, (maxWidth - gap * (slots.size - 1)) / slots.size)
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            // The labels at 14 sp, never smaller: a pill is never narrower than [width] and grows to its widest word, the
-            // labels wrapping between words; four that no longer fit one line (a large font) go two by two. The kit's
-            // BalancedFlow (ui/component/BalancedFlow.kt) measures them in the bold of a pill that is on, the widest.
-            BalancedFlow(
-                labels = slots.map { it.label },
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                floor = width,
-                gap = gap,
-                maxPerRow = slots.size
-            ) { index, tileModifier ->
-                CallPill(slots[index], modifier = tileModifier, order = index)
-            }
-            // Hang up apart under the row: its top 28 dp below the labels (the row 140 dp, Hang up 40 dp above the bottom).
-            Spacer(Modifier.height(28.dp))
-            Appear(order = slots.size) {
-                EndCallButton(onCenter = { hangUpAt = it }, onClick = { onHangUp(hangUpAt) })
+/**
+ * Which buttons take the grid's cells, as InCallButtonGridFragment's updateButtonStates asks the chooser: the allowed
+ * buttons and the disabled ones among them, the placement for [numVisibleButtons] cells, in the chooser's order.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/InCallButtonGridFragment.java#updateButtonStates
+ * not ported: setButton (each CallButton carries its own state and action)
+ * not ported: ButtonChooserFactory.newButtonChooser when no chooser is given (CallControls always gives the call's)
+ * not ported: incall_num_rows (the caller's numVisibleButtons)
+ * not ported: setVisibility (IncallButtonGrid keeps an empty cell's place, INVISIBLE)
+ * not ported: newInstance (the fragment's factory: the grid is composed)
+ * not ported: onCreate (the fragment's listener: the grid is composed)
+ * not ported: onCreateView (the layout: IncallButtonGrid)
+ * not ported: onViewCreated (the fragment's listener: the grid is composed)
+ * not ported: onDestroyView (the fragment's listener: the grid is composed)
+ * not ported: onInCallScreenDialpadVisibilityChange (the keypad replaces the grid, which leaves the accessibility tree)
+ */
+private fun updateButtonStates(buttonControllers: Map<Int, CallButton>, buttonChooser: ButtonChooser, numVisibleButtons: Int): List<Int> {
+    val allowedButtons = LinkedHashSet<Int>()
+    val disabledButtons = LinkedHashSet<Int>()
+    for ((button, controller) in buttonControllers) {
+        allowedButtons.add(button)
+        if (!controller.enabled) {
+            disabledButtons.add(button)
+        }
+    }
+    return buttonChooser.getButtonPlacement(numVisibleButtons, allowedButtons, disabledButtons)
+}
+
+/**
+ * incall_button_grid.xml: inside the window's horizontal margins (layout_marginStart and layout_marginEnd
+ * incall_window_margin_horizontal), a GridLayout of columnCount 3, horizontal, each CheckableLabeledButton of
+ * layout_width 0dp and layout_columnWeight 1, its gravity centre; the second row's buttons layout_marginTop
+ * incall_button_vertical_padding. Its sizes from values-w260dp-h580dp on a window at least 260 dp wide and 580 dp
+ * high, from values otherwise (incall_labeled_button_size, tools_button_height as the cell's least height, the row's
+ * padding); a resource qualifier reads the configuration's screen sizes, so they are read here. A cell with no button
+ * keeps its place, as INVISIBLE.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/layout/incall_button_grid.xml
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/values-w260dp-h580dp/dimens.xml
+ * Drawn in Compose as the former row of pills was, and the pane its menus open above as the call's sheet provided it
+ * (menuPane, LocalMenuPane), so a menu never covers a button:
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CallControls
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen
+ * not ported: CallControls (the former row's own function: rewritten above as the model's grid, only its Compose layout comes here)
+ * not ported: CallScreen (the screen: only its sheet's menuPane and LocalMenuPane come here)
+ * not ported: android:enabled (each CallButton says whether it is enabled), tools:background (design time only)
+ * not ported: incall_labelText (each CallButton has its own label)
+ * not ported: BalancedFlow (the row of pills: the grid's cells are of equal weight)
+ */
+@Composable
+private fun IncallButtonGrid(buttons: List<CallButton>) {
+    val configuration = LocalConfiguration.current
+    val large = configuration.screenWidthDp >= 260 && configuration.screenHeightDp >= 580
+    val incallLabeledButtonSize = if (large) 64.dp else 48.dp
+    val toolsButtonHeight = if (large) 92.dp else 76.dp
+    val incallButtonVerticalPadding = if (large) 16.dp else 8.dp
+    // The menus open above the call's sheet, the pane CallScreen provides (LocalMenuPane), as before.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = IncallWindowMarginHorizontal, end = IncallWindowMarginHorizontal),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        for (row in 0 until INCALL_NUM_ROWS) {
+            Row(Modifier.fillMaxWidth().padding(top = if (row > 0) incallButtonVerticalPadding else 0.dp)) {
+                for (column in 0 until BUTTONS_PER_ROW) {
+                    val order = row * BUTTONS_PER_ROW + column
+                    Box(Modifier.weight(1f).heightIn(min = toolsButtonHeight), contentAlignment = Alignment.TopCenter) {
+                        buttons.getOrNull(order)?.let { button -> CheckableLabeledButton(button, incallLabeledButtonSize, order) }
+                    }
+                }
             }
         }
     }
 }
 
+/** incall_window_margin_horizontal (values/dimens.xml). */
+internal val IncallWindowMarginHorizontal = 24.dp
+
+/** InCallButtonGridFragment's BUTTONS_PER_ROW and the grid's incall_num_rows. */
+private const val BUTTONS_PER_ROW = 3
+private const val INCALL_NUM_ROWS = 2
+
 /**
- * Google Phone 2025's pill in our glass: the medium wide icon toggle button (56 dp high, as wide as its tile in the
- * row), round at rest, a rounded rectangle when on, the pressed shape in between (IconToggleButton with its three
- * shapes), the label under it as CheckableLabeledButton gives it, at 14 sp (the words wrap, the pill grows):
- * https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#init
- * Turned on, light spreads from the centre as CallControl's drop does (iOS's chosen control), in the toggle button's
- * checked container colour. Its motion is DialerTheme's expressive scheme: the press a fast spatial spring, the light, the
- * turn and the icon's growth the default spatial one, the fades the effects ones.
+ * One button of the grid, LineageOS's CheckableLabeledButton (Apache-2.0, The Android Open Source Project): a vertical
+ * LinearLayout centred horizontally, incall_button_padding around it, the round icon view incall_labeled_button_size
+ * wide with its image incall_labeled_button_icon_size inside, the label incall_button_label_margin under it on a
+ * single line, centred. Its round icon view is Material 3 Expressive's filled tonal icon toggle button (the toggle's
+ * three shapes, the theme's tonal toggle roles), its checked state the CallButton's; a long press where the button
+ * has one (the speaker's routes). Turned on, light spreads from the centre in the checked container colour. Its motion
+ * is DialerTheme's expressive scheme: the press a fast spatial spring, the light, the turn and the icon's growth the
+ * default spatial one, the fades the effects ones.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#CheckableLabeledButton
  * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+ * not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt; its specs read through MaterialTheme.motionScheme)
+ * not ported: refreshDrawableState's DISABLED_STATE_OPACITY (Material's disabled roles and the label's 38 % instead)
+ * not ported: setCheckedColor, getIconDrawable, setIconDrawable, setLabelText (a CallButton gives icon, label, colours)
+ * not ported: setShouldShowMoreIndicator, backgroundMore (More opens its own menu, no arrow drawn)
+ * not ported: isChecked, setChecked, toggle, performSetChecked, userRequestedSetChecked, broadcasting (the checked
+ * state is the call's, from CallsState; the tap hands the request to the CallButton)
+ * not ported: onCreateDrawableState, drawableStateChanged, CHECKED_STATE_SET (Compose redraws from the state)
+ * not ported: setOnCheckedChangeListener, OnCheckedChangeListener, performClick, isCheckable (IconToggleButton's onCheckedChange)
+ * not ported: onRestoreInstanceState, onSaveInstanceState, SavedState (the state lives in CallStore)
+ * not ported: createFromParcel, newArray, describeContents, writeToParcel (SavedState's Parcelable: no saved state)
+ * not ported: setElevation, incall_button_elevation (0 dp), setStateListAnimator (the press is the expressive spring)
+ * not ported: setMaxEms, setEllipsize (the label stays whole: its own width, centred)
  */
 @Composable
-private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
+private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int) {
     val haptics = rememberHaptics()
     val accent = MaterialTheme.colorScheme.primary
     val motionScheme = MaterialTheme.motionScheme
@@ -317,22 +445,21 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
             checkedShape = MediumIconButtonTokens.SelectedContainerShapeRound
         )
     }
-    // Material 3 Expressive's toggle roles, from the theme in place (its Theme setting, a poster's dark scheme), never
-    // the system's mode: ToggleButtonDefaults.colors(), checked its container FilledButtonTokens.SelectedContainerColor
-    // (primary) under its content SelectedPressedLabelTextColor (onPrimary); off its content
-    // UnselectedPressedLabelTextColor (onSurfaceVariant) over the glass standing for UnselectedContainerColor.
-    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ToggleButton.kt#defaultToggleButtonColors
-    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledButtonTokens.kt#FilledButtonTokens
-    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ColorScheme.kt#fromToken
-    val colors = ToggleButtonDefaults.colors()
+    // Material 3 Expressive's filled tonal icon toggle button's roles, from the theme in place (its Theme setting, a
+    // poster's dark scheme), never the system's mode nor a colour of ours: unchecked its container (secondaryContainer)
+    // under its content, checked its checked container under its checked content.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#FilledTonalIconToggleButton
+    val colors = IconButtonDefaults.filledTonalIconToggleButtonColors()
     val wash = colors.containerColor(button.enabled, checked = true)
+    // incall_labeled_button_icon_size, the image inside the round icon view.
+    val imageSize = 36.dp
 
-    Appear(order, modifier) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+    Appear(order) {
+        // incall_button_padding on each side.
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(4.dp)) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(MediumIconButtonTokens.ContainerHeight)
+                    .size(iconSize)
                     .graphicsLayer {
                         scaleX = sink
                         scaleY = sink
@@ -351,7 +478,8 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
                         button.onClick()
                     },
                     shapes = shapes,
-                    modifier = Modifier.fillMaxWidth().height(MediumIconButtonTokens.ContainerHeight),
+                    colors = colors,
+                    modifier = Modifier.size(iconSize),
                     enabled = button.enabled,
                     interactionSource = press,
                     onLongClick = button.onLongPress?.let { long ->
@@ -385,12 +513,13 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
                             shown,
                             contentDescription = button.label,
                             tint = lerpColor(colors.contentColor(button.enabled, checked = false), colors.contentColor(button.enabled, checked = true), fill),
-                            modifier = Modifier.size(MediumIconButtonTokens.IconSize).graphicsLayer { rotationZ = turn.value }
+                            modifier = Modifier.size(imageSize).graphicsLayer { rotationZ = turn.value }
                         )
                     }
                 }
                 button.extra()
             }
+            // incall_button_label_margin.
             Spacer(Modifier.height(8.dp))
             // A small part: the label's room follows on the fast spatial spring (SizeTransform keeps its clip, only its
             // spec read from the scheme).
@@ -404,16 +533,14 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
                         SizeTransform { _, _ -> motionScheme.fastSpatialSpec() }
                 },
                 contentAlignment = Alignment.TopCenter,
-                modifier = Modifier.fillMaxWidth(),
                 label = "label"
             ) { text ->
-                // The row's one size (14 sp, labelMedium) and line count, wrapping between words, centred: the kit's
-                // TileLabel in its BalancedFlow.
+                // The label's single line (setSingleLine) at the suite's 14 sp floor: the kit's TileLabel, which shrinks a
+                // word wider than its cell last; one line, centred.
                 TileLabel(
                     text,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (button.on) FontWeight.SemiBold else FontWeight.Normal),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
-                    modifier = Modifier.fillMaxWidth()
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
                 )
             }
         }
@@ -421,27 +548,41 @@ private fun CallPill(button: CallButton, modifier: Modifier, order: Int) {
 }
 
 /**
- * The container colour of a toggle button, depending on [enabled] and [checked] (ToggleButtonColors' own is internal
- * to material3).
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ToggleButton.kt#L1456-L1476
+ * Represents the container color for this icon button, depending on [enabled] and [checked] (IconToggleButtonColors'
+ * own is internal to material3; read here as a plain value, the button's fill animates its own wash).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#L1426-L1452
  */
 @Stable
-private fun ToggleButtonColors.containerColor(enabled: Boolean, checked: Boolean): Color {
+internal fun IconToggleButtonColors.containerColor(enabled: Boolean, checked: Boolean): Color {
     return when {
-        enabled && checked -> checkedContainerColor
-        enabled && !checked -> containerColor
-        else -> disabledContainerColor
+        !enabled -> disabledContainerColor
+        !checked -> containerColor
+        else -> checkedContainerColor
     }
 }
 
-/** The content colour of a toggle button, depending on [enabled] and [checked]. */
+/** Represents the content color for this icon button, depending on [enabled] and [checked]. */
 @Stable
-private fun ToggleButtonColors.contentColor(enabled: Boolean, checked: Boolean): Color {
+internal fun IconToggleButtonColors.contentColor(enabled: Boolean, checked: Boolean): Color {
     return when {
-        enabled && checked -> checkedContentColor
-        enabled && !checked -> contentColor
-        else -> disabledContentColor
+        !enabled -> disabledContentColor
+        !checked -> contentColor
+        else -> checkedContentColor
     }
+}
+
+/**
+ * The tonal container under the kit's glass: the role's own colour at BoldIconButton's tonal alphas, so the glass
+ * keeps the theme's secondaryContainer inside the round shape instead of the zone's neutral grey.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#FilledTonalIconToggleButton
+ * not ported: FilledTonalIconToggleButton's Surface (the glass body or the role's background draws the container)
+ */
+@Composable
+internal fun tonalGlassBody(shape: Shape, colors: IconToggleButtonColors, enabled: Boolean): Modifier {
+    val glass = LocalGlass.current
+    val containerColor = colors.containerColor(enabled, checked = false)
+    val tinted = rememberTinted(glass, containerColor.copy(alpha = if (glass?.dark == true) 0.30f else 0.42f))
+    return if (tinted != null) Modifier.glassZone(shape, tinted, lens = 1.3f) else Modifier.background(containerColor, shape)
 }
 
 /**
@@ -451,12 +592,10 @@ private fun ToggleButtonColors.contentColor(enabled: Boolean, checked: Boolean):
  * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/MediumIconButtonTokens.kt#MediumIconButtonTokens
  * (ContainerShapeSquare, SelectedContainerShapeSquare, the default and narrow spaces and the outline width are not
  * ported: the pills are wide and round, never square, narrow or outlined.)
+ * not ported: ContainerHeight, IconSize, WideLeadingSpace, WideTrailingSpace (the grid's buttons take the tonal toggle
+ * button's own sizes; only the shapes are read here)
  */
 private object MediumIconButtonTokens {
-    val ContainerHeight = 56.dp
-    val IconSize = 24.dp
-    val WideLeadingSpace = 24.dp
-    val WideTrailingSpace = 24.dp
     val ContainerShapeRound: CornerBasedShape = CircleShape
     val PressedContainerShape: CornerBasedShape = ShapeDefaults.Medium
     val SelectedContainerShapeRound: CornerBasedShape = ShapeDefaults.Large
@@ -520,11 +659,11 @@ private val IconToggleButtonShapes.isStatic: Boolean
     get() = shape === pressedShape && shape === checkedShape
 
 /**
- * A toggle button in our glass: Material's IconToggleButton with [shapes], its container drawn as CallControl's
- * drops are (glassZone, or the zone colour without glass) instead of a flat colour and a ripple, plus a long press.
+ * A toggle button in our glass: Material's IconToggleButton with [shapes] and [colors], its container the filled
+ * tonal role inside the kit's glass (or the role's own colour without glass) instead of a flat surface and a ripple,
+ * plus a long press.
  * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#IconToggleButton
- * (not ported: the overloads without [shapes] and the IconToggleButtonColors, the glass has its own colours; the
- * minimum 48 dp touch target, the pills are 56 dp high.)
+ * (not ported: the overloads without [shapes]; the minimum 48 dp touch target, the buttons are 48 or 64 dp.)
  *
  * @param checked whether this button is toggled on or off
  * @param onCheckedChange called when this icon button is clicked
@@ -538,6 +677,7 @@ private fun IconToggleButton(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     shapes: IconToggleButtonShapes,
+    colors: IconToggleButtonColors,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
@@ -552,6 +692,7 @@ private fun IconToggleButton(
         onCheckedChange = onCheckedChange,
         modifier = modifier,
         enabled = enabled,
+        colors = colors,
         shape = shapeForInteraction(checked, shapes, interactionSource),
         interactionSource = interactionSource,
         onLongClick = onLongClick,
@@ -567,16 +708,15 @@ private fun IconToggleButtonImpl(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    colors: IconToggleButtonColors,
     interactionSource: MutableInteractionSource? = null,
     shape: Shape,
     onLongClick: (() -> Unit)? = null,
     label: String,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val glass = LocalGlass.current
-    val base = modifier.clip(shape)
     Box(
-        modifier = (if (glass != null) base.glassZone(shape, glass, lens = 1.3f) else base.background(MaterialTheme.colorScheme.zone))
+        modifier = modifier.clip(shape).then(tonalGlassBody(shape, colors, enabled))
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -852,7 +992,6 @@ fun CallControl(
     val iconSize = diameter
     val imageSize = iconSize * 0.36f
     val haptics = rememberHaptics()
-    val glass = LocalGlass.current
     val accent = MaterialTheme.colorScheme.primary
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
@@ -879,10 +1018,11 @@ fun CallControl(
                     }
                     .then(if (motion == ControlMotion.WAVES && on) Modifier.soundWaves(accent) else Modifier)
             ) {
-                val base = Modifier.size(iconSize).clip(CircleShape)
+                // The filled tonal icon toggle button's roles, as CheckableLabeledButton's, in the kit's glass.
+                val colors = IconButtonDefaults.filledTonalIconToggleButtonColors()
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = (if (glass != null) base.glassZone(CircleShape, glass, lens = 1.3f) else base.background(MaterialTheme.colorScheme.zone))
+                    modifier = Modifier.size(iconSize).clip(CircleShape).then(tonalGlassBody(CircleShape, colors, enabled))
                         .combinedClickable(
                             interactionSource = press,
                             indication = null,
@@ -906,9 +1046,7 @@ fun CallControl(
                             }
                         )
                 ) {
-                    // Light spreading from the centre, under the icon (iOS's chosen control), in the toggle roles of
-                    // the theme in place, as CallPill's (ToggleButtonDefaults.colors()).
-                    val colors = ToggleButtonDefaults.colors()
+                    // Light spreading from the centre, under the icon (iOS's chosen control), in the checked roles.
                     val wash = colors.containerColor(enabled, checked = true)
                     Canvas(Modifier.fillMaxSize()) {
                         if (fill > 0.01f) {

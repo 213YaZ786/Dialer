@@ -1,5 +1,32 @@
+/*
+ * Parts of this file (TopRow, BottomRow, PrimaryInfo, updateTopRow, updateBottomRow, updatePrimaryNameAndPhoto,
+ * OnHoldFragment, InCallKeypad, DialpadPresenter) are ported from LineageOS Dialer:
+ * Copyright (C) 2013-2017 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License
+ */
+
 package com.yaz.dialer.feature.call
 
+import android.text.TextUtils
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDirection
+import com.yaz.dialer.ui.component.placeWords
+import com.yaz.dialer.ui.component.rememberPlace
 import com.yaz.dialer.ui.component.GlassWave
 import com.yaz.dialer.ui.component.drawGlassWave
 
@@ -35,9 +62,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.verticalScroll
@@ -60,7 +84,6 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.BottomSheetDefaults
@@ -85,18 +108,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yaz.dialer.core.call.AudioRoute
 import com.yaz.dialer.core.call.CallInfo
 import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallStore
@@ -105,8 +124,6 @@ import com.yaz.dialer.core.call.NumberCheck
 import com.yaz.dialer.core.call.nameIsNumber
 import androidx.compose.foundation.layout.width
 import com.yaz.dialer.core.network.CellProtection
-import com.yaz.dialer.core.network.CellWatch
-import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.ui.component.ContactGridBottomRow
 import com.yaz.dialer.ui.component.ContactGridTopRow
 import androidx.compose.ui.text.TextStyle
@@ -121,16 +138,12 @@ import androidx.compose.runtime.collectAsState
 import com.yaz.dialer.ui.component.BoldButton
 import com.yaz.dialer.ui.component.GlassKeypad
 import com.yaz.dialer.ui.component.PageGutter
-import com.yaz.dialer.ui.component.keypadKeySide
 import androidx.compose.foundation.layout.FlowRow
 import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneAlertDialog
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
-import com.yaz.dialer.ui.glass.GlassLook
-import com.yaz.dialer.ui.glass.LocalGlass
-import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.theme.ColorRoles
 import com.yaz.dialer.ui.theme.customColors
@@ -230,46 +243,46 @@ fun CallScreen(
     // A video call: the pictures behind the glass; otherwise the photo, blurred.
     // With the keypad open the screen behind blurs and dims, as under the long press menu: the keys read over it.
     val behind by animateFloatAsState(if (compact) 1f else 0f, motionScheme.defaultEffectsSpec(), label = "behind")
+    // The dimming in the theme's scrim role, no fixed black.
+    val scrim = MaterialTheme.colorScheme.scrim
     Box(
         Modifier.fillMaxSize()
             .then(if (behind > 0f) Modifier.blur((28 * behind).dp) else Modifier)
-            .drawWithContent { drawContent(); drawRect(Color.Black.copy(alpha = 0.22f * behind)) }
+            .drawWithContent { drawContent(); drawRect(scrim.copy(alpha = 0.22f * behind)) }
     ) {
         if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING)) VideoStage(call, actions)
         else if (poster) PosterStage(entry)
         else CallingCard(photo, tone = if (saved) entry.look?.color?.let { Color(it) } ?: MaterialTheme.colorScheme.primary else null)
     }
-    // LineageOS Dialer's in-call layout: the contact grid at the top (marginTop 12dp: avatar, status, name, number,
-    // location), the panels below it, the end call apart at the bottom; a poster, the compact keypad and a video
-    // keep today's order.
-    // https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/res/layout/frag_incall_voice.xml#incall_contact_grid
-    val contactGrid = !compact && !poster && !(call.video && call.phase == CallPhase.ACTIVE)
-    // One status line, as LineageOS's contact grid: the call's marks inline before the time (the bottom row,
-    // ContactGridBottomRow), the network after it in words (the top row's Wi-Fi icon and words, ContactGridTopRow), in
-    // the line's text; the network in its protection's colour only when old or unprotected, before anything is said.
-    // A FlowRow centred, so the network's words go under the time when they do not fit (a long language, the
-    // 200 % font): https://developer.android.com/develop/ui/compose/layouts/flow
-    val statusRow: @Composable () -> Unit = {
-        // In the contact grid: Dialer.Incall.TextAppearance, 18sp in textColorSecondary (styles.xml).
-        val style = if (contactGrid) MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface)
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
-        ) {
-            CallStatus(call, style)
-            if (call.encrypted && call.phase != CallPhase.ENDED) {
-                // Over the messaging app's encrypted line: the phone network has nothing to do with it.
-                EncryptedChip()
-            } else if (call.phase != CallPhase.ENDED && !compact) {
-                callProtocol(call)?.let { protocol ->
-                    ContactGridTopRow(protocol, CellProtection.protectionOf(protocol), style)
-                }
-            }
-        }
-    }
+    // What the rows know of the person (PrimaryInfo): the name or the number, whether the name is only the number, the
+    // place the number belongs to as the location (a landline's city for a stranger, the country of a number from
+    // abroad), spam when the network's STIR/SHAKEN check failed, a saved contact.
+    val location = if (call.isConference) null else placeWords(rememberPlace(call.number), known = call.name != null)?.name
+    val primaryInfo = PrimaryInfo(
+        number = call.number.takeUnless { call.isConference },
+        name = call.title,
+        nameIsNumber = call.name == null && !call.isConference,
+        label = null,
+        location = location,
+        isSpam = call.numberCheck == NumberCheck.FAILED,
+        isLocalContact = saved
+    )
+    // Dialer.Incall.TextAppearance, 18sp in textColorSecondary (styles.xml): the top and bottom rows.
+    val rowStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Where the hang up's wave of glass starts: the centre of End call.
+    var hangUpAt by remember(call.id) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    // LineageOS's frag_incall_voice.xml: the on hold banner at the top; the contact grid (marginTop 12dp) inside the
+    // window's horizontal margins: the top row, the name, the bottom row, then the photo in the room left; the panel
+    // (the button grid, the keypad in its place, the incoming choice); End call alone at the bottom, centred,
+    // marginTop and marginBottom 36dp above the navigation bar, always at the same place under the grid and the
+    // keypad. No sheet behind the panels: the buttons stand on the page.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/layout/frag_incall_voice.xml
+    // The column and its panels as the screen laid them, the sheet left out:
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#L242-L409
+    // not ported: CallStatus, RollingText, elapsed, Panel (the range's calls: CallStatus gave way to updateTopRow and updateBottomRow; the others stay below)
+    // not ported: incall_paginator, incall_pager, LockableViewPager, InCallPaginator (one page of buttons: the rest in More)
+    // not ported: device_number_row (the phone's own number: Telecom does not give it to an app)
+    // not ported: incall_location_holder (the location is the bottom row's label, BottomRow.getLabelForPhoneNumber)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -277,50 +290,33 @@ fun CallScreen(
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // incall_window_margin_horizontal 24dp around everything but the sheet, which runs edge to edge.
-        Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
-        // The status on top, then the name and the number, the round photo below them (the visual validated
-        // 2026-11-06, Google Phone 2025's order): the status row leads the grid, the photo comes after the number.
-        Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
-        statusRow()
-        Spacer(Modifier.height(if (compact) 16.dp else if (contactGrid) 12.dp else 28.dp))
-        // A video call: the picture speaks for itself, the caller stays small, plain white text
-        // with a soft shadow so it reads over any picture (no zone: it does nothing when touched).
-        if (call.video && call.phase == CallPhase.ACTIVE) {
-            Box(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) { Caller(call, photo, compact = true, overVideo = true) }
-        } else {
-            Caller(call, photo, compact = compact, poster = if (poster) entry.look?.style ?: "classic" else null, posterName = entry?.name)
-        }
-        if (call.participants.isNotEmpty() && !compact && call.phase != CallPhase.ENDED) {
-            Spacer(Modifier.height(16.dp))
-            Participants(call.participants, onSplit = actions::split, onHangUp = actions::hangUp)
-        }
+        // incall_on_hold_banner: the call behind, at the top.
         state.secondary?.let { other ->
-            Spacer(Modifier.height(16.dp))
-            // Joining or switching only makes sense once both calls are taken.
-            val taken = call.phase != CallPhase.RINGING
-            OtherCall(
-                other,
-                onSwap = { actions.swap(call.id) }.takeIf { taken },
-                onMerge = { actions.merge(call.id) }.takeIf { taken && call.canMerge }
+            OnHoldFragment(other, rowStyle.copy(color = MaterialTheme.colorScheme.onSurface))
+        }
+        if (compact || (call.video && call.phase == CallPhase.ACTIVE)) {
+            Column(Modifier.padding(horizontal = IncallWindowMarginHorizontal), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(12.dp))
+            // A video call: the picture speaks for itself, the caller stays small (no zone: it does nothing when touched).
+            if (call.video && call.phase == CallPhase.ACTIVE) {
+                Box(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) { Caller(call, primaryInfo, rowStyle, compact = true, overVideo = true) }
+            } else {
+                // With the keypad open, the name and the timer, small: the keys need the room.
+                Caller(call, primaryInfo, rowStyle, compact = true)
+                updateBottomRow(call, primaryInfo, MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+            }
+            }
+            Spacer(Modifier.weight(1f))
+        } else {
+            ContactGrid(
+                call, primaryInfo, rowStyle, photo,
+                poster = if (poster) entry.look?.style ?: "classic" else null,
+                posterName = entry?.name,
+                actions = actions
             )
         }
-        }
-        if (contactGrid) {
-            // The round photo, 168 dp, centred between the number line and the sheet (the visual validated 2026-11-06);
-            // it shrinks with the room left and gives way under 64 dp (LineageOS's incall_avatar_size 64 dp floor).
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val face = minOf(CallFaceSize, maxHeight - 16.dp, maxWidth - 48.dp)
-                if (face >= 64.dp) CallerFace(call, photo, face)
-            }
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
 
-        // The panels in a bottom sheet, edge to edge: Material 3's BottomSheetDefaults.ExpandedShape in our glass
-        // (ZoneSurface), the navigation bar inset below; a readable column of 440dp on a tablet, the whole width on a phone.
-        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/SheetDefaults.kt#ExpandedShape
         val sheetPanel = when {
             call.phase == CallPhase.ENDED -> Panel.ENDED
             call.phase == CallPhase.RINGING && replying -> Panel.REPLY
@@ -329,13 +325,14 @@ fun CallScreen(
             keypadOpen -> Panel.KEYPAD
             else -> Panel.CONTROLS
         }
-        // One set of paddings for every panel, the default panel's (the controls, the visual validated 2026-11-06):
-        // 14 dp above, 12 dp at the sides (four pills of 72 dp and 14 dp gaps are 330 dp, a 360 dp phone holds them;
-        // the largest of the old values, 24 dp, would not), 40 dp under it. Only the panel's own size changes, on
-        // SizeTransform's spec: the theme's default spatial spring.
+        // The panels in a bottom sheet, edge to edge, as the screen had it before (the user, 2026-12-13: "la capsule en
+        // bas était très bien"): Material 3's BottomSheetDefaults.ExpandedShape in our glass (ZoneSurface), 14 dp above
+        // the panel, 12 dp at its sides, a readable column of 440 dp on a tablet; Hang up alone under the panel, 28 dp
+        // below it, then 40 dp and the navigation bar. The sheet is the pane the controls' menus open above (MenuAbove).
+        // Only the panel's own size changes, on SizeTransform's spec: the theme's default spatial spring.
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/SheetDefaults.kt#ExpandedShape
         // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
         // not ported: SizeTransform (Compose's own, called with the scheme's spec), expressive (the theme's MotionScheme.expressive(), Theme.kt)
-        // The sheet is the pane the controls' menus open above (MenuAbove), never over its buttons.
         val menuPane = remember { MenuPane() }
         ZoneSurface(shape = BottomSheetDefaults.ExpandedShape, modifier = Modifier.fillMaxWidth().menuPane(menuPane)) {
         CompositionLocalProvider(LocalMenuPane provides menuPane) {
@@ -385,19 +382,28 @@ fun CallScreen(
                     Panel.SIM -> SimChooser(call, actions)
                     Panel.KEYPAD -> InCallKeypad(
                         presenter = dialpadPresenter,
-                        onHide = { onKeypad(false) },
-                        onHangUp = { actions.hangUp(call.id) }
+                        onHide = { onKeypad(false) }
                     )
                     Panel.CONTROLS -> CallControls(
                         state, call, actions,
                         onKeypad = { onKeypad(true) },
-                        onAddCall = onAddCall,
-                        onHangUp = { at ->
-                            wave = GlassWave(custom.hangUpFill.accent, at)
-                            actions.hangUp(call.id)
-                        }
+                        onAddCall = onAddCall
                     )
-                    Panel.ENDED -> Ended(call)
+                    // The call's end and why are the bottom row's.
+                    Panel.ENDED -> Spacer(Modifier.fillMaxWidth())
+                }
+            }
+        }
+        // Hang up alone under the grid and the keypad, at the same place for both (incall_end_call, apart from the
+        // buttons); once the call has ended its room stays, so nothing above jumps.
+        if (sheetPanel == Panel.CONTROLS || sheetPanel == Panel.KEYPAD || sheetPanel == Panel.ENDED) {
+            Spacer(Modifier.height(28.dp))
+            if (sheetPanel == Panel.ENDED) {
+                Spacer(Modifier.height(72.dp))
+            } else {
+                EndCallButton(onCenter = { hangUpAt = it }) {
+                    wave = GlassWave(custom.hangUpFill.accent, hangUpAt)
+                    actions.hangUp(call.id)
                 }
             }
         }
@@ -467,68 +473,388 @@ private fun PostCharDialog(callId: Int, postDialStr: String, actions: CallStore)
 }
 
 /**
- * Gets the content of the bottom row, as LineageOS's BottomRow: the timer while the call is active, and before it the
- * work icon on a work call, the HD icon on a call in high definition that is not forwarded, the forward icon on a
- * forwarded call. HD as CallCardPresenter reads it for the bottom row: the call active and Telecom's
- * PROPERTY_HIGH_DEF_AUDIO (CallInfo.hd); its isWorkCall and isForwardedNumber are CallInfo.work and CallInfo.forwarded.
+ * What the contact grid knows of the person on the line, LineageOS's PrimaryInfo (Apache-2.0, The Android Open Source
+ * Project): the number, the name, whether the name is only the number, the number's label, the location, spam, and
+ * whether the person is a saved contact. CallScreen fills it from CallInfo, the phone book and the number's place.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/protocol/PrimaryInfo.java#PrimaryInfo
+ * not ported: photo, photoUri, photoType, isContactPhotoShown (CallerFace draws the face from the phone book)
+ * not ported: isSipCall, answeringDisconnectsOngoingCall, contactInfoLookupKey, multimediaData, showInCallButtonGrid, numberPresentation (the rows never read them)
+ * not ported: isWorkCall (CallInfo.work, read from the call)
+ * not ported: builder, Builder, build, empty, toString (a Kotlin data class's constructor, copy and toString)
+ * not ported: setNumber, setName, setNameIsNumber, setLabel, setLocation, setIsSpam, setIsLocalContact, setIsWorkCall (the constructor's parameters)
+ * not ported: setPhoto, setPhotoUri, setPhotoType, setIsContactPhotoShown, setIsSipCall, setAnsweringDisconnectsOngoingCall (fields not ported above)
+ * not ported: setContactInfoLookupKey, setMultimediaData, setShowInCallButtonGrid, setNumberPresentation (fields not ported above)
+ */
+private data class PrimaryInfo(
+    val number: String?,
+    val name: String?,
+    val nameIsNumber: Boolean,
+    val label: String?,
+    val location: String?,
+    val isSpam: Boolean,
+    val isLocalContact: Boolean
+)
+
+/**
+ * Gets the content of the top row, LineageOS's TopRow (Apache-2.0, The Android Open Source Project): the words over
+ * the name, "Incoming call", "Incoming via <SIM>" with the SIM's name in the primary colour, "Calling via <SIM>",
+ * "Calling", the number when it is said nowhere else, the connection's label. The model's words, shortened to the
+ * suite's plain form (no "…", "from" at the end).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getInfo
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#shouldShowNumber
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getLabelForIncoming
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getColoredConnectionLabel
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getLabelForIncomingVideo
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getLabelForDialing
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getCallingViaLabel
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getConnectionLabel
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#isAccount
+ * not ported: getLabelForVideoRequest, hasSentVideoUpgradeRequest, hasReceivedVideoUpgradeRequest, REQUEST_FAILED (no upgrade to video from the voice screen)
+ * not ported: PULLING, CALL_PENDING, customLabel, isRemotelyHeld (Telecom gives an app none of them)
+ * not ported: callSubject (a carrier's call composer: no API for an app)
+ * not ported: simSuggestionReason, FREQUENT, INTRA_CARRIER (the SIM suggestion is Dialer's own preference service)
+ * not ported: isAssistedDialed, assistedDialingExtras (the model's assisted dialing is a stub, none here)
+ * not ported: gatewayNumber (Telecom's gateway is a system dialer's)
+ * not ported: connectionIcon, labelIsSingleLine (the statusHints' icon: the line's network words carry the Wi-Fi icon; the words wrap whole)
+ * not ported: spanDisplayNumber, createTtsSpannable, unicodeWrap (the number's text direction is set LTR where it is drawn)
+ * HOLDING and CHOOSE_SIM, which Telecom tells an app and the model's grid never sees, keep the words they had:
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallStatus
+ * not ported: CallStatus (its timer moved to the bottom row, its marks with it; only its held and SIM words here)
+ */
+private object TopRow {
+
+    /** Content of the top row. */
+    class Info(val label: AnnotatedString?)
+
+    fun getInfo(state: CallInfo, primaryInfo: PrimaryInfo, primaryColor: Color): Info {
+        var label: AnnotatedString? = null
+
+        if (state.phase == CallPhase.RINGING) {
+            label = getLabelForIncoming(state, primaryColor)
+            // Show phone number if it's not displayed in name (center row) or location field (bottom row).
+            if (shouldShowNumber(primaryInfo, isIncoming = true)) {
+                label = label + AnnotatedString(" " + primaryInfo.number.orEmpty())
+            }
+        } else if (state.phase == CallPhase.DIALING) {
+            label = AnnotatedString(getLabelForDialing(state))
+        } else if (state.phase == CallPhase.HOLDING) {
+            label = AnnotatedString("On hold")
+        } else if (state.phase == CallPhase.CHOOSE_SIM) {
+            label = AnnotatedString("Choose a SIM")
+        } else if (state.phase == CallPhase.ACTIVE && shouldShowNumber(primaryInfo, isIncoming = false)) {
+            label = AnnotatedString(primaryInfo.number.orEmpty())
+        } else {
+            label = getConnectionLabel(state)?.let(::AnnotatedString)
+        }
+
+        return Info(label)
+    }
+
+    private fun shouldShowNumber(primaryInfo: PrimaryInfo, isIncoming: Boolean): Boolean {
+        if (primaryInfo.nameIsNumber) {
+            return false
+        }
+        // Don't show number since it's already shown in bottom row of incoming screen if there is no location info.
+        if (primaryInfo.location == null && isIncoming) {
+            return false
+        }
+        if (primaryInfo.isLocalContact && !isIncoming) {
+            return false
+        }
+        if (primaryInfo.number.isNullOrEmpty()) {
+            return false
+        }
+        return true
+    }
+
+    private fun getLabelForIncoming(state: CallInfo, primaryColor: Color): AnnotatedString {
+        return if (state.video) {
+            AnnotatedString(getLabelForIncomingVideo(state.wifi))
+        } else if (state.wifi && !state.connectionLabel.isNullOrEmpty()) {
+            AnnotatedString(state.connectionLabel)
+        } else if (isAccount(state)) {
+            getColoredConnectionLabel(state, primaryColor)
+        } else if (state.work) {
+            AnnotatedString("Incoming work call")
+        } else {
+            AnnotatedString("Incoming call")
+        }
+    }
+
+    private fun getColoredConnectionLabel(state: CallInfo, primaryColor: Color): AnnotatedString {
+        val connectionLabel = state.connectionLabel.orEmpty()
+        val label = "Incoming via $connectionLabel"
+        val start = label.indexOf(connectionLabel)
+        val end = start + connectionLabel.length
+        return buildAnnotatedString {
+            append(label)
+            addStyle(SpanStyle(color = primaryColor), start, end)
+        }
+    }
+
+    private fun getLabelForIncomingVideo(isWifi: Boolean): String =
+        if (isWifi) "Incoming Wi-Fi video call" else "Incoming video call"
+
+    private fun getLabelForDialing(state: CallInfo): String {
+        if (!state.connectionLabel.isNullOrEmpty() && !state.wifi) {
+            return getCallingViaLabel(state)
+        } else {
+            if (state.video) {
+                return if (state.wifi) "Wi-Fi video calling" else "Video calling"
+            }
+            return "Calling"
+        }
+    }
+
+    private fun getCallingViaLabel(state: CallInfo): String = "Calling via ${state.connectionLabel}"
+
+    private fun getConnectionLabel(state: CallInfo): String? {
+        return if (!state.connectionLabel.isNullOrEmpty() && (isAccount(state) || state.wifi || state.isConference)) {
+            // We normally don't show a "call state label" at all when active
+            // (but we can use the call state label to display the provider name).
+            state.connectionLabel
+        } else {
+            null
+        }
+    }
+
+    private fun isAccount(state: CallInfo): Boolean = !state.connectionLabel.isNullOrEmpty()
+}
+
+/**
+ * Gets the content of the bottom row, LineageOS's BottomRow (Apache-2.0, The Android Open Source Project): its label
+ * (a spam caller's warning, the call's end and why, else the location or the number's label and number), the timer
+ * while the call is active, the work icon on a work call, the HD icon on a call in high definition that is not
+ * forwarded, the forward icon on a forwarded call. HD as CallCardPresenter reads it: the call active and Telecom's
+ * PROPERTY_HIGH_DEF_AUDIO (CallInfo.hd). Spam is a number whose STIR/SHAKEN check failed (the network's own answer: no
+ * online caller lookup, by choice).
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/BottomRow.java#getInfo
- * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallCardPresenter.java#updatePrimaryCallState
- * not ported: updatePrimaryCallState (the presenter's: CallStore builds CallInfo; only its isHdAudioCall line comes over)
- * Left out of Info: label (the status words are CallStatus's, the number stands under the name), isHdAttemptingIconVisible
- * (CallCardPresenter blinks it on Motorola's carriers only, MotorolaUtils), isSpamIconVisible (no online caller lookup,
- * by choice), shouldPopulateAccessibilityEvent (Compose's semantics read the line).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/BottomRow.java#getLabelForPhoneNumber
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/BottomRow.java#isIncoming
+ * not ported: isHdAttemptingIconVisible (CallCardPresenter blinks it on Motorola's carriers only, MotorolaUtils)
+ * not ported: shouldPopulateAccessibilityEvent (Compose's semantics read the line)
+ * not ported: DISCONNECTING, incall_hanging_up (Telecom's DISCONNECTING is shown as the call ended by CallStore)
  */
 private object BottomRow {
 
     /** Content of the bottom row. */
     class Info(
+        val label: String?,
         val isTimerVisible: Boolean,
         val isWorkIconVisible: Boolean,
         val isHdIconVisible: Boolean,
-        val isForwardIconVisible: Boolean
+        val isForwardIconVisible: Boolean,
+        val isSpamIconVisible: Boolean
     )
 
-    fun getInfo(call: CallInfo): Info {
-        val isTimerVisible = call.phase == CallPhase.ACTIVE
-        val isForwardIconVisible = call.forwarded
-        val isWorkIconVisible = call.work
-        val isHdAudioCall = call.phase == CallPhase.ACTIVE && call.hd
-        val isHdIconVisible = isHdAudioCall && !isForwardIconVisible
-        return Info(isTimerVisible, isWorkIconVisible, isHdIconVisible, isForwardIconVisible)
+    fun getInfo(state: CallInfo, primaryInfo: PrimaryInfo): Info {
+        val label: String?
+        val isTimerVisible = state.phase == CallPhase.ACTIVE
+        val isForwardIconVisible = state.forwarded
+        val isWorkIconVisible = state.work
+        val isHdAudioCall = state.phase == CallPhase.ACTIVE && state.hd
+        var isHdIconVisible = isHdAudioCall && !isForwardIconVisible
+        var isSpamIconVisible = false
+
+        if (isIncoming(state) && primaryInfo.isSpam) {
+            label = "Suspected spam caller"
+            isSpamIconVisible = true
+            isHdIconVisible = false
+        } else if (state.phase == CallPhase.ENDED) {
+            label = state.endedReason?.takeIf { it.isNotEmpty() } ?: "Call ended"
+        } else {
+            label = getLabelForPhoneNumber(primaryInfo)
+        }
+
+        return Info(label, isTimerVisible, isWorkIconVisible, isHdIconVisible, isForwardIconVisible, isSpamIconVisible)
+    }
+
+    private fun getLabelForPhoneNumber(primaryInfo: PrimaryInfo): String? {
+        if (primaryInfo.location != null) {
+            return primaryInfo.location
+        }
+        if (!primaryInfo.nameIsNumber && !primaryInfo.number.isNullOrEmpty()) {
+            return if (primaryInfo.label == null) primaryInfo.number else primaryInfo.label + " " + primaryInfo.number
+        }
+        return null
+    }
+
+    private fun isIncoming(state: CallInfo): Boolean = state.phase == CallPhase.RINGING
+}
+
+/**
+ * The contact grid in Fossify Phone's order (its activity_call.xml, the idea only: GPL-3.0, no code taken; the user's
+ * choice, 2026-12-13), in the screen's column, every line centred inside the window's margins, one colour each, 12 dp
+ * apart (normal_margin): activity_margin (16 dp) under the status bar, caller_avatar as large as the room allows (168 dp
+ * at most, shrinking, gone under 64 dp), caller_name_label 16 dp below it, caller_number with the marks beside it,
+ * call_status_label, then the SIM and the network (call_sim_image, call_sim_id); 16 dp above the sheet. A poster keeps
+ * the order, its room in the avatar's place: the poster is the photo. The pieces (Caller, CallerFace and its shrinking
+ * rule, Participants) as the screen's column laid them:
+ * https://raw.githubusercontent.com/FossifyOrg/Phone/main/app/src/main/res/layout/activity_call.xml
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/layout/frag_incall_voice.xml
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#L242-L409
+ * not ported: CallStatus, RollingText, elapsed, Panel (the range's calls: the lines are updateTopRow, updateNumberRow, updateSimRow)
+ * not ported: on_hold_status_holder, on_hold_caller_name, on_hold_label, imageView (the banner is OnHoldFragment, above)
+ * not ported: hold_status_label (the status line says "On hold")
+ * not ported: guideline, ongoing_call_holder, incoming_call_holder, call_end (the sheet and Hang up below)
+ * not ported: incall_paginator, incall_pager, incall_dialpad_container, incall_end_call, incall_ui_container (the sheet and Hang up below)
+ * not ported: incall_location_holder, device_number_row (the location is the number line's label; the phone's own number is not an app's)
+ */
+@Composable
+private fun ColumnScope.ContactGrid(
+    call: CallInfo,
+    primaryInfo: PrimaryInfo,
+    rowStyle: TextStyle,
+    photo: String?,
+    poster: String?,
+    posterName: String?,
+    actions: CallStore
+) {
+    val normalMargin = 12.dp
+    val callerAvatar = poster == null
+    val margins = Modifier.padding(horizontal = IncallWindowMarginHorizontal)
+    val participants = call.participants.isNotEmpty() && call.phase != CallPhase.ENDED
+    // caller_avatar
+    Spacer(Modifier.height(16.dp))
+    if (callerAvatar) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val face = minOf(CallFaceSize, maxHeight, maxWidth - 48.dp)
+            if (face >= 64.dp) CallerFace(call, photo, face)
+        }
+    } else {
+        Spacer(Modifier.weight(1f))
+    }
+    // caller_name_label
+    Spacer(Modifier.height(16.dp))
+    Box(margins) { Caller(call, primaryInfo, rowStyle, compact = false, poster = poster, posterName = posterName) }
+    // caller_number
+    Spacer(Modifier.height(normalMargin))
+    Box(margins) { updateNumberRow(call, primaryInfo, rowStyle) }
+    // call_status_label
+    Spacer(Modifier.height(normalMargin))
+    Box(margins) { updateTopRow(call, primaryInfo, rowStyle) }
+    // call_sim_image, call_sim_id
+    Spacer(Modifier.height(normalMargin))
+    Box(margins) { updateSimRow(call, rowStyle) }
+    if (participants) {
+        Spacer(Modifier.height(16.dp))
+        Box(margins) { Participants(call.participants, onSplit = actions::split, onHangUp = actions::hangUp) }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+/**
+ * The status line, LineageOS's ContactGridManager.updateTopRow with TopRow.getInfo's label alone: the SIM and the number
+ * have their own lines here, so getInfo is asked without them (its connectionLabel and number left out) and says only
+ * "Incoming call", "Calling", "On hold"; while the call is active, the bottom row's timer instead (BottomRow's
+ * isTimerVisible). Nothing to say keeps the line's room (INVISIBLE), so the lines never move. On hold the words breathe
+ * as the old status did (a loop on its own clock: the scheme's springs are finite). One colour, the row's.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updateTopRow
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallStatus
+ * not ported: CallStatus (its words are TopRow's now, its timer the status line's)
+ * not ported: setSingleLine, setSelected (the marquee: the words wrap whole here)
+ * not ported: connectionIconImageView, topRowSpace (the network's icon is on the SIM line, updateSimRow)
+ */
+@Composable
+private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextView: TextStyle) {
+    val info = TopRow.getInfo(call.copy(connectionLabel = null), primaryInfo.copy(number = null), statusTextView.color)
+    val isTimerVisible = BottomRow.getInfo(call, primaryInfo).isTimerVisible
+    val breathing = rememberInfiniteTransition(label = "hold")
+    val breath by breathing.animateFloat(1f, 0.55f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "breath")
+    val lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { statusTextView.lineHeight.toDp() }
+    Box(
+        Modifier.heightIn(min = lineHeight).graphicsLayer { alpha = if (call.phase == CallPhase.HOLDING) breath else 1f },
+        contentAlignment = Alignment.Center
+    ) {
+        if (isTimerVisible) {
+            RollingText(elapsed(call.connectedAt), statusTextView)
+        } else if (!TextUtils.isEmpty(info.label)) {
+            Text(info.label!!.text, style = statusTextView, textAlign = TextAlign.Center)
+        }
     }
 }
 
 /**
- * What is happening, or how long it has lasted, as plain text on the page: it does nothing when
- * touched, so it has no zone. LineageOS Dialer's status line is a bare TextView,
- * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/res/layout/incall_contactgrid_top_row.xml
- * The call's marks before it, as the bottom row lays them (ContactGridBottomRow, from BottomRow.getInfo above); the
- * timer while the call is active, else the words.
+ * The SIM line: the SIM the call came on or goes out on (the connection label, TopRow's isAccount), then the network
+ * the call goes over (ContactGridTopRow: the Wi-Fi icon and words, an old network in its protection's colour) or the
+ * encrypted line's mark, as the old status row laid them. Drawn only when it has something to say; the words wrap
+ * whole.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#isAccount
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#L242-L409
+ * not ported: CallStatus, RollingText, elapsed, Panel (the range's calls: only its status row's network and lock come here)
+ * not ported: isAccount (TopRow's, its test written here on the connection label)
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun updateSimRow(call: CallInfo, style: TextStyle) {
+    val connectionLabel = call.connectionLabel?.takeIf { it.isNotEmpty() }
+    val protocol = if (call.encrypted || call.phase == CallPhase.ENDED) null else callProtocol(call)
+    val encrypted = call.encrypted && call.phase != CallPhase.ENDED
+    if (connectionLabel == null && protocol == null && !encrypted) return
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        connectionLabel?.let { Text(it, style = style, textAlign = TextAlign.Center) }
+        if (encrypted) {
+            // Over the messaging app's encrypted line: the phone network has nothing to do with it.
+            EncryptedChip(style)
+        } else {
+            protocol?.let { ContactGridTopRow(it, CellProtection.protectionOf(it), style) }
+        }
+    }
+}
+
+/**
+ * The number line: BottomRow's label (the location, or the number when the name is not it, the call's end, or
+ * "Suspected spam caller" in the error colour with its icon), centred, the work, HD and forward icons beside it. The
+ * number reads left to right in every language.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updateBottomRow
+ * not ported: updateBottomRow (its timer goes to the status line, updateTopRow; its label and marks come here)
  */
 @Composable
-private fun CallStatus(call: CallInfo, style: TextStyle) {
-    val info = BottomRow.getInfo(call)
-    val text = when (call.phase) {
-        CallPhase.RINGING -> "Incoming call"
-        CallPhase.DIALING -> if (call.connecting) "Connecting" else "Calling"
-        CallPhase.CHOOSE_SIM -> "Choose a SIM"
-        CallPhase.HOLDING -> "On hold"
-        CallPhase.ENDED -> "Call ended"
-        CallPhase.ACTIVE -> elapsed(call.connectedAt)
+private fun updateNumberRow(call: CallInfo, primaryInfo: PrimaryInfo, style: TextStyle) {
+    val info = BottomRow.getInfo(call, primaryInfo)
+    val label = info.label
+    val isWorkIconVisible = info.isWorkIconVisible
+    val isHdIconVisible = info.isHdIconVisible
+    val isForwardIconVisible = info.isForwardIconVisible
+    if (label == null && !isWorkIconVisible && !isHdIconVisible && !isForwardIconVisible) return
+    val bottomTextView = if (info.isSpamIconVisible) style.copy(color = MaterialTheme.colorScheme.error) else style
+    val lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { style.lineHeight.toDp() }
+    ContactGridBottomRow(isWorkIconVisible, isHdIconVisible, isForwardIconVisible, style) {
+        if (info.isSpamIconVisible) {
+            Icon(AppIcons.Report, contentDescription = null, tint = bottomTextView.color, modifier = Modifier.padding(end = 8.dp).size(lineHeight))
+        }
+        label?.let {
+            val textStyle = if (it == primaryInfo.number) bottomTextView.copy(textDirection = TextDirection.Ltr) else bottomTextView
+            Text(it, style = textStyle, textAlign = TextAlign.Center)
+        }
     }
-    // On hold, the text breathes, so a call left waiting is not forgotten.
-    // A loop, kept on its own clock: the scheme's specs are finite springs, a breath never ends.
-    val breathing = rememberInfiniteTransition(label = "hold")
-    val breath by breathing.animateFloat(1f, 0.55f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "breath")
+}
+
+/**
+ * The bottom row on the page, LineageOS's ContactGridManager.updateBottomRow: the marks (work, HD, forward;
+ * ContactGridBottomRow), the spam icon and the label in the error colour on a spam caller, then the text switcher:
+ * the timer while the call is active, else the label. A forwarded call shows its label beside the timer (the model's
+ * forwardedNumberView), set apart by a gap, never a dot.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updateBottomRow
+ * not ported: setAllCaps (the suite's plain text: the error colour and the icon mark the warning)
+ * not ported: asd_hd_icon, setActivated, isRunning (the HD attempting animation: not ported in BottomRow)
+ * not ported: setBase, elapsedRealtime, isTimerStarted (the timer is elapsed(), from the call's connect time)
+ * not ported: getLayoutDirection, LAYOUT_DIRECTION_LTR (a Row lays the label and the timer in the page's direction)
+ */
+@Composable
+private fun updateBottomRow(call: CallInfo, primaryInfo: PrimaryInfo, style: TextStyle) {
+    val info = BottomRow.getInfo(call, primaryInfo)
     val motionScheme = MaterialTheme.motionScheme
-    // At least 48 dp tall, centred, so the network's words beside it stay aligned; the words wrap.
+    val labelStyle = if (info.isSpamIconVisible) style.copy(color = MaterialTheme.colorScheme.error) else style
+    val lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { style.lineHeight.toDp() }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp)
-            .graphicsLayer { alpha = if (call.phase == CallPhase.HOLDING) breath else 1f }
-            .animateContentSize(motionScheme.defaultSpatialSpec())
+        modifier = Modifier.heightIn(min = lineHeight).animateContentSize(motionScheme.defaultSpatialSpec())
     ) {
         ContactGridBottomRow(
             isWorkIconVisible = info.isWorkIconVisible,
@@ -536,23 +862,31 @@ private fun CallStatus(call: CallInfo, style: TextStyle) {
             isForwardIconVisible = info.isForwardIconVisible,
             style = style
         ) {
+            if (info.isSpamIconVisible) {
+                Icon(AppIcons.Report, contentDescription = null, tint = labelStyle.color, modifier = Modifier.padding(end = 8.dp).size(lineHeight))
+            }
+            if (info.isForwardIconVisible && info.isTimerVisible) {
+                info.label?.let { Text(it, style = labelStyle) }
+                Spacer(Modifier.width(12.dp))
+            }
             if (info.isTimerVisible) {
-                RollingText(text, style)
+                RollingText(elapsed(call.connectedAt), style)
             } else {
-                // A status for another: its width follows on the default spatial spring, as the box's animateContentSize
-                // (SizeTransform keeps its clip, only its spec read from the scheme).
-                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                // A label for another: its width follows on the default spatial spring (SizeTransform keeps its clip,
+                // only its spec read from the scheme).
                 // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
-                // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
+                // not ported: SizeTransform (Compose's own, called with the scheme's spec)
                 AnimatedContent(
-                    targetState = text,
+                    targetState = info.label.orEmpty(),
                     transitionSpec = {
                         fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
                             SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() }
                     },
-                    label = "status"
-                ) {
-                    Text(it, style = style, textAlign = TextAlign.Center)
+                    label = "bottom row"
+                ) { text ->
+                    // The number reads left to right in every language (updatePrimaryNameAndPhoto's nameDirection).
+                    val textStyle = if (text == primaryInfo.number) labelStyle.copy(textDirection = TextDirection.Ltr) else labelStyle
+                    Text(text, style = textStyle, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -665,11 +999,19 @@ private fun CallerFace(call: CallInfo, photo: String?, size: Dp) {
 }
 
 /**
- * The person on the line: the status above, their name, their number; a poster, the name alone, larger and a
- * little lower (the visual validated 2026-11-06). Their round photo is CallerFace, under the number.
+ * The person on the line: their name; over a poster, larger, in the poster's style. Their round photo is
+ * CallerFace, above the name.
  */
 @Composable
-private fun Caller(call: CallInfo, photo: String?, compact: Boolean, poster: String? = null, posterName: String? = null, overVideo: Boolean = false) {
+private fun Caller(
+    call: CallInfo,
+    primaryInfo: PrimaryInfo,
+    rowStyle: TextStyle,
+    compact: Boolean,
+    poster: String? = null,
+    posterName: String? = null,
+    overVideo: Boolean = false
+) {
     if (compact) {
         // With the keypad open, the name alone: the keys need the room, and a number without a name says
         // nothing the user needs while typing (the user, 2026-10-30). Over a video, the title, white with a
@@ -690,70 +1032,58 @@ private fun Caller(call: CallInfo, photo: String?, compact: Boolean, poster: Str
 
     // Over a poster the photo is the screen itself: the name alone, large, white, in its style.
     if (poster != null) {
-        // A little lower than the plain name (the visual validated 2026-11-06: name 40 sp, 62 dp lower).
-        Spacer(Modifier.height(46.dp))
         val shownName = call.name ?: posterName ?: call.title
         // The name whole on the lines it needs, never cut (WholeText, as the plain name below).
+        // The poster's dark theme (PosterTheme) colours the words on the photo: its onSurface, no fixed white.
         WholeText(
             posterName(shownName, poster),
             style = posterNameStyle(MaterialTheme.typography.displayMedium.copy(fontSize = 40.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), poster),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = dim }
         )
-        // The number under the name only when the name is not the number (TopRow.shouldShowNumber, LineageOS Dialer:
-        // https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java).
-        if (!nameIsNumber(shownName)) {
-            Spacer(Modifier.height(6.dp))
-            Text(call.number, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.8f))
-        }
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
-            com.yaz.dialer.ui.component.PlaceLine(call.number, known = true, modifier = Modifier.padding(top = 6.dp))
-        }
         return
     }
 
-    // The contact grid in LineageOS's order (frag_incall_voice.xml, incall_contact_grid), the status row lifted above it
-    // by CallScreen: the name, the bottom row (the number), the location holder; the face is CallerFace, under them.
-    // The name: Dialer.Incall.TextAppearance.Large (styles.xml, 36sp, textColorPrimary), marginBottom 4dp, whole on the
-    // lines it needs and never cut (ui-rules 7): the kit's WholeText (ui/component/GroupLabelSize.kt), a word wider than
-    // the line shrinking last, then a second line, as the number page's header draws the name.
-    val style = MaterialTheme.typography.displaySmall.copy(
+    // The name (Dialer.Incall.TextAppearance.Large, 36sp, textColorPrimary); the lines around it are ContactGrid's.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/layout/frag_incall_voice.xml
+    val contactNameTextView = MaterialTheme.typography.displaySmall.copy(
         fontSize = 36.sp,
         lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
         color = MaterialTheme.colorScheme.onSurface,
         textAlign = TextAlign.Center
     )
-    WholeText(call.title, style = style, modifier = Modifier.fillMaxWidth())
-    Spacer(Modifier.height(4.dp))
-    // The bottom row: the number, Dialer.Incall.TextAppearance (18sp, textColorSecondary), only when the name is not it.
-    if (call.name != null && !call.isConference) {
-        Text(call.number, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    updatePrimaryNameAndPhoto(primaryInfo, contactNameTextView)
+}
+
+/**
+ * The name, LineageOS's ContactGridManager.updatePrimaryNameAndPhoto: nothing for an empty name; the direction of the
+ * name field LTR when the name is only the number, else inherited; two lines at most, the size stepping down from the
+ * style's (36 sp) to 14 sp before the end is cut (Compose's TextAutoSize.StepBased with maxLines 2 and Ellipsis: it
+ * counts an ellipsized last line as an overflow, so it shrinks first).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updatePrimaryNameAndPhoto
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#StepBased
+ * not ported: createTtsSpannable (TalkBack reads a number's digits in a Text already)
+ * not ported: avatarImageView, hideAvatar, avatarSize, updateAvatarVisibility, loadPhotoWithGlide (the photo is CallerFace)
+ */
+@Composable
+private fun updatePrimaryNameAndPhoto(primaryInfo: PrimaryInfo, contactNameTextView: TextStyle) {
+    val name = primaryInfo.name
+    if (TextUtils.isEmpty(name)) {
+        return
     }
-    // Where the caller is and the time there: abroad, or a landline's city for a stranger.
-    if (!call.isConference) com.yaz.dialer.ui.component.PlaceLine(call.number, known = call.name != null, modifier = Modifier.padding(top = 6.dp))
-    // What the network says of the number: checked, or likely faked.
-    when (call.numberCheck) {
-        NumberCheck.VERIFIED -> {
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val answer = customColors().answer.accent
-                Icon(AppIcons.CheckCircle, contentDescription = null, tint = answer, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Number checked by your carrier", style = MaterialTheme.typography.labelLarge, color = answer)
-            }
-        }
-        NumberCheck.FAILED -> {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "This number may be faked: don't give any code or bank detail",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center
-            )
-        }
-        NumberCheck.NONE -> Unit
+    // Set direction of the name field
+    var nameDirection = TextDirection.Content
+    if (primaryInfo.nameIsNumber) {
+        nameDirection = TextDirection.Ltr
     }
+    androidx.compose.foundation.text.BasicText(
+        name!!,
+        style = contactNameTextView.copy(textDirection = nameDirection),
+        maxLines = 2,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = contactNameTextView.fontSize)
+    )
 }
 
 /**
@@ -791,7 +1121,9 @@ private fun CallingCard(photo: String?, tone: Color? = null) {
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().blur(36.dp).graphicsLayer { alpha = 0.85f }
                     )
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.55f)))))
+                    // The theme's scrim role, no fixed black.
+                    val scrim = MaterialTheme.colorScheme.scrim
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(scrim.copy(alpha = 0.25f), scrim.copy(alpha = 0.55f)))))
                 }
             }
         }
@@ -858,26 +1190,42 @@ private fun Participants(people: List<Participant>, onSplit: (Int) -> Unit, onHa
     }
 }
 
-/** The other call, still going on or on hold, with the way to switch to it. */
+/**
+ * The call behind, LineageOS's OnHoldFragment (Apache-2.0, The Android Open Source Project) and its
+ * incall_on_hold_banner.xml: a row at the top, paddingStart and paddingEnd 24 dp, paddingTop and paddingBottom 16 dp;
+ * hold_phone_icon 18 dp (the video camera for a video call), hold_contact_name 8 dp after it and 24 dp before
+ * incall_on_hold, in Dialer.Incall.TextAppearance ([textAppearance]). No background (the banner's #CC212121 left: no
+ * zone on what does nothing); the words in the theme's onSurface, not white. Swap and Merge are the grid's. Drawn in
+ * Compose as the card it replaces drew its row (OtherCall):
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/hold/OnHoldFragment.java#onCreateView
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/hold/res/layout/incall_on_hold_banner.xml
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#OtherCall
+ * not ported: OtherCall (its card, Merge and Switch: the banner has no zone, the grid holds Merge and Swap)
+ * not ported: onCreateView (the fragment's inflation: OnHoldFragment below composes the banner)
+ * not ported: newInstance, getParcelable (the composable takes the call)
+ * not ported: OnAttachStateChangeListener, onViewAttachedToWindow, onViewDetachedFromWindow, setPadTopInset, applyInset (CallScreen pads the status bar above it)
+ * not ported: singleLine, ellipsize (the name whole, WholeText, ui-rules 7)
+ * not ported: createTtsSpannable, unicodeWrap (the name's direction set LTR)
+ */
 @Composable
-private fun OtherCall(call: CallInfo, onSwap: (() -> Unit)?, onMerge: (() -> Unit)?) {
-    ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (call.phase == CallPhase.HOLDING) "On hold" else "In call",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                // The name whole on the lines it needs (WholeText, as the caller's name above).
-                WholeText(call.title, style = MaterialTheme.typography.titleMedium)
-            }
-            if (onMerge != null) QuietButton(onClick = onMerge, modifier = Modifier.padding(start = 8.dp)) { Text("Merge") }
-            if (onSwap != null) BoldButton(onClick = onSwap, modifier = Modifier.padding(start = 8.dp)) { Text("Switch") }
-        }
+private fun OnHoldFragment(secondaryInfo: CallInfo, textAppearance: TextStyle) {
+    val paddingStart = 24.dp
+    val paddingTop = 16.dp
+    val layoutMarginStart = 8.dp
+    val layoutMarginEnd = 24.dp
+    val nameIsNumber = secondaryInfo.name == null
+    val isVideoCall = secondaryInfo.video
+    Row(Modifier.padding(horizontal = paddingStart, vertical = paddingTop), verticalAlignment = Alignment.CenterVertically) {
+        // hold_phone_icon
+        Icon(if (isVideoCall) AppIcons.Videocam else AppIcons.Hold, contentDescription = null, tint = textAppearance.color, modifier = Modifier.size(18.dp))
+        // hold_contact_name
+        WholeText(
+            secondaryInfo.title,
+            style = if (nameIsNumber) textAppearance.copy(textDirection = TextDirection.Ltr) else textAppearance,
+            modifier = Modifier.weight(1f).padding(start = layoutMarginStart, end = layoutMarginEnd)
+        )
+        // incall_on_hold
+        Text("On hold", style = textAppearance)
     }
 }
 
@@ -904,17 +1252,6 @@ private fun SimChooser(call: CallInfo, actions: CallStore) {
             actions.hangUp(call.id)
         }
     }
-}
-
-@Composable
-private fun Ended(call: CallInfo) {
-    Text(
-        call.endedReason ?: "",
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 96.dp)
-    )
 }
 
 /**
@@ -973,16 +1310,49 @@ class DialpadPresenter(private val callList: CallStore) : InCallStateListener {
 }
 
 /**
- * The keypad during a call: each key its own pane of glass, sending its tone while held. LineageOS InCallUI's
- * DialpadFragment is the presenter's UI: ready while the keypad shows (BaseFragment's onUiReady and onUiUnready), its
- * appendDigitsToField the tones' line, its onPressed a key's press and release sent to the presenter.
+ * The keypad during a call, LineageOS InCallUI's DialpadFragment (Apache-2.0, The Android Open Source Project): the
+ * presenter's UI, ready while the keypad shows (BaseFragment's onUiReady and onUiUnready); its digits field the
+ * dialpad's DigitsEditText (incall_dialpad_fragment's dialpad_view), its key listener a DtmfKeyListener so a hardware
+ * key plays its tone, no elegant text height; dialpad_back (the close icon, "Hide") at the row's start; appendDigitsToField
+ * the field's text; onPressed a key's press and release sent to the presenter. End call stays under the keypad, the
+ * screen's (frag_incall_voice's incall_end_call), so the keys hold no Hang up.
+ * The field stays long clickable (the model's setLongClickable(false) left out, the user's point 40): Android's own text
+ * toolbar offers Paste. What is pasted never enters the field as text: its 0-9 * # and commas are sent as tones one after
+ * the other (DtmfSequence: 150 ms each, 200 ms apart, 3 s for a comma), each tone appended to the field as it plays, as a
+ * key's; "Sending 3 of 16" on the line under the field while it goes on. The sending stops when the keypad leaves (Hide,
+ * Back, the call ended, the screen gone): DisposableEffect's onDispose cancels it, no tone left playing.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#onCreateView
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#appendDigitsToField
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#onPressed
- * not ported: the Log.d lines (the app logs nothing of a call)
+ * The field hosted in Compose as the dialpad hosts its own (AndroidView, the digits' row with its icon button at the start):
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#onCreateView
+ * not ported: ContextThemeWrapper, cloneInContext, inflate, findViewById (the field is made in AndroidView's factory)
+ * not ported: setCanDigitsBeEdited (DialpadView's: the in-call field takes no typing, its key listener sends tones)
+ * not ported: configureKeypadListeners, setOnKeyListener, setOnPressedListener, onKey, onClick (GlassKeypad's onPress and onRelease, the close button's onClick)
+ * not ported: endCallSpace, setShouldShowEndCallSpace, onResume (End call sits under the keypad, never over it)
+ * not ported: setFormattedDigits, getFormattedDigits, InitPhoneNumberFormattingTextWatcherWorker, addTextChangedListener, TextWatcher (the dialpad's grouping: tones are not a number)
+ * not ported: beforeTextChanged, onTextChanged, afterTextChanged, updateDialpadHint, isDigitsEmpty (the dialpad's watcher)
+ * not ported: setOnLongClickListener, onLongClick, updateMenuOverflowButton, digitsFilled, digitsWidget (the dialpad's own)
+ * not ported: animateShowDialpad, DialpadSlidingLinearLayout, getYFraction, setYFraction, getTranslationY, setTranslationY (the panel's fade through shows the keypad)
+ * not ported: createPresenter, getPresenter, getUi, DialpadPresenter, onDestroyView (CallScreen keeps the presenter; onDispose lets it go)
+ * not ported: getDtmfText, setDtmfText, dtmfText (the field's text is the rememberSaveable state)
+ * not ported: onDialerKeyDown, onDialerKeyUp (the activity's keys reach the same DtmfKeyListener's presenter)
+ * not ported: getActivity, TODO, Log, LogUtil (the app logs nothing of a call)
  */
 @Composable
-private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit, onHangUp: () -> Unit) {
+private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit) {
     var typed by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val dtmfSequence = remember(presenter) {
+        DtmfSequence(
+            android.os.Looper.getMainLooper(),
+            sendDtmf = presenter::processDtmf,
+            stopDtmf = presenter::stopDtmf,
+            onPostDialChar = { state, next, length ->
+                sending = if (state == DtmfSequence.PostDialState.STARTED) next to length else null
+            }
+        )
+    }
     DisposableEffect(presenter) {
         val dialpadUi = object : DialpadPresenter.DialpadUi {
             override fun appendDigitsToField(digit: Char) {
@@ -990,7 +1360,10 @@ private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit, onHang
             }
         }
         presenter.onUiReady(dialpadUi)
-        onDispose { presenter.onUiUnready(dialpadUi) }
+        onDispose {
+            dtmfSequence.cancelPostDial()
+            presenter.onUiUnready(dialpadUi)
+        }
     }
     // The model's displayMap's characters: GlassKeypad's keys are known by them, its release by none.
     fun onPressed(view: Char?, pressed: Boolean) {
@@ -1001,31 +1374,69 @@ private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit, onHang
             presenter.stopDtmf()
         }
     }
+    val digitsStyle = MaterialTheme.typography.displaySmall
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val digitsTextSize = with(density) { digitsStyle.fontSize.toPx() }
+    val digitsMinTextSize = with(density) { 24.sp.toPx() }
+    val digitsTextColor = MaterialTheme.colorScheme.onSurface
+
+    fun onCreateView(context: android.content.Context): com.yaz.dialer.feature.dialpad.DigitsEditText {
+        val dtmfDialerField = com.yaz.dialer.feature.dialpad.DigitsEditText(context, digitsTextSize, digitsMinTextSize)
+        dtmfDialerField.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        dtmfDialerField.setPadding(0, 0, 0, 0)
+        dtmfDialerField.gravity = android.view.Gravity.CENTER
+        dtmfDialerField.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+        dtmfDialerField.maxLines = 1
+        dtmfDialerField.setHorizontallyScrolling(true)
+        dtmfDialerField.isSingleLine = true
+        dtmfDialerField.isCursorVisible = false
+        dtmfDialerField.isFocusableInTouchMode = true
+        dtmfDialerField.keyListener = DtmfKeyListener(presenter)
+        // Long clickable, so Android's own toolbar offers Paste.
+        dtmfDialerField.isLongClickable = true
+        dtmfDialerField.isElegantTextHeight = false
+        dtmfDialerField.setOnReceiveContentListener(arrayOf("text/*")) { _, payload ->
+            val clip = payload.clip
+            val pasted = buildString {
+                for (i in 0 until clip.itemCount) append(clip.getItemAt(i).coerceToText(context))
+            }
+            val tones = pasted.filter(DtmfSequence::isPostDialChar)
+            if (tones.isNotEmpty()) dtmfSequence.sendTones(tones)
+            null
+        }
+        return dtmfDialerField
+    }
+
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        // The tones typed, one line: headlineSmall is already 24 sp, LineageOS Dialer's dialpad_digits_text_min_size,
-        // so androidx's TextAutoSize.StepBased would have nothing left to shrink; a long code keeps its last digits
-        // inside the sheet, its start cut, as the dialpad's number does.
-        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#StepBased
+        Box(Modifier.fillMaxWidth().padding(horizontal = PageGutter), contentAlignment = Alignment.Center) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { onCreateView(it) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = LocalMinimumInteractiveComponentSize.current),
+                update = { view ->
+                    view.setTextColor(digitsTextColor.toArgb())
+                    if (view.text.toString() != typed) {
+                        view.setText(typed)
+                        view.setSelection(view.text.length)
+                    }
+                }
+            )
+            // dialpad_back: the close icon at the row's start.
+            com.yaz.dialer.ui.component.BoldIconButton(onClick = onHide, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(AppIcons.Close, contentDescription = "Hide")
+            }
+        }
+        // The line under the field keeps its room, so the keys never move.
         Text(
-            typed.ifEmpty { " " },
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = 1,
-            overflow = TextOverflow.StartEllipsis,
+            sending?.let { (next, length) -> "Sending $next of $length" } ?: " ",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter, bottom = 16.dp)
+            modifier = Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter, bottom = 12.dp)
         )
         GlassKeypad(
             onPress = { key -> onPressed(key, true) },
             onRelease = { onPressed(null, false) }
         )
-        Spacer(Modifier.height(28.dp))
-        // In the keys' own columns: Hang up under 0, Hide under #.
-        val keySide = keypadKeySide()
-        Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Top) {
-            Spacer(Modifier.width(keySide))
-            Box(Modifier.width(keySide).wrapContentWidth(unbounded = true)) { BigButton(AppIcons.CallEnd, "Hang up", customColors().hangUpFill, size = keySide, onClick = onHangUp) }
-            Box(Modifier.width(keySide).wrapContentWidth(unbounded = true)) { CallControl(AppIcons.Dialpad, "Hide", on = true, onClick = onHide) }
-        }
     }
 }
 
@@ -1083,12 +1494,12 @@ private fun Replies(replies: List<String>, onSend: (String) -> Unit, onBack: () 
 
 /** The mark of a call over the messaging app's end-to-end encrypted line: plain text, no zone, as it does nothing. */
 @Composable
-private fun EncryptedChip() {
-    // At least as tall as the time beside it (48 dp); the words wrap between words.
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp)) {
+private fun EncryptedChip(style: TextStyle) {
+    // In the top row's words; they wrap between words.
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(AppIcons.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
-        Text("End-to-end encrypted", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false))
+        Text("End-to-end encrypted", style = style, modifier = Modifier.weight(1f, fill = false))
     }
 }
 

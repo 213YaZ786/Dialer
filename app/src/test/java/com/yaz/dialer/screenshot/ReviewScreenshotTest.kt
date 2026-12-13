@@ -144,26 +144,39 @@ class ReviewScreenshotTest : ScreenshotBase() {
         body: @Composable () -> Unit
     ) {
         devices.forEach { (deviceName, deviceSpec) ->
-            captureForDevice(deviceName, deviceSpec, screenshotName, held, interact, body)
+            captureForDevice(deviceName, deviceSpec, screenshotName, held, interact, body = body)
         }
     }
 
+    /**
+     * Now in Android's captureForDevice with its darkMode (here DialerTheme's darkTheme, the picture `_dark`), and two
+     * of the app's own: [glass] off draws the stock Material You components (LocalGlass null, as the "Glass effects"
+     * switch does), [fontScale] the system's font size.
+     * https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureForDevice
+     * not ported: DeviceConfigurationOverride, ForcedSize, extractSpecs (the qualifiers are set as a string)
+     */
     private fun captureForDevice(
         deviceName: String,
         deviceSpec: String,
         screenshotName: String,
         held: Boolean,
         interact: () -> Unit,
+        darkMode: Boolean = false,
+        glass: Boolean = true,
+        fontScale: Float = 1f,
         body: @Composable () -> Unit
     ) {
         // Set qualifiers from specs
         RuntimeEnvironment.setQualifiers(deviceSpec)
+        val savedFontScale = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(fontScale)
         compose.mainClock.autoAdvance = !held
         compose.activity.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
-                // MainActivity's DialerSurface by day: DialerTheme, the quiet glass look, the ground (ScreenshotBase's Frame).
-                DialerTheme(darkTheme = false, dynamicColor = false) {
-                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
+                // MainActivity's DialerSurface: DialerTheme, the quiet glass look (none with glass off), the ground
+                // (ScreenshotBase's Frame).
+                DialerTheme(darkTheme = darkMode, dynamicColor = false) {
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, glass, quiet = true)
                     CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                             body()
@@ -172,14 +185,19 @@ class ReviewScreenshotTest : ScreenshotBase() {
                 }
             }
         }
-        settle(held)
-        restless = false
-        interact()
-        if (restless) clockFrames() else settle(held)
-        captureScreenRoboImage(
-            "src/test/screenshots/review_${screenshotName}_${deviceName}_light.png",
-            roborazziOptions = defaultRoborazziOptions
-        )
+        try {
+            settle(held)
+            restless = false
+            interact()
+            if (restless) clockFrames() else settle(held)
+            val darkModeDesc = if (darkMode) "dark" else "light"
+            captureScreenRoboImage(
+                "src/test/screenshots/review_${screenshotName}_${deviceName}_$darkModeDesc.png",
+                roborazziOptions = defaultRoborazziOptions
+            )
+        } finally {
+            RuntimeEnvironment.setFontScale(savedFontScale)
+        }
     }
 
     // A dialog holding a text field never rests (the main looper never idles while it is focused): after the tap that
@@ -425,6 +443,182 @@ class ReviewScreenshotTest : ScreenshotBase() {
         telecomCall()
         callScreen("call_keypad_typed", one(joelleActive), keypad = true) { pressKeys("1234#") }
     }
+
+    // ---- The call screen as LineageOS's (points 39, 40, 41, 43, 46): `review_new_<state>` ----
+
+    /**
+     * The new call screen over [first], as callScreen draws it, through captureForDevice with its dark mode, glass
+     * and font scale, on the phone or on [deviceSpec] (a small phone: under 580 dp high, the grid's small sizes).
+     * https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureMultiDevice
+     */
+    private fun newCall(
+        name: String,
+        first: CallsState,
+        keypad: Boolean = false,
+        darkMode: Boolean = false,
+        glass: Boolean = true,
+        fontScale: Float = 1f,
+        deviceSpec: String = devices.first().second,
+        prefix: String = "new",
+        tap: () -> Unit = {}
+    ) {
+        callContacts()
+        var state by mutableStateOf(first)
+        store.controls = object : CallStore.Controls {
+            override fun applyMute(muted: Boolean) {
+                state = state.copy(muted = muted)
+            }
+
+            override fun applyRoute(route: AudioRoute) {
+                state = state.copy(route = route)
+            }
+        }
+        val interact = {
+            Thread.sleep(1000)
+            frames()
+            tap()
+            frames()
+        }
+        captureForDevice(devices.first().first, deviceSpec, "${prefix}_$name", true, interact, darkMode, glass, fontScale) {
+            CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = store)
+        }
+    }
+
+    // ---- The contact grid's states in Fossify's order, the user's choice (2026-12-13): `review_top_a_<state>` ----
+
+    /**
+     * One state of the contact grid, as Now in Android's captureMultiDevice takes a screen on a device of its list: the
+     * device spec (the small phone), the font scale, the name, then the picture.
+     * https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureMultiDevice
+     */
+    private fun top(screenshotName: String, first: CallsState, fontScale: Float = 1f, deviceSpec: String = devices.first().second) =
+        newCall(screenshotName, first, fontScale = fontScale, deviceSpec = deviceSpec, prefix = "top_a")
+
+    private val joelleSim2 get() = joelleRinging.copy(connectionLabel = "Free", work = true, forwarded = true)
+    private val longRinging get() = call(1, CallPhase.RINGING, LONGEST, Calls.LONG_NUMBER, canReplyByText = true)
+    private val arabicActive get() = call(1, CallPhase.ACTIVE, ARABIC, Calls.ARABIC_NUMBER, connectedAgo = MINUTES)
+    private val strangerRinging get() = call(1, CallPhase.RINGING, null, STRANGER, canReplyByText = true)
+    private val joelleHeld get() = call(1, CallPhase.HOLDING, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)
+
+    // Each test calls top() (captureMultiDevice's steps, above) for one state.
+    @Test fun topAIncoming() = top("incoming", one(joelleRinging))
+    @Test fun topAIncomingNumber() = top("incoming_number", one(strangerRinging))
+    @Test fun topAIncomingSim2() = top("incoming_sim2_work_forwarded", one(joelleSim2))
+    @Test fun topAActive() = top("active", one(joelleActive))
+    @Test fun topAOnHold() = top("on_hold", one(joelleHeld))
+    @Test fun topALongName() = top("long_name", one(longRinging))
+    @Test fun topAArabic() = top("arabic_name", one(arabicActive))
+    @Test fun topAFont200() = top("font200", one(joelleSim2), fontScale = 2f)
+    @Test fun topASmallScreen() = top("small_screen", one(joelleSim2), deviceSpec = "w360dp-h560dp-xhdpi")
+
+    private val joelleRinging get() = call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER, canReplyByText = true)
+
+    @Test
+    fun newIncoming() = newCall("incoming", one(joelleRinging))
+
+    @Test
+    fun newIncomingNumber() = newCall("incoming_number", one(call(1, CallPhase.RINGING, null, STRANGER, canReplyByText = true)))
+
+    // Ringing on the second SIM (TopRow's "Incoming via", the SIM's name in the primary colour), a work call forwarded
+    // to this phone (BottomRow's work and forward icons).
+    @Test
+    fun newIncomingSim2() = newCall(
+        "incoming_sim2_work_forwarded",
+        one(joelleRinging.copy(connectionLabel = "Free", work = true, forwarded = true))
+    )
+
+    @Test
+    fun newDialing() = newCall("dialing", one(call(1, CallPhase.DIALING, SOFIA, SOFIA_NUMBER).copy(outgoing = true)))
+
+    @Test
+    fun newActive() = newCall("active", one(joelleActive))
+
+    @Test
+    fun newActiveMutedSpeaker() = newCall(
+        "active_muted_speaker",
+        one(joelleActive).copy(muted = true, route = earAndSpeaker.last())
+    )
+
+    @Test
+    fun newOnHold() = newCall("on_hold", one(call(1, CallPhase.HOLDING, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES)))
+
+    @Test
+    fun newKeypad() = newCall("keypad", one(joelleActive), keypad = true)
+
+    // Pasted into the keypad's field through Android's own Paste (TextView's onTextContextMenuItem, as the text toolbar
+    // calls it): its digits go out as tones one after the other, the line under the field saying how far.
+    @Test
+    fun newKeypadPasted() {
+        telecomCall()
+        newCall("keypad_pasted", one(joelleActive), keypad = true) {
+            val clipboard = compose.activity.getSystemService(android.content.ClipboardManager::class.java)
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("code", "1234,5678#"))
+            val field = digitsField(compose.activity.window.decorView)!!
+            field.onTextContextMenuItem(android.R.id.paste)
+            // Three tones in: 150 ms each, 200 ms apart.
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(900))
+            frames()
+        }
+    }
+
+    private fun digitsField(view: android.view.View): com.yaz.dialer.feature.dialpad.DigitsEditText? {
+        if (view is com.yaz.dialer.feature.dialpad.DigitsEditText) return view
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) digitsField(view.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
+    // A second call held behind: the on hold banner at the top, Swap and Merge in the grid.
+    @Test
+    fun newTwoCalls() = newCall(
+        "two_calls",
+        CallsState(
+            calls = listOf(
+                call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES, canMerge = true),
+                call(2, CallPhase.HOLDING, SOFIA, SOFIA_NUMBER, connectedAgo = MINUTES)
+            ),
+            route = earAndSpeaker.first(), routes = earAndSpeaker
+        )
+    )
+
+    @Test
+    fun newConference() = newCall(
+        "conference",
+        one(
+            call(1, CallPhase.ACTIVE, null, "Conference", connectedAgo = MINUTES).copy(
+                isConference = true,
+                participants = listOf(
+                    Participant(11, JOELLE, canSplit = true, canHangUp = true),
+                    Participant(12, SOFIA, canSplit = true, canHangUp = true),
+                    Participant(13, KENJI, canSplit = true, canHangUp = true)
+                )
+            )
+        )
+    )
+
+    // A window under 580 dp high: the grid's small sizes (48 dp buttons in 76 dp cells).
+    @Test
+    fun newSmallScreen() = newCall("small_screen", one(joelleActive), deviceSpec = "w360dp-h560dp-xhdpi")
+
+    @Test
+    fun newFont200() = newCall("font200", one(joelleActive), fontScale = 2f)
+
+    @Test
+    fun newNight() = newCall("active", one(joelleActive), darkMode = true)
+
+    // Glass effects off: the stock Material You components.
+    @Test
+    fun newActivePlain() = newCall("active_plain", one(joelleActive), glass = false)
+
+    @Test
+    fun newIncomingPlain() = newCall("incoming_plain", one(joelleRinging), glass = false)
+
+    @Test
+    fun newKeypadPlain() = newCall("keypad_plain", one(joelleActive), keypad = true, glass = false)
+
+    @Test
+    fun newNightPlain() = newCall("active_plain", one(joelleActive), darkMode = true, glass = false)
 
     @Test
     fun callVideoCameraOff() = callScreen("call_video_camera_off", one(call(1, CallPhase.ACTIVE, SOFIA, SOFIA_NUMBER, connectedAgo = MINUTES, video = true))) {
@@ -808,6 +1002,9 @@ class ReviewScreenshotTest : ScreenshotBase() {
         const val JOELLE_NUMBER = "+33698765432"
         const val SOFIA = "Sofia Rossi"
         const val SOFIA_NUMBER = "+393331234567"
+        const val STRANGER = "+33611223344"
+        const val LONGEST = "Marie-Christine Delacroix-Beaumont de la Tour-d'Auvergne"
+        const val ARABIC = "يوسف بن علي"
         const val KENJI = "Kenji Watanabe"
     }
 }

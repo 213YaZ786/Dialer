@@ -79,7 +79,12 @@ data class CallInfo(
     /** Answered here, the other side's line not yet connected: shown as "Connecting", not as ringing. */
     val connecting: Boolean = false,
     /** The digits after a wait ";" of the number dialled, held by Telecom until the user sends them or not; null when none wait. */
-    val postDialWait: String? = null
+    val postDialWait: String? = null,
+    /**
+     * What the call goes over, in words: the line's status hint (a Wi-Fi network's name), else the SIM's label when
+     * more than one account can call (CallCardPresenter's getConnectionLabel); null when there is nothing to say.
+     */
+    val connectionLabel: String? = null
 ) {
     /** What the screen shows big: the name, else the number. */
     val title: String get() = name?.takeIf { it.isNotBlank() } ?: number
@@ -755,6 +760,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             video = android.telecom.VideoProfile.isVideo(details.videoState) && call.videoCall != null,
             connecting = connecting,
             postDialWait = postDialWaits[id],
+            connectionLabel = getConnectionLabel(details),
             subId = details.accountHandle?.let { handle ->
                 runCatching { context.getSystemService(android.telephony.TelephonyManager::class.java).getSubscriptionId(handle) }.getOrNull()
             } ?: -1,
@@ -800,6 +806,51 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             val label = runCatching { telecom.getPhoneAccount(handle)?.label?.toString() }.getOrNull()
             SimChoice(handle, label?.takeIf { it.isNotBlank() } ?: "SIM ${index + 1}")
         }
+    }
+
+    /**
+     * What the call goes over, as LineageOS InCallUI's CallCardPresenter#getConnectionLabel reads it (Apache-2.0, The
+     * Android Open Source Project): nothing without READ_PHONE_STATE; the line's status hint when it has a label; else
+     * the call provider's label (DialerCall#getCallProviderLabel: its phone account's label, only when more than one
+     * account can call, getPhoneAccount the account of the call's handle).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallCardPresenter.java#getConnectionLabel
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#getCallProviderLabel
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#getPhoneAccount
+     * not ported: hasOutgoingGatewayCall, getGatewayInfo (an outgoing gateway provider's app label: no gateway app
+     * places calls through this dialer), the callProviderLabel cache (CallInfo is rebuilt at each change, the label read
+     * again), LogUtil (the app logs nothing of a call)
+     */
+    private fun getConnectionLabel(details: Call.Details): String? {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_PHONE_STATE)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+        val statusHints = details.statusHints
+        if (statusHints != null && !statusHints.label.isNullOrEmpty()) {
+            return statusHints.label.toString()
+        }
+        return getCallProviderLabel(details).ifEmpty { null }
+    }
+
+    private fun getCallProviderLabel(details: Call.Details): String {
+        var callProviderLabel: String? = null
+        val account = getPhoneAccount(details)
+        if (account != null && !account.label.isNullOrEmpty()) {
+            val callCapableAccounts = runCatching { context.getSystemService(TelecomManager::class.java)?.callCapablePhoneAccounts }.getOrNull()
+            if (callCapableAccounts != null && callCapableAccounts.size > 1) {
+                callProviderLabel = account.label.toString()
+            }
+        }
+        if (callProviderLabel == null) {
+            callProviderLabel = ""
+        }
+        return callProviderLabel
+    }
+
+    private fun getPhoneAccount(details: Call.Details): android.telecom.PhoneAccount? {
+        val accountHandle = details.accountHandle ?: return null
+        return runCatching { context.getSystemService(TelecomManager::class.java)?.getPhoneAccount(accountHandle) }.getOrNull()
     }
 
     /** The country of the network, else of the phone's language, to format numbers the local way. */
