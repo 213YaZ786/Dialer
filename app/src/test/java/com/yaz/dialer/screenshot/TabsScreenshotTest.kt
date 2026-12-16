@@ -86,24 +86,30 @@ class TabsScreenshotTest : ScreenshotBase() {
         else capture(name, interact = shown, window = window, plain = plain, held = true, body = body)
     }
 
-    // The loader runs off the main thread: with the clock held, frames are laid out one by one until the contacts list
-    // (the vertical list holding "Create new contact") counts the add row and every person, its CollectionInfo, as
-    // Compose's lazy lists tell their count to accessibility services.
+    // The loader runs off the main thread (ContactsScreen's produceState on Dispatchers.IO). With the clock held, the
+    // content set for a picture after another on the same activity is composed only at the next frame: until then the
+    // semantics are the previous picture's, its list already counted. So one frame, the loader's work waited for, then
+    // frames laid out one by one (framesUntil, as swapMidpoint) until the contacts list (the vertical list holding
+    // "Create new contact"), not the previous picture's, counts the add row and every person, its CollectionInfo, as
+    // Compose's lazy lists tell their count to accessibility services, and shows a person, Bob.
     // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyList.kt
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#swapMidpoint
     private fun listed(rows: Int) {
-        val list = hasScrollToIndexAction() and hasAnyDescendant(hasText("Create new contact"))
-        val end = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < end) {
-            val counted = compose.onAllNodes(list).fetchSemanticsNodes().any {
-                it.config.getOrNull(SemanticsProperties.CollectionInfo)?.let { info -> info.rowCount == rows && info.columnCount == 1 } == true
+        val list = hasScrollToIndexAction() and hasAnyDescendant(hasText("Create new contact")) and hasAnyDescendant(hasText("Bob"))
+        frames(1)
+        offMainDone("The contacts tab's loader")
+        framesUntil("The contacts list with its $rows rows and Bob") {
+            val counted = compose.onAllNodes(list).fetchSemanticsNodes().firstOrNull {
+                it.id != shownList &&
+                    it.config.getOrNull(SemanticsProperties.CollectionInfo)?.let { info -> info.rowCount == rows && info.columnCount == 1 } == true
             }
-            if (counted) break
-            Thread.sleep(5)
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            counted?.let { shownList = it.id } != null
         }
         frames(5)
     }
+
+    // The contacts list the last picture showed, by its semantics id.
+    private var shownList: Int? = null
 
     // A call going on, laid in CallStore's state as its publish() lays Telecom's calls (the private _state set by
     // reflection: the JVM has no Telecom), so the header shows the island where the tab's name goes.

@@ -46,7 +46,16 @@ class NumberScreenshotTest : ScreenshotBase() {
         val body: @androidx.compose.runtime.Composable () -> Unit = {
             NumberScreen(number = number, onBack = {}, onDial = {}, everyCall = log, contacts = Calls.people)
         }
-        if (edge) captureEdge(name, interact = interact, held = true, body = body) else capture(name, plain = plain, held = true, body = body)
+        // The page's place line (worked out on Dispatchers.Default) and its contact's colour and photo (Dispatchers.IO)
+        // waited for before the settle that draws them (ScreenshotBase's offMainDone), as swapMidpoint waits before its
+        // frames. No frame and no node asked here: either idles the main looper or moves the clock, and the pictures
+        // were recorded without.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#swapMidpoint
+        val shown = {
+            offMainDone("The number page's place, colour and photo")
+            interact()
+        }
+        if (edge) captureEdge(name, interact = shown, held = true, body = body) else capture(name, interact = shown, plain = plain, held = true, body = body)
     }
 
     // The page scrolled to its end, so the history's rows show. The page is a lazy list whose last items are not composed

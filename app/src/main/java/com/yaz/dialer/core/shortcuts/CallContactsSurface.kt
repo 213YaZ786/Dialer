@@ -33,7 +33,7 @@ internal fun CallContactsSurface(content: @Composable () -> Unit) {
 
     DialerTheme(darkTheme = dark, pureBlack = settings.pureBlack, textScale = settings.textScale) {
         // Quiet glass, as SMS's AppSurface: the long press menu's pane (dialogGlass) for every pane (the user, 2026-11-01).
-        val look = rememberGlassLook(MaterialTheme.colorScheme, settings.glass, quiet = true)
+        val look = rememberGlassLook(MaterialTheme.colorScheme, settings.glass, quiet = true, liquidZones = true)
         // Text and icons take the theme's colour in every window: without it
         // Compose draws them black, unreadable on a dark ground.
         CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {

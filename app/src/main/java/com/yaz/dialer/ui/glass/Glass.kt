@@ -68,16 +68,18 @@ class GlassLook(
      * (Apache-2.0), https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/destinations/DialogContent.kt
      * (the user, 2026-11-06: too opaque, no liquid inside).
      */
-    val quiet: Boolean = false
+    val quiet: Boolean = false,
+    /** With [quiet], the zones keep GlassZone's own shader (the ground bent at their edge) under quietFill instead of one flat tint. */
+    val liquidZones: Boolean = false
 )
 
 val LocalGlass = staticCompositionLocalOf<GlassLook?> { null }
 
 /** The glass for [scheme], or null when [enabled] is false. */
 @Composable
-fun rememberGlassLook(scheme: ColorScheme, enabled: Boolean, quiet: Boolean = false): GlassLook? =
-    remember(scheme, enabled, quiet) {
-        if (enabled) glassLookOf(scheme, quiet) else null
+fun rememberGlassLook(scheme: ColorScheme, enabled: Boolean, quiet: Boolean = false, liquidZones: Boolean = false): GlassLook? =
+    remember(scheme, enabled, quiet, liquidZones) {
+        if (enabled) glassLookOf(scheme, quiet, liquidZones) else null
     }
 
 /**
@@ -85,7 +87,7 @@ fun rememberGlassLook(scheme: ColorScheme, enabled: Boolean, quiet: Boolean = fa
  * The body of rememberGlassLook moved out of remember, which wraps a plain factory as in
  * Jetpack Compose's state guide (https://developer.android.com/develop/ui/compose/state).
  */
-fun glassLookOf(scheme: ColorScheme, quiet: Boolean = false): GlassLook {
+fun glassLookOf(scheme: ColorScheme, quiet: Boolean = false, liquidZones: Boolean = false): GlassLook {
     val dark = scheme.background.luminance() < 0.5f
     // Quiet: DialogContent's containerColor, Kyant0/AndroidLiquidGlass (Apache-2.0),
     // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/destinations/DialogContent.kt
@@ -109,13 +111,15 @@ fun glassLookOf(scheme: ColorScheme, quiet: Boolean = false): GlassLook {
             Halo(0.80f, 0.95f, 0.40f, scheme.primary.copy(alpha = 0.22f))
         ),
         // Clear enough for the light behind to show through, as polished glass.
-        zoneTint = if (quiet) quietZone else if (dark) scheme.surfaceContainerLow.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.32f),
+        // Liquid zones: the floating panes' clear tint, laid by GlassZone's shader over the bent ground.
+        zoneTint = if (quiet && liquidZones) quietFill else if (quiet) quietZone else if (dark) scheme.surfaceContainerLow.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.32f),
         floatTint = if (quiet) quietFill else if (dark) scheme.surfaceContainerLow.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.42f),
         // By night a deep wash of the accent, so what sits on it reads light as all the night's text.
         // By day as clear as the floating glass (0.70 gave a flat disc, the send button, 2026-10-17),
         // so a chosen or prominent pane stays glass.
         accentTint = if (dark) scheme.primary.copy(alpha = 0.30f) else scheme.primaryContainer.copy(alpha = 0.42f),
-        quiet = quiet
+        quiet = quiet,
+        liquidZones = liquidZones
     )
 }
 

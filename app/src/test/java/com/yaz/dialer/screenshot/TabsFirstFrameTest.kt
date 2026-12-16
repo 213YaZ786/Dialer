@@ -64,7 +64,7 @@ class TabsFirstFrameTest : ScreenshotBase() {
         compose.activity.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 DialerTheme(darkTheme = false, dynamicColor = false) {
-                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true, liquidZones = true)
                     CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                             MainTabs(onOpenSettings = {}, onOpenNumber = {}, onShowNumber = { _, _ -> }, shownCalls = log, contacts = Calls.people)

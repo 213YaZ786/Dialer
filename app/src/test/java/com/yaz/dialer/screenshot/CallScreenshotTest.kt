@@ -78,8 +78,8 @@ import java.io.FileNotFoundException
  * Calls' people, and one person whose poster was chosen in Contacts (a gradient photo, no face).
  * Written as Frontr's SettingsScreenshotTest draws the real screen
  * https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest
- * The clock is held: the ringing, the dialing waves and the hold's breath never rest. Each picture waits a second of
- * real time before it is taken, so the work done off the main thread (the caller's place, the poster's photo) lands.
+ * The clock is held: the ringing, the dialing waves and the hold's breath never rest. Each picture waits for the work
+ * done off the main thread (the caller's place, the poster's photo) to land before it is taken (settled).
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -154,7 +154,7 @@ class CallScreenshotTest : ScreenshotBase() {
     private fun calls(vararg calls: CallInfo) = CallsState(calls = calls.toList(), route = routes.first(), routes = routes)
 
     // Every variant of ScreenshotBase (phone and tablet, by day and by night, 200 % and 360 dp), the clock held.
-    private fun screen(name: String, state: CallsState, keypad: Boolean = false, window: Boolean = false, wait: Long = 1000, tap: () -> Unit = {}) {
+    private fun screen(name: String, state: CallsState, keypad: Boolean = false, window: Boolean = false, tap: () -> Unit = {}) {
         val actions: CallStore = GlobalContext.get().get()
         val body: @Composable () -> Unit = {
             CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = actions)
@@ -162,8 +162,7 @@ class CallScreenshotTest : ScreenshotBase() {
         // The work off the main thread first (the caller's place, the poster's photo), then the tap, then frames laid
         // out one by one, so what arrived and what opened are drawn.
         val interact = {
-            Thread.sleep(wait)
-            frames()
+            settled()
             tap()
             frames()
         }
@@ -176,12 +175,21 @@ class CallScreenshotTest : ScreenshotBase() {
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/ScreenshotBase.kt#captureEdge
     private fun edge(name: String, state: CallsState, keypad: Boolean = false) {
         val actions: CallStore = GlobalContext.get().get()
-        captureEdge(name, interact = {
-            Thread.sleep(1000)
-            frames()
-        }, held = true) {
+        captureEdge(name, interact = ::settled, held = true) {
             CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = actions)
         }
+    }
+
+    // A picture set after another on the same activity is composed at the next frame only, the clock held: its photo
+    // and place start loading then. So one frame, the work off the main thread waited for (the photo decoded on
+    // Dispatchers.IO and the place worked out on Dispatchers.Default leave no node to wait for: ScreenshotBase's
+    // offMainDone), then the frames left of the thirty, the clock where the pictures were recorded, as swapMidpoint
+    // waits before its frames.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#swapMidpoint
+    private fun settled() {
+        frames(1)
+        offMainDone("The call's photo and place")
+        frames(29)
     }
 
     private fun tap(label: String) = compose.onNodeWithContentDescription(label).performClick()
@@ -285,9 +293,9 @@ class CallScreenshotTest : ScreenshotBase() {
         )
     )
 
-    // The poster's photo is decoded off the main thread at each picture: two seconds for it.
+    // The poster's photo is decoded off the main thread at each picture (settled waits for it).
     @Test
-    fun poster() = screen("call_poster", calls(call(1, CallPhase.RINGING, POSTER, POSTER_NUMBER, canReplyByText = true)), wait = 2000)
+    fun poster() = screen("call_poster", calls(call(1, CallPhase.RINGING, POSTER, POSTER_NUMBER, canReplyByText = true)))
 
     @Test
     fun video() = screen("call_video", calls(call(1, CallPhase.ACTIVE, KENJI, KENJI_NUMBER, connectedAgo = MINUTES, video = true)))
@@ -352,7 +360,7 @@ class CallScreenshotTest : ScreenshotBase() {
         compose.activity.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 DialerTheme(darkTheme = false, dynamicColor = false) {
-                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true, liquidZones = true)
                     CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                             CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = actions)

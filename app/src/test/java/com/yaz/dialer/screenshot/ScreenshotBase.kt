@@ -1,5 +1,6 @@
 package com.yaz.dialer.screenshot
 
+import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,7 +33,9 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
+import kotlinx.coroutines.Dispatchers
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.TimeZone
 import com.yaz.dialer.core.shortcuts.awaitShortcutWork
@@ -123,7 +126,7 @@ abstract class ScreenshotBase {
     private fun Frame(night: Boolean, plain: Boolean, picture: Int, body: @Composable () -> Unit) {
         CompositionLocalProvider(LocalInspectionMode provides true) {
             DialerTheme(darkTheme = night, dynamicColor = false) {
-                val look = rememberGlassLook(MaterialTheme.colorScheme, !plain, quiet = true)
+                val look = rememberGlassLook(MaterialTheme.colorScheme, !plain, quiet = true, liquidZones = true)
                 CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                     key(picture) {
                         Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
@@ -210,5 +213,51 @@ abstract class ScreenshotBase {
 
     private fun settle(held: Boolean) {
         if (held) compose.mainClock.advanceTimeBy(500L) else compose.waitForIdle()
+    }
+
+    // The clock held, frames laid out one by one while what the picture must show is absent, as swapMidpoint waits for
+    // its keys ("Hide"), the main looper idled between them so a result handed to it lands; bounded by [limit] frames,
+    // past which the test fails naming [what].
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#swapMidpoint
+    // not ported: setContent, captureRoboImage, assertExists, assertCountEquals (swapMidpoint's own picture and checks)
+    protected fun framesUntil(what: String, limit: Int = 600, present: () -> Boolean) {
+        var frames = 0
+        while (!present()) {
+            check(frames++ < limit) { "$what never appeared in $limit frames" }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+    }
+
+    // The work a page starts off the main thread (a photo read and decoded on Dispatchers.IO, a place worked out on
+    // Dispatchers.Default) leaves no node to wait for. Both dispatchers run on kotlinx's one CoroutineScheduler, whose
+    // toString tells what it holds: the blocking tasks not yet finished, the CPUs acquired by running tasks, the two
+    // global queues. It is asked until it holds nothing: each result is then posted to the main looper, which the next
+    // frames or settle run, in the order the pictures were recorded with (the looper is not idled here, the test clock
+    // does not move). Bounded by [limitMillis] of real time, past which the test fails naming [what].
+    // https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/1.10.2/kotlinx-coroutines-core/jvm/src/scheduling/CoroutineScheduler.kt#toString
+    // not ported: the worker states and running workers queues (a task queued is in the queues, a task running holds
+    // a CPU or is a blocking task), Pool Size, created workers
+    protected fun offMainDone(what: String, limitMillis: Long = 30_000) {
+        val end = System.currentTimeMillis() + limitMillis
+        while (true) {
+            val state = coroutineScheduler.toString()
+            val busy = listOf("blocking tasks = ", "CPUs acquired = ", "global CPU queue size = ", "global blocking queue size = ").any { counter ->
+                Regex(Regex.escape(counter) + "(\\d+)").find(state)?.groupValues?.get(1)?.toInt() != 0
+            }
+            if (!busy) return
+            check(System.currentTimeMillis() < end) { "$what never ended off the main thread in ${limitMillis / 1000} s: $state" }
+            Thread.onSpinWait()
+        }
+    }
+
+    // Dispatchers.Default is kotlinx's DefaultScheduler, a SchedulerCoroutineDispatcher holding its scheduler in the
+    // private coroutineScheduler (Dispatchers.IO hands its tasks to the same one).
+    // https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/1.10.2/kotlinx-coroutines-core/jvm/src/scheduling/CoroutineScheduler.kt#CoroutineScheduler
+    private val coroutineScheduler: Any by lazy {
+        var type: Class<*>? = Dispatchers.Default.javaClass
+        while (type != null && type.declaredFields.none { it.name == "coroutineScheduler" }) type = type.superclass
+        checkNotNull(type) { "Dispatchers.Default holds no coroutineScheduler" }
+            .getDeclaredField("coroutineScheduler").apply { isAccessible = true }.get(Dispatchers.Default)!!
     }
 }

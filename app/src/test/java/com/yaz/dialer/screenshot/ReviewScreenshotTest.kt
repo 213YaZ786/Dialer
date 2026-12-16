@@ -176,7 +176,7 @@ class ReviewScreenshotTest : ScreenshotBase() {
                 // MainActivity's DialerSurface: DialerTheme, the quiet glass look (none with glass off), the ground
                 // (ScreenshotBase's Frame).
                 DialerTheme(darkTheme = darkMode, dynamicColor = false) {
-                    val look = rememberGlassLook(MaterialTheme.colorScheme, glass, quiet = true)
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, glass, quiet = true, liquidZones = true)
                     CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                             body()
@@ -1078,7 +1078,7 @@ class ReviewScreenshotTest : ScreenshotBase() {
         compose.activity.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 DialerTheme(darkTheme = false, dynamicColor = false) {
-                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true, liquidZones = true)
                     CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                             CallScreen(state = state, keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = store)
