@@ -50,7 +50,8 @@ class DialerInCallService : InCallService(), KoinComponent, CallStore.Controls {
 
     override fun onCreate() {
         super.onCreate()
-        notifier = CallNotifier(this)
+        // The notification built again once the caller's photo and reference are looked up.
+        notifier = CallNotifier(this) { show(store.state.value, store.screenShown.value) }
         store.controls = this
         flip = FlipToSilence(this) { store.silence() }
         announcer = CallerAnnouncer(this)
@@ -69,6 +70,7 @@ class DialerInCallService : InCallService(), KoinComponent, CallStore.Controls {
     override fun onDestroy() {
         flip.stop()
         announcer.release()
+        notifier.clearCache()
         bypass.stop()
         if (store.controls === this) store.controls = null
         scope.cancel()

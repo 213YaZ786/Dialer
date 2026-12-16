@@ -26,6 +26,7 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.provider.CallLog.Calls
+import android.provider.ContactsContract.Contacts
 import android.provider.ContactsContract.PhoneLookup
 import android.telephony.PhoneNumberUtils
 import android.text.TextUtils
@@ -176,14 +177,23 @@ class CallLogNotificationsQueryHelper internal constructor(
         }.getOrNull()
     }
 
-    // ContactInfoHelper#createPhoneLookupContactInfo, for the columns the notice uses.
+    // ContactInfoHelper#createPhoneLookupContactInfo, for the columns the notice and the call's notification use: its
+    // lookupUri from the contact's id and lookup key, its userType as ContactsUtils#determineUserType gives it for a
+    // contact id with no directory (work when Android's contacts say the id is the work profile's).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumbercache/ContactInfoHelper.java#createPhoneLookupContactInfo
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/contacts/common/ContactsUtils.java#determineUserType
+    // not ported: determineUserType's directoryId branch (PhoneLookup gives no directory here)
     private fun createPhoneLookupContactInfo(phoneLookupCursor: Cursor, lookupKey: String?): ContactInfo {
         val info = ContactInfo()
+        val contactId = phoneLookupCursor.getLong(PERSON_ID)
         info.lookupKey = lookupKey
+        info.lookupUri = runCatching { Contacts.getLookupUri(contactId, lookupKey) }.getOrNull()
         info.name = phoneLookupCursor.getString(0)
         info.number = phoneLookupCursor.getString(3)
         info.photoUri = phoneLookupCursor.getString(1)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         info.formattedNumber = null
+        info.userType =
+            if (contactId != 0L && Contacts.isEnterpriseContactId(contactId)) ContactInfo.USER_TYPE_WORK else ContactInfo.USER_TYPE_CURRENT
         return info
     }
 
@@ -312,7 +322,11 @@ class CallLogNotificationsQueryHelper internal constructor(
             PhoneLookup.PHOTO_URI,
             PhoneLookup.LOOKUP_KEY,
             PhoneLookup.NUMBER,
+            PhoneLookup.CONTACT_ID,
         )
+
+        // PhoneQuery.PERSON_ID, the contact's id, last here so the columns above keep their places.
+        private const val PERSON_ID = 4
 
         /** Returns an instance of [CallLogNotificationsQueryHelper]. */
         fun getInstance(context: Context): CallLogNotificationsQueryHelper {
@@ -431,14 +445,20 @@ class CallLogNotificationsQueryHelper internal constructor(
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumbercache/ContactInfoHelper.java#createPhoneLookupContactInfo
  */
 class ContactInfo {
+    var lookupUri: Uri? = null
     var lookupKey: String? = null
     var name: String? = null
     var number: String? = null
     var formattedNumber: String? = null
     var normalizedNumber: String? = null
     var photoUri: Uri? = null
+    var userType: Long = USER_TYPE_CURRENT
 
     companion object {
         val EMPTY = ContactInfo()
+
+        // ContactsUtils' USER_TYPE_CURRENT and USER_TYPE_WORK.
+        const val USER_TYPE_CURRENT = 0L
+        const val USER_TYPE_WORK = 1L
     }
 }
