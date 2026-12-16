@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -424,7 +425,15 @@ private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?
                     .pointerInput(Unit) { detectTapGestures(onLongPress = { menu.open() }) }
                     .padding(horizontal = ItemLeadingSpace, vertical = 12.dp)
             ) {
-                KindBadge(call.kind, size = 32.dp)
+                // An encrypted call carries its lock on the kind's glyph, as a Recents card puts it on its face: the
+                // glyph in a Box, CallFaceMark at its bottom end, 2 dp out.
+                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#CallLine
+                // not ported: CallLine's name, bold if unread, call button and menu (the history row keeps its own)
+                // not ported: CallFaceMark (called as it is)
+                Box {
+                    KindBadge(call.kind, size = 32.dp)
+                    if (call.encrypted) CallFaceMark(AppIcons.Lock, "End-to-end encrypted", Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
+                }
                 // The kind and the date each wrap whole on the lines they need (the kit's WholeText, as Frontr's
                 // folder rows let their name wrap), never cut inside a word.
                 // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen

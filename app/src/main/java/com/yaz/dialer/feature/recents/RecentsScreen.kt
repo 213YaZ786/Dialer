@@ -609,6 +609,13 @@ private fun CallLine(
                     }
                     if (contact == null) {
                         add(PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, call.number) })
+                    } else if (contact.contactId > 0) {
+                        // A saved person opens in Contacts (one job each), Favorites' item as it is; a private person
+                        // (PrivateNames.CONTACT_ID, -2) gets neither item.
+                        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/favorites/FavoritesScreen.kt#FavoriteTile
+                        // not ported: FavoriteTile's tile and its Call, Send a message, Calls items (Recents has its own)
+                        // not ported: NumberActions.openContact (the kit's, called as it is)
+                        add(PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, contact.contactId) })
                     }
                     if (NumberActions.canBlock(context)) {
                         add(PillItem(AppIcons.Block, "Block", PillMotion.WIGGLE, danger = true) { confirmBlock = true })

@@ -41,8 +41,15 @@ class NumberScreenshotTest : ScreenshotBase() {
         )
     }
 
-    private fun page(name: String, number: String, plain: Boolean = false, edge: Boolean = false, interact: () -> Unit = {}) {
-        val log = Calls.log(compose.activity.packageName)
+    private fun page(
+        name: String,
+        number: String,
+        plain: Boolean = false,
+        edge: Boolean = false,
+        calls: (List<com.yaz.dialer.core.calllog.CallEntry>) -> List<com.yaz.dialer.core.calllog.CallEntry> = { it },
+        interact: () -> Unit = {}
+    ) {
+        val log = calls(Calls.log(compose.activity.packageName))
         val body: @androidx.compose.runtime.Composable () -> Unit = {
             NumberScreen(number = number, onBack = {}, onDial = {}, everyCall = log, contacts = Calls.people)
         }
@@ -82,6 +89,17 @@ class NumberScreenshotTest : ScreenshotBase() {
     // The longest name's history at 200 % and on a 360 dp phone: each kind and date whole, the dates in one column.
     @Test
     fun longestHistoryEdge() = page("number_long_history", Calls.LONG_NUMBER, edge = true, interact = ::toHistory)
+
+    // The history with an encrypted call (requests.md point 65): the latest call of the longest name over the messaging
+    // app's encrypted line, its row's glyph carrying the lock a Recents card puts on its face. The history page as
+    // longestHistoryEdge draws it, scrolled by toHistory, on the phone and tablet by day and night.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/NumberScreenshotTest.kt#longestHistoryEdge
+    @Test
+    fun encryptedHistory() = page(
+        "number_encrypted_history", Calls.LONG_NUMBER,
+        calls = { log -> log.map { if (it.id == 1L) it.copy(encrypted = true) else it } },
+        interact = ::toHistory
+    )
 
     @Test
     fun arabic() = page("number_arabic", Calls.ARABIC_NUMBER)
