@@ -388,7 +388,7 @@ fun CallScreen(
         ) {
         CompositionLocalProvider(LocalMenuPane provides menuPane) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(DragHandleVerticalPadding))
         Box(Modifier.padding(horizontal = 12.dp).widthIn(max = 440.dp).fillMaxWidth()) {
             AnimatedContent(
                 targetState = livePanel.value,
@@ -1027,6 +1027,15 @@ internal fun elapsed(since: Long): String {
 
 /** The round photo of the call, the visual validated 2026-11-06: 168 dp. */
 private val CallFaceSize = 168.dp
+
+/**
+ * The room Material 3's bottom sheet keeps above its content: its drag handle's vertical padding,
+ * private in Material so restated here.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/SheetDefaults.kt#DragHandleVerticalPadding
+ * not ported: DragHandle (no handle: the panel does not drag), BottomSheetDefaults' other values,
+ * SheetState, BottomSheetAnimationSpec (not concerned).
+ */
+private val DragHandleVerticalPadding get() = 22.dp
 
 /**
  * The pop of the caller's face: when the other side picks up it grows once and settles back, moved out of Caller:
