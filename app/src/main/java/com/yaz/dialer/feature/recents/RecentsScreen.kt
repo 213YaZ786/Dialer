@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextDirection
 import com.yaz.dialer.core.call.Dialing
+import com.yaz.dialer.core.call.isVideoCallButtonVisible
+import com.yaz.dialer.core.call.placeVideoCall
 import com.yaz.dialer.core.calllog.CallGroup
 import com.yaz.dialer.core.calllog.CallGrouping
 import com.yaz.dialer.core.calllog.CallKind
@@ -752,6 +754,19 @@ private fun CallLine(
             }
         }
         val answerTint = customColors().answer.accent
+        // The row's video call button, asked of Telecom only when the menu opens: the group's video icon
+        // (getCallTypeIcons of getCallFeatures, as LastCallBubble shows it), its account, its voicemail type.
+        val videoCallButtonVisible = remember(menu.shown, call.id, group.calls) {
+            menu.shown && isVideoCallButtonVisible(
+                context,
+                call.number,
+                call.hidden,
+                isVideoShown = getCallTypeIcons(getCallFeatures(group.calls)).showVideo,
+                accountHandle = TelecomUtil.composePhoneAccountHandle(call.accountComponentName, call.accountId),
+                callLogCache = callLogCache,
+                isVoicemail = call.kind == CallKind.VOICEMAIL
+            )
+        }
         PillMenu(
             menu,
             buildList {
@@ -766,6 +781,17 @@ private fun CallLine(
                 }
                 if (!call.hidden) {
                     add(PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, answerTint) { callBack() })
+                    // The video call button of the model's row, after its call button: bindActionButtons' rule
+                    // (isVideoCallButtonVisible) asked when the menu opens, its onClick the video call intent
+                    // (placeVideoCall); without the call permission the number waits in the dialpad, as callBack.
+                    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogListItemViewHolder.java#bindActionButtons
+                    // not ported: bindActionButtons (isVideoCallButtonVisible's steps), its other buttons (this menu's own items)
+                    if (videoCallButtonVisible) {
+                        add(PillItem(AppIcons.Videocam, "Video call", PillMotion.BOUNCE) {
+                            haptics.firm()
+                            if (!placeVideoCall(context, call.number)) dial.open(call.number)
+                        })
+                    }
                     add(PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, call.number) })
                     add(PillItem(AppIcons.Copy, "Copy number", PillMotion.BOUNCE) { NumberActions.copy(context, call.number) })
                     // Edit number before call, right after Copy as the model's context menu adds it, for a number that
@@ -846,7 +872,7 @@ internal fun canEditBeforeCall(number: String, hidden: Boolean): Boolean =
  * PhoneNumberHelper's test of a number that can be called, its presentation and emptiness read as [hidden].
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumberutil/PhoneNumberHelper.java#canPlaceCallsTo
  */
-private fun canPlaceCallsTo(number: CharSequence, hidden: Boolean): Boolean =
+internal fun canPlaceCallsTo(number: CharSequence, hidden: Boolean): Boolean =
     !hidden && number.isNotEmpty() && !isLegacyUnknownNumbers(number)
 
 /** https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumberutil/PhoneNumberHelper.java#isSipNumber */

@@ -11,6 +11,7 @@ import android.telecom.TelecomManager
 import android.text.TextUtils
 import android.util.ArrayMap
 import androidx.core.content.ContextCompat
+import com.yaz.dialer.feature.dialpad.CallUtil
 
 /**
  * Keeps a cache of recently made queries to the Telecom process, so Recents' rows ask Telecom once per account: LineageOS
@@ -19,12 +20,14 @@ import androidx.core.content.ContextCompat
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/calllogcache/CallLogCache.java#getAccountLabel
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/calllogcache/CallLogCache.java#getAccountColor
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/calllogcache/CallLogCache.java#reset
- * not ported: isVoicemailNumber (Recents shows no voicemail line of its own), canRelyOnVideoPresence (the dialpad's
- * CallUtil reads the video calling availability), doesAccountSupportCallSubject (the dialpad's Call with a note asks
- * its account itself), hasCheckedForVideoAvailability, videoAvailability, phoneAccountCallWithNoteCache (theirs)
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/calllogcache/CallLogCache.java#canRelyOnVideoPresence
+ * not ported: isVoicemailNumber (Recents shows no voicemail line of its own), doesAccountSupportCallSubject (the
+ * dialpad's Call with a note asks its account itself), phoneAccountCallWithNoteCache (doesAccountSupportCallSubject's)
  */
 class CallLogCache(private val context: Context) {
 
+    private var hasCheckedForVideoAvailability = false
+    private var videoAvailability = 0
     private val phoneAccountLabelCache: MutableMap<PhoneAccountHandle?, String?> = ArrayMap()
     private val phoneAccountColorCache: MutableMap<PhoneAccountHandle?, Int> = ArrayMap()
 
@@ -32,6 +35,20 @@ class CallLogCache(private val context: Context) {
     fun reset() {
         phoneAccountLabelCache.clear()
         phoneAccountColorCache.clear()
+        hasCheckedForVideoAvailability = false
+        videoAvailability = 0
+    }
+
+    /**
+     * Returns `true` when the current sim supports checking video calling capabilities via the
+     * ContactsContract.CommonDataKinds.Phone.CARRIER_PRESENCE column.
+     */
+    fun canRelyOnVideoPresence(): Boolean {
+        if (!hasCheckedForVideoAvailability) {
+            videoAvailability = CallUtil.getVideoCallingAvailability(context)
+            hasCheckedForVideoAvailability = true
+        }
+        return (videoAvailability and CallUtil.VIDEO_CALLING_PRESENCE) != 0
     }
 
     /** Extract account label from PhoneAccount object. */

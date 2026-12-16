@@ -70,6 +70,10 @@ import com.yaz.dialer.core.dial.NumberActions
 import com.yaz.dialer.core.dial.Numbers
 import com.yaz.dialer.core.dial.T9
 import com.yaz.dialer.data.calllog.CallHistory
+import com.yaz.dialer.data.calllog.CallLogCache
+import com.yaz.dialer.data.calllog.TelecomUtil
+import com.yaz.dialer.core.call.isVideoCallButtonVisible
+import com.yaz.dialer.core.call.placeVideoCall
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.data.contacts.PhoneIndex
 import com.yaz.dialer.ui.component.ContactAvatar
@@ -119,6 +123,21 @@ fun NumberScreen(
     }
     val contact = remember(contacts, com.yaz.dialer.core.dial.PrivateNames.version.intValue, key) { if (hidden) null else PhoneIndex(contacts).find(key) }
     val shown = if (hidden) "Private number" else Numbers.format(context, number)
+
+    // Recents' video call rule for this number's calls: any of them a video call (getCallFeatures), the newest's account.
+    val callLogCache = remember { CallLogCache(context) }
+    val videoCallButtonVisible = remember(number, calls) {
+        val newest = calls.firstOrNull()
+        isVideoCallButtonVisible(
+            context,
+            number,
+            hidden,
+            isVideoShown = getCallTypeIcons(getCallFeatures(calls)).showVideo,
+            accountHandle = newest?.let { TelecomUtil.composePhoneAccountHandle(it.accountComponentName, it.accountId) },
+            callLogCache = callLogCache,
+            isVoicemail = newest?.kind == com.yaz.dialer.core.calllog.CallKind.VOICEMAIL
+        )
+    }
 
     var blocked by remember(number) { mutableStateOf(!hidden && NumberActions.isBlocked(context, number)) }
     var confirmBlock by remember { mutableStateOf(false) }
@@ -223,6 +242,17 @@ fun NumberScreen(
                             // not ported: onClick (as one listener for every footer view: each tile holds its own action)
                             // Then blocking.
                             extra = buildList {
+                                // First a video call, under Recents' rule (isVideoCallButtonVisible): the dialpad's
+                                // placeCall with the video state, through placeVideoCall; without the call permission
+                                // the number waits in the dialpad, in front, as onCall.
+                                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#placeCall
+                                // not ported: placeCall (placeVideoCall's), its position and onClose (the search's)
+                                if (videoCallButtonVisible) {
+                                    add(PersonActionSpec(AppIcons.Videocam, "Video call") {
+                                        haptics.firm()
+                                        if (!placeVideoCall(context, number)) onDial(number)
+                                    })
+                                }
                                 if (canEditBeforeCall(number, hidden)) {
                                     add(PersonActionSpec(AppIcons.Dialpad, "Edit before call") { onDial(number) })
                                 }

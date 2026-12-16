@@ -54,6 +54,9 @@ import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.Person
 import com.yaz.dialer.core.dial.T9
 import com.yaz.dialer.data.calllog.CallHistory
+import com.yaz.dialer.data.calllog.CallLogCache
+import com.yaz.dialer.core.call.isVideoCallButtonVisible
+import com.yaz.dialer.core.call.placeVideoCall
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.data.settings.SettingsStore
@@ -274,10 +277,23 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
             )
         }
     }
+    // A suggested contact's video call, after its voice call as SpeedDialFragment's onOverFlowMenuClicked adds its video
+    // module: Recents' rule asked when the menu opens (no call log row: the carrier presence alone), placed as a video
+    // call (placeVideoCall); without the call permission the number waits in the dialpad, as call().
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#onOverFlowMenuClicked
+    // not ported: onOverFlowMenuClicked's other modules (voice call, sms, divider, star, contact info: this menu's own items)
+    val callLogCache = remember { CallLogCache(context) }
+    val videoChannel = remember(menu.shown, number) {
+        menu.shown && isVideoCallButtonVisible(context, number, false, isVideoShown = false, accountHandle = null, callLogCache = callLogCache)
+    }
     PillMenu(
         menu,
         listOfNotNull(
             PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, customColors().answer.accent) { call() },
+            if (videoChannel) PillItem(AppIcons.Videocam, "Video call", PillMotion.BOUNCE) {
+                haptics.firm()
+                if (!placeVideoCall(context, number)) dial.open(number)
+            } else null,
             PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, number) },
             PillItem(AppIcons.Recents, "Calls", PillMotion.BOUNCE) { onOpen() },
             if (!known) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, number) } else null
@@ -361,10 +377,25 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit, m
                 WholeText(person.name, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             }
         }
+        // A favourite's video call, as SpeedDialUiItem's getDefaultVideoChannel: none when the number is not settled (a
+        // person of several numbers with no default, the model's null default channel); else Recents' rule asked when
+        // the menu opens (no call log row: the carrier presence alone), placed as a video call (placeVideoCall).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#onOverFlowMenuClicked
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/loader/SpeedDialUiItem.java#getDefaultVideoChannel
+        // not ported: getDefaultVideoChannel's channel list (the app keeps no default channel nor a video channel per number)
+        val callLogCache = remember { CallLogCache(context) }
+        val videoChannel = remember(menu.shown, person.numbers) {
+            menu.shown && person.numbers.size == 1 &&
+                isVideoCallButtonVisible(context, person.number, false, isVideoShown = false, accountHandle = null, callLogCache = callLogCache)
+        }
         PillMenu(
             menu,
-            listOf(
+            listOfNotNull(
                 PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, customColors().answer.accent) { call() },
+                if (videoChannel) PillItem(AppIcons.Videocam, "Video call", PillMotion.BOUNCE) {
+                    haptics.firm()
+                    if (!placeVideoCall(context, person.number)) dial.open(person.number)
+                } else null,
                 PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) },
                 PillItem(AppIcons.Recents, "Calls", PillMotion.BOUNCE) { onOpen() },
                 // Favourites are set in Contacts (one job each): the menu opens the person there.

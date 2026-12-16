@@ -48,6 +48,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.core.call.Dialing
+import com.yaz.dialer.core.call.isVideoCallButtonVisible
+import com.yaz.dialer.core.call.placeVideoCall
+import com.yaz.dialer.data.calllog.CallLogCache
 import com.yaz.dialer.core.dial.DialRequests
 import com.yaz.dialer.core.dial.NumberActions
 import com.yaz.dialer.core.dial.Numbers
@@ -535,10 +538,23 @@ internal fun PersonLine(contactViewHolder: ContactViewHolder, person: Person, sh
                     )
                 }
             }
+            // A video call after Call, as the Favorites tab's (SpeedDialUiItem's getDefaultVideoChannel: none for a
+            // person of several numbers; else Recents' rule asked when the menu opens, the carrier presence alone).
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/loader/SpeedDialUiItem.java#getDefaultVideoChannel
+            // not ported: getDefaultVideoChannel's channel list (the app keeps no default channel nor a video channel per number)
+            val callLogCache = remember { CallLogCache(context) }
+            val videoChannel = remember(menu.shown, person.numbers) {
+                menu.shown && person.numbers.size == 1 &&
+                    isVideoCallButtonVisible(context, person.number, false, isVideoShown = false, accountHandle = null, callLogCache = callLogCache)
+            }
             PillMenu(
                 menu,
                 listOfNotNull(
                     PillItem(AppIcons.Call, "Call", PillMotion.BOUNCE, customColors().answer.accent) { call() },
+                    if (videoChannel) PillItem(AppIcons.Videocam, "Video call", PillMotion.BOUNCE) {
+                        haptics.firm()
+                        if (!placeVideoCall(context, person.number)) dial.open(person.number)
+                    } else null,
                     PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) },
                     if (!saved) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, person.number) } else null,
                     if (saved) PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, person.id) } else null

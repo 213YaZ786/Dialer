@@ -955,11 +955,11 @@ class ReviewScreenshotTest : ScreenshotBase() {
 
     // ---- 4. A number's page ----
 
-    private fun page(name: String, number: String, tap: () -> Unit = {}) {
+    private fun page(name: String, number: String, everyCall: List<CallEntry>? = null, tap: () -> Unit = {}) {
         shadowOf(compose.activity.application).grantPermissions(
             Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG
         )
-        val calls = log
+        val calls = everyCall ?: log
         captureMultiDevice(name, interact = tap) {
             NumberScreen(number = number, onBack = {}, onDial = {}, everyCall = calls, contacts = Calls.people)
         }
@@ -997,6 +997,22 @@ class ReviewScreenshotTest : ScreenshotBase() {
 
     @Test
     fun numberSalesToggled() = page("number_sales_toggled", Calls.SALES_NUMBER) { tapText("Not a sales call") }
+
+    // Requests.md point 68: a video call offered where the rule allows it (LineageOS's bindActionButtons). The SIMs of
+    // twoSims, the first taking video calls; the calls over them (Calls.simLog), Valentina's a video call over the
+    // second, Telecom's default: the same connection service, so hasPlacedCarrierVideoCall holds.
+    @Test
+    fun videoEntryRecentsMenu() = twoSims(video = true) {
+        tabs("video_entry_recents_menu", TopDestination.RECENTS, calls = Calls.simLog()) {
+            // Her Recents card (its tap opens the details), not her favourite's tile of the next page.
+            longPressed("More", clickLabel("Details") and hasText("Valentina Ivanova", substring = true))
+                .performSemanticsAction(SemanticsActions.OnLongClick)
+            frames()
+        }
+    }
+
+    @Test
+    fun videoEntryNumber() = twoSims(video = true) { page("video_entry_number", "+79161234567", everyCall = Calls.simLog()) }
 
     // ---- 5. Settings ----
 
