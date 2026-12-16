@@ -819,6 +819,36 @@ class ReviewScreenshotTest : ScreenshotBase() {
         }).performClick()
     }
 
+    // Recents' third filter pill (requests.md point 67, LineageOS's FilterSpinnerHelper): the kit's MenuPill, known by
+    // its label and its collapsed state, then a type of its menu picked as a radio row.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/FilterSpinnerHelper.java#createTypeAdapter
+    private fun openFilterMenu() {
+        compose.onAllNodes(
+            hasContentDescription("More") and SemanticsMatcher("collapsed") {
+                it.config.getOrNull(SemanticsProperties.StateDescription) == "Collapsed"
+            }
+        ).onFirst().performClick()
+        frames()
+    }
+
+    private fun pickFilter(label: String) {
+        openFilterMenu()
+        compose.onAllNodes(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            .onFirst().performClick()
+        frames()
+    }
+
+    @Test
+    fun filterMoreMenu() = tabs("filter_more_menu", TopDestination.RECENTS) { openFilterMenu() }
+
+    @Test
+    fun filterOutgoing() = tabs("filter_outgoing", TopDestination.RECENTS) { pickFilter("Outgoing") }
+
+    @Test
+    fun filterEmpty() = tabs("filter_empty", TopDestination.RECENTS, calls = log.filter { it.kind != CallKind.BLOCKED }) {
+        pickFilter("Blocked")
+    }
+
     private fun recentsCardMenu() {
         longPressed("More", hasText("Incoming", substring = true)).performSemanticsAction(SemanticsActions.OnLongClick)
         frames()

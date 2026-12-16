@@ -1,6 +1,20 @@
 package com.yaz.dialer.feature.recents
 
 import android.Manifest
+import android.content.Context
+import android.telecom.PhoneAccountHandle
+import android.text.TextUtils
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import com.yaz.dialer.core.calllog.CallLogQueryHandler
+import com.yaz.dialer.data.calllog.PhoneAccountUtils
+import com.yaz.dialer.data.calllog.TelecomUtil
+import com.yaz.dialer.ui.component.DropdownMenuGroup
+import com.yaz.dialer.ui.component.DropdownMenuItemContent
+import com.yaz.dialer.ui.component.GlassMenu
+import com.yaz.dialer.ui.component.MenuPill
+import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -149,13 +163,17 @@ fun RecentsScreen(
     val entries = remember(everyCall, undo.hidden) { if (undo.hidden.isEmpty()) everyCall else everyCall.filter { it.id !in undo.hidden } }
     val loaded = calls != null
     val index = remember(contacts, com.yaz.dialer.core.dial.PrivateNames.version.intValue) { PhoneIndex(contacts) }
-    var missedOnly by rememberSaveable { mutableStateOf(false) }
-    val sections = remember(entries, missedOnly, query, index) {
+    // The filter's pair, as FilterSpinnerHelper's onItemSelected hands it to onFilterChanged: the account chosen (null
+    // for all accounts) and the call type (CALL_TYPE_ALL for all), both kept across a rotation.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/FilterSpinnerHelper.java#onItemSelected
+    var selectedAccount by rememberSaveable { mutableStateOf<PhoneAccountHandle?>(null) }
+    var selectedType by rememberSaveable { mutableStateOf(CallLogQueryHandler.CALL_TYPE_ALL) }
+    val sections = remember(entries, selectedType, selectedAccount, query, index) {
         val q = People.plain(query.trim())
         val digits = query.filter(Char::isDigit)
         CallGrouping.sections(
             entries.filter { call ->
-                (!missedOnly || call.kind == CallKind.MISSED) && (
+                CallLogQueryHandler.fetchCalls(call, selectedType, selectedAccount?.componentName?.flattenToString(), selectedAccount?.id) && (
                     q.isEmpty() ||
                         (digits.length >= 2 && call.key.contains(digits)) ||
                         People.plain(index.find(call.key)?.name ?: call.cachedName.orEmpty()).let { name ->
@@ -233,13 +251,18 @@ fun RecentsScreen(
                         ) {
                             // The filters stay at the head of the list, centred, so a filter that leaves nothing
                             // can still be turned off.
-                            item(key = "filters") { Filters(missedOnly, onChange = { missedOnly = it }) }
+                            item(key = "filters") {
+                                Filters(selectedAccount, selectedType, onFilterChanged = { account, callType ->
+                                    selectedAccount = account
+                                    selectedType = callType
+                                })
+                            }
                             if (sections.isEmpty()) {
                                 item(key = "none") {
                                     EmptyZone(
-                                        title = if (query.isNotBlank()) "No calls found" else "No missed calls",
+                                        title = if (query.isNotBlank()) "No calls found" else "No calls here",
                                         message = "",
-                                        icon = AppIcons.Missed,
+                                        icon = selectedType?.let(::kindIcon) ?: AppIcons.Recents,
                                         modifier = Modifier.fillParentMaxHeight(0.7f)
                                     )
                                 }
@@ -326,8 +349,8 @@ fun RecentsScreen(
                             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyItemScope.kt#animateItem
                             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
                             // not ported: iconSizeFor (Material's own, called for ButtonDefaults.MinHeight), animateItem (Compose's own, called with the scheme's specs), expressive (the theme's MotionScheme.expressive(), Theme.kt)
-                            // Only under the whole history: under Missed or a search it would read as clearing what is shown.
-                            if (sections.isNotEmpty() && !missedOnly && query.isBlank()) {
+                            // Only under the whole history: under a filter or a search it would read as clearing what is shown.
+                            if (sections.isNotEmpty() && selectedType == CallLogQueryHandler.CALL_TYPE_ALL && selectedAccount == null && query.isBlank()) {
                                 item(key = "clear") {
                                     Column(Modifier.animateItem(
                                         fadeInSpec = motionScheme.defaultEffectsSpec(),
@@ -377,27 +400,174 @@ fun RecentsScreen(
     }
 }
 
-/** All calls, or only the missed ones: two pills at the head of the list. */
+/** A call type of the filter and its name, as FilterSpinnerHelper's TypeItem. */
+private class TypeItem(val value: CallKind?, val label: String)
+
+/** An account of the filter and its name, as FilterSpinnerHelper's AccountItem. */
+private class AccountItem(val account: PhoneAccountHandle, val label: String)
+
+/**
+ * The call types Recents filters on, in the model's order: all, incoming, outgoing, missed, blocked, as
+ * FilterSpinnerHelper's createTypeAdapter lists them, each named by the word the cards use for the kind.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/FilterSpinnerHelper.java#createTypeAdapter
+ * not ported: the voicemail item (includeVoicemail: no visual voicemail here), the ArrayAdapter (the kit's menu draws
+ * the items)
+ */
+private fun createTypeAdapter(): List<TypeItem> {
+    val items = ArrayList<TypeItem>()
+    items.add(TypeItem(CallLogQueryHandler.CALL_TYPE_ALL, "All"))
+    items.add(TypeItem(CallKind.INCOMING, kindWord(CallKind.INCOMING)))
+    items.add(TypeItem(CallKind.OUTGOING, kindWord(CallKind.OUTGOING)))
+    items.add(TypeItem(CallKind.MISSED, kindWord(CallKind.MISSED)))
+    items.add(TypeItem(CallKind.BLOCKED, kindWord(CallKind.BLOCKED)))
+    return items
+}
+
+/**
+ * The calling accounts Recents filters on, as FilterSpinnerHelper's createAccountAdapter: Telecom's call capable
+ * accounts, read only with READ_PHONE_STATE (TelecomUtil checks it), each named by PhoneAccountUtils' label, an
+ * account without a label skipped. PhoneAccountUtils names no account on a phone with one, so the list stays empty
+ * there, as initSpinner hides a spinner of one item.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/FilterSpinnerHelper.java#createAccountAdapter
+ * not ported: the "all accounts" item (the All pill clears the account), the ArrayAdapter (the kit's menu draws the
+ * items)
+ */
+private fun createAccountAdapter(context: Context): List<AccountItem> {
+    val items = ArrayList<AccountItem>()
+    for (account in TelecomUtil.getCallCapablePhoneAccounts(context)) {
+        val displayName = PhoneAccountUtils.getAccountLabel(context, account)
+        if (!TextUtils.isEmpty(displayName)) {
+            items.add(AccountItem(account, displayName!!))
+        }
+    }
+    return items
+}
+
+/**
+ * The filters at the head of the list, LineageOS Dialer's FilterSpinnerHelper drawn as pills: All and Missed, the types
+ * the list is opened with most, as two pills; the other types and the accounts in the kit's GlassMenu behind a third
+ * pill, the kit's MenuPill, named by the choice it holds (the type first) and in the accent while one is set. A choice
+ * picked again is cleared; All clears both, Missed keeps the account. Each change hands both to [onFilterChanged], as
+ * onItemSelected gives the listener the account and the type. The pills wrap to a second line where three do not fit.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/FilterSpinnerHelper.java#onItemSelected
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassMenu.kt#MenuPill
+ * not ported: onItemSelected (its steps are the pills' and the menu rows' onClick below), MenuPill (the kit's, called as
+ * it is), the two Spinners, initSpinner's view lookup and listener (the pills and the menu instead), onNothingSelected
+ * (a menu always picks or closes), OnFilterChangedListener (a lambda, the state hoisted in RecentsScreen), TAG
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Filters(missedOnly: Boolean, onChange: (Boolean) -> Unit) {
+private fun Filters(
+    selectedAccount: PhoneAccountHandle?,
+    selectedType: CallKind?,
+    onFilterChanged: (PhoneAccountHandle?, CallKind?) -> Unit
+) {
     val haptics = rememberHaptics()
-    Row(
+    val context = LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
+    val typeItems = remember { createTypeAdapter() }
+    // Read again each time the menu opens or closes: a SIM added or READ_PHONE_STATE given shows at once.
+    val accountItems = remember(context, expanded) { createAccountAdapter(context) }
+    val pillItems = typeItems.filter { it.value == CallLogQueryHandler.CALL_TYPE_ALL || it.value == CallKind.MISSED }
+    val menuItems = typeItems.filter { it !in pillItems }
+    val menuType = menuItems.firstOrNull { it.value == selectedType }
+    val menuAccount = accountItems.firstOrNull { it.account == selectedAccount }
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
     ) {
-        listOf(false to "All", true to "Missed").forEach { (value, label) ->
+        pillItems.forEach { item ->
+            val all = item.value == CallLogQueryHandler.CALL_TYPE_ALL
             FloatingPane(
                 shape = CircleShape,
-                accent = missedOnly == value,
+                accent = if (all) selectedType == CallLogQueryHandler.CALL_TYPE_ALL && selectedAccount == null else selectedType == item.value,
                 onClick = {
                     haptics.tick()
-                    onChange(value)
+                    onFilterChanged(if (all) null else selectedAccount, item.value)
                 }
             ) {
-                Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+                Text(item.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
             }
         }
+        Box {
+            MenuPill(
+                icon = menuType?.value?.let(::kindIcon) ?: if (menuAccount != null) AppIcons.Smartphone else AppIcons.Recents,
+                label = menuType?.label ?: menuAccount?.label ?: "More",
+                expanded = expanded,
+                onClick = {
+                    haptics.tick()
+                    expanded = true
+                },
+                accent = menuType != null || selectedAccount != null,
+                trailingIcon = AppIcons.ExpandMore
+            )
+            GlassMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                val count = if (accountItems.isEmpty()) 1 else 2
+                DropdownMenuGroup(index = 0, count = count) {
+                    menuItems.forEach { item ->
+                        KindDropdownMenuItem(
+                            selected = selectedType == item.value,
+                            icon = kindIcon(item.value!!),
+                            text = item.label,
+                            onClick = {
+                                expanded = false
+                                onFilterChanged(selectedAccount, if (selectedType == item.value) CallLogQueryHandler.CALL_TYPE_ALL else item.value)
+                            }
+                        )
+                    }
+                }
+                if (accountItems.isNotEmpty()) {
+                    DropdownMenuGroup(index = 1, count = count) {
+                        accountItems.forEach { item ->
+                            SelectableDropdownMenuItem(
+                                selected = selectedAccount == item.account,
+                                onClick = {
+                                    expanded = false
+                                    onFilterChanged(if (selectedAccount == item.account) null else item.account, selectedType)
+                                },
+                                text = item.label
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The kit's SelectableDropdownMenuItem with the kind's glyph before its label, as the cards draw the kind: the chosen
+ * row in the selected container, Role.RadioButton, the pick ticking.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassMenu.kt#SelectableDropdownMenuItem
+ * not ported: SelectableDropdownMenuItem's check (MenuIcons is private to the kit; the kind's glyph takes its slot and
+ * the selected container marks the row), its count and badge (no count on a filter), DropdownMenuItemContent (the
+ * kit's row, called as it is)
+ */
+@Composable
+private fun KindDropdownMenuItem(selected: Boolean, icon: ImageVector, onClick: () -> Unit, text: String) {
+    val haptics = rememberHaptics()
+    val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    DropdownMenuItemContent(
+        selected = selected,
+        interaction = Modifier.selectable(
+            selected = selected,
+            role = Role.RadioButton,
+            onClick = {
+                haptics.tick()
+                onClick()
+            }
+        )
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = content)
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = content,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f, fill = false)
+        )
     }
 }
 
