@@ -5,12 +5,17 @@ import android.content.Context
 import android.provider.CallLog.Calls
 import android.telecom.Call
 import android.telecom.DisconnectCause
+import android.telecom.PhoneAccount
+import android.telecom.TelecomManager
 import com.yaz.dialer.core.dial.Sisters
 
 /**
- * Calls over the messaging app's end-to-end encrypted line. Android keeps
- * such calls out of its call history itself, so the call history's owner,
- * this app, writes them in when they end, marked with the line they took.
+ * Calls over the messaging app's end-to-end encrypted line. Android writes
+ * such calls into its call history when the line's account asks it to
+ * (EXTRA_LOG_SELF_MANAGED_CALLS); when it does not, the call history's
+ * owner, this app, writes them in when they end, marked with the line they
+ * took. Either way the missed notice is this app's: Telecom leaves it to
+ * the app for a self-managed call.
  */
 object EncryptedCalls {
 
@@ -30,8 +35,63 @@ object EncryptedCalls {
     // through the phone kit's Sisters.
     private fun isLine(context: Context, pkg: String?): Boolean = pkg != null && pkg in Sisters.packages("sms") && Sisters.isOurs(context, pkg)
 
-    /** The call, ended, into Android's call history; true when it was missed. */
+    /**
+     * Whether Telecom writes this call into the call log itself: managed calls always, a self-managed call only when
+     * its PhoneAccount carries EXTRA_LOG_SELF_MANAGED_CALLS and its handle is a tel: or sip: one.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_services_Telecomm/lineage-23.0/src/com/android/server/telecom/Call.java#isLoggedSelfManaged
+     * The account is read through TelecomManager.getPhoneAccount (Telecom's getPhoneAccountUnchecked is its own);
+     * refused to this app (SecurityException), it reads as not logged, so Dialer writes the row.
+     */
+    fun isLoggedSelfManaged(context: Context, call: Call): Boolean {
+        val details = call.details
+        if (!details.hasProperty(Call.Details.PROPERTY_SELF_MANAGED)) {
+            // Managed calls are always logged.
+            return true
+        }
+        val targetPhoneAccount = details.accountHandle ?: return false
+        val phoneAccount = try {
+            context.getSystemService(TelecomManager::class.java)?.getPhoneAccount(targetPhoneAccount)
+        } catch (_: SecurityException) {
+            null
+        } ?: return false
+        // No point in logging a null-handle call. Some self-managed calls will have this.
+        val handle = details.handle ?: return false
+        if (PhoneAccount.SCHEME_SIP != handle.scheme && PhoneAccount.SCHEME_TEL != handle.scheme) {
+            // Can't log schemes other than SIP or TEL for now.
+            return false
+        }
+        return phoneAccount.extras?.getBoolean(PhoneAccount.EXTRA_LOG_SELF_MANAGED_CALLS, false) == true
+    }
+
+    /**
+     * The call log type Telecom gives a disconnected call it logs, as its call log's state listener chooses it.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_services_Telecomm/lineage-23.0/src/com/android/server/telecom/CallLogManager.java#onCallStateChanged
+     * not ported: onCallStateChanged's isNewlyDisconnected test (a call reaching onCallRemoved has ended) and its
+     * logCall with showNotification (Telecom writes the row and leaves a self-managed call's notice to the app).
+     * not ported: shouldLogDisconnectedCall's select-account, conference, do-not-log extra, canceled, external-call
+     * and IMS-merged branches (Telecom's own, not a dialer's: an encrypted call is none of them).
+     */
+    private fun telecomLogType(details: Call.Details): Int {
+        val disconnectCause = details.disconnectCause?.code ?: DisconnectCause.UNKNOWN
+        return if (details.callDirection != Call.Details.DIRECTION_INCOMING) {
+            Calls.OUTGOING_TYPE
+        } else if (disconnectCause == DisconnectCause.MISSED) {
+            Calls.MISSED_TYPE
+        } else if (disconnectCause == DisconnectCause.ANSWERED_ELSEWHERE) {
+            Calls.ANSWERED_EXTERNALLY_TYPE
+        } else if (disconnectCause == DisconnectCause.REJECTED) {
+            Calls.REJECTED_TYPE
+        } else {
+            Calls.INCOMING_TYPE
+        }
+    }
+
+    /**
+     * The call, ended, into Android's call history; true when it was missed. When Telecom logs it (the line asks),
+     * nothing is written here and the answer follows the type Telecom gives its row.
+     */
     fun log(context: Context, call: Call): Boolean {
+        if (isLoggedSelfManaged(context, call)) return telecomLogType(call.details) == Calls.MISSED_TYPE
         val details = call.details
         val incoming = details.callDirection == Call.Details.DIRECTION_INCOMING
         val answered = details.connectTimeMillis > 0

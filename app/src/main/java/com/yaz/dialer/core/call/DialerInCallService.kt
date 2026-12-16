@@ -87,7 +87,7 @@ class DialerInCallService : InCallService(), KoinComponent, CallStore.Controls {
 
     override fun onCallRemoved(call: Call) {
         store.remove(call)
-        // An encrypted call is not in Android's history by itself: written in here. Missed, it is one more notice of
+        // An encrypted call is logged by Android when its line asks, else written in here. Missed, it is one more notice of
         // the missed calls' group, read back from the log off the main thread.
         if (EncryptedCalls.isEncrypted(this, call) && EncryptedCalls.log(this, call)) {
             val number = call.details.handle?.schemeSpecificPart
