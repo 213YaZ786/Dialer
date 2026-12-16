@@ -86,7 +86,18 @@ data class CallInfo(
      * What the call goes over, in words: the line's status hint (a Wi-Fi network's name), else the SIM's label when
      * more than one account can call (CallCardPresenter's getConnectionLabel); null when there is nothing to say.
      */
-    val connectionLabel: String? = null
+    val connectionLabel: String? = null,
+    /**
+     * The call subject, or null if none specified, and whether the call's phone account supports call subjects, as
+     * DialerCall's getCallSubject and isCallSubjectSupported give them. The subject is text from outside: shown only as
+     * plain text, never logged.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#getCallSubject
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#isCallSubjectSupported
+     */
+    val callSubject: String? = null,
+    val isCallSubjectSupported: Boolean = false,
+    /** Telecom's presentation of the number (TelecomManager.PRESENTATION_*), DialerCall's getNumberPresentation. */
+    val numberPresentation: Int = TelecomManager.PRESENTATION_ALLOWED
 ) {
     /** What the screen shows big: the name, else the number. */
     val title: String get() = name?.takeIf { it.isNotBlank() } ?: number
@@ -180,6 +191,11 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#L143-L144
     private val lastForwardedNumber = HashMap<Int, String?>()
     private val forwardedCalls = HashSet<Int>()
+    // Each call's callSubject, its phoneAccountHandle and isCallSubjectSupported, the fields DialerCall keeps for its call.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#L145-L194
+    private val callSubject = HashMap<Int, String?>()
+    private val phoneAccountHandle = HashMap<Int, PhoneAccountHandle?>()
+    private val isCallSubjectSupported = HashMap<Int, Boolean>()
     var controls: Controls? = null
 
     // InCallPresenter's listeners, a set as the model's (a single shard), and what its setUp makes while Telecom is
@@ -485,6 +501,9 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         ended[id] = info(id, call).copy(phase = CallPhase.ENDED)
         lastForwardedNumber.remove(id)
         forwardedCalls.remove(id)
+        callSubject.remove(id)
+        phoneAccountHandle.remove(id)
+        isCallSubjectSupported.remove(id)
         calls.remove(id)
         publish()
         // The last call gone: Telecom unbinds, InCallServiceImpl#onUnbind tears the presenter down.
@@ -672,11 +691,13 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     }
 
     /**
-     * Reads the call's last forwarded number from its extras, as DialerCall#updateFromCallExtras: it comes in as an
-     * array of strings, the last item chosen, and arrives independently of when the call is set up. Its listeners'
-     * notice is the publish() that reads the call again through info().
-     * Left out: the child address and the call subject (no screen shows them).
+     * Reads the call's last forwarded number and its call subject from its extras, as DialerCall#updateFromCallExtras:
+     * the last forwarded number comes in as an array of strings, the last item chosen, and arrives independently of
+     * when the call is set up; the call subject is present in the extras at the start of the call. Its listeners'
+     * notice is the publish() that reads the call again through info(), at each change of the call's details.
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#updateFromCallExtras
+     * not ported: childNumber, onDialerCallChildNumberChange (the child address: CallInfo carries none, no screen shows it)
+     * not ported: onDialerCallLastForwardedNumberChange (publish() tells every listener)
      */
     private fun updateFromCallExtras(id: Int, callExtras: Bundle?) {
         if (callExtras == null || areCallExtrasCorrupted(callExtras)) {
@@ -695,6 +716,44 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
                 }
             }
         }
+
+        // DialerCall subject is present in the extras at the start of call, so we do not need to notify any other
+        // listeners of this.
+        if (callExtras.containsKey(Connection.EXTRA_CALL_SUBJECT)) {
+            val callSubject = callExtras.getString(Connection.EXTRA_CALL_SUBJECT)
+            if (callSubject != this.callSubject[id]) {
+                this.callSubject[id] = callSubject
+            }
+        }
+    }
+
+    /**
+     * If the phone account handle of the call is set, caches the capability bit indicating whether the phone account
+     * supports call subjects, as DialerCall's update does when the call's account changes.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#L583-L597
+     * not ported: cacheCarrierConfiguration, CAPABILITY_SIM_SUBSCRIPTION (the carrier config: nothing here reads it)
+     */
+    private fun updatePhoneAccountHandle(id: Int, details: Call.Details) {
+        val newPhoneAccountHandle = details.accountHandle
+        if (phoneAccountHandle[id] != newPhoneAccountHandle || id !in phoneAccountHandle) {
+            phoneAccountHandle[id] = newPhoneAccountHandle
+
+            if (newPhoneAccountHandle != null) {
+                val phoneAccount = getPhoneAccount(details)
+                if (phoneAccount != null) {
+                    isCallSubjectSupported[id] = phoneAccount.hasCapabilities(android.telecom.PhoneAccount.CAPABILITY_CALL_SUBJECT)
+                }
+            }
+        }
+    }
+
+    /**
+     * The call subject, or null if none specified, as received: the model cuts nothing it receives (the call screen
+     * bounds its lines, the notification its own).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#getCallSubject
+     */
+    private fun getCallSubject(id: Int): String? {
+        return callSubject[id]
     }
 
     /**
@@ -710,6 +769,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     private fun info(id: Int, call: Call): CallInfo {
         val details = call.details
         updateFromCallExtras(id, details.extras)
+        updatePhoneAccountHandle(id, details)
         // Telecom reports a call answered but not yet connected (a self-managed line that calls
         // setActive() only when its media connects) as STATE_RINGING: its ANSWERED state is mapped so
         // (AOSP ParcelableCallUtils.java, https://android.googlesource.com/platform/packages/services/Telecomm/+/refs/heads/main/src/com/android/server/telecom/ParcelableCallUtils.java).
@@ -764,6 +824,9 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             connecting = connecting,
             postDialWait = postDialWaits[id],
             connectionLabel = getConnectionLabel(details),
+            callSubject = getCallSubject(id),
+            isCallSubjectSupported = isCallSubjectSupported[id] == true,
+            numberPresentation = details.handlePresentation,
             subId = details.accountHandle?.let { handle ->
                 runCatching { context.getSystemService(android.telephony.TelephonyManager::class.java).getSubscriptionId(handle) }.getOrNull()
             } ?: -1,

@@ -4,6 +4,14 @@ import android.Manifest
 import android.content.Context
 import android.telecom.PhoneAccountHandle
 import android.text.TextUtils
+import android.content.ContentUris
+import android.net.Uri
+import android.provider.ContactsContract
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.PathParser
+import com.yaz.dialer.feature.dialpad.CallIntentBuilder
+import com.yaz.dialer.feature.dialpad.CallSubjectDialog
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -600,6 +608,8 @@ private fun CallLine(
     val shown = if (call.hidden) "Private number" else Numbers.format(context, call.number).ifBlank { "Unknown" }
     val menu = rememberPillMenu()
     var confirmBlock by remember { mutableStateOf(false) }
+    // The note's dialog, started with its arguments (CallSubjectDialog.start), shown while they are set, as the dialpad's.
+    var callSubjectDialog by remember { mutableStateOf<android.os.Bundle?>(null) }
 
     fun callBack() {
         haptics.firm()
@@ -767,6 +777,16 @@ private fun CallLine(
                 isVoicemail = call.kind == CallKind.VOICEMAIL
             )
         }
+        // The row's Call with a note, asked of Telecom only when the menu opens: bindActionButtons' rule, the newest
+        // call's account supports a call subject, the number is not the voicemail's and can be called.
+        val callWithNoteButtonVisible = remember(menu.shown, call.id) {
+            menu.shown && isCallWithNoteButtonVisible(
+                call.number,
+                call.hidden,
+                TelecomUtil.composePhoneAccountHandle(call.accountComponentName, call.accountId),
+                callLogCache
+            )
+        }
         PillMenu(
             menu,
             buildList {
@@ -790,6 +810,24 @@ private fun CallLine(
                         add(PillItem(AppIcons.Videocam, "Video call", PillMotion.BOUNCE) {
                             haptics.firm()
                             if (!placeVideoCall(context, call.number)) dial.open(call.number)
+                        })
+                    }
+                    // Call with a note, after the call buttons as the model's row lays it: its onClick starts the
+                    // note's dialog with the photo, the contact, the name or number on top, the number and the call's
+                    // account (CallSubjectDialog.start's arguments).
+                    if (callWithNoteButtonVisible) {
+                        add(PillItem(CallNote, "Call with a note", PillMotion.BOUNCE) {
+                            callSubjectDialog = CallSubjectDialog.start(
+                                -1L,
+                                contact?.photo?.let(Uri::parse),
+                                contact?.contactId?.takeIf { it > 0 }?.let { ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, it) },
+                                name ?: shown /* top line of contact view in call subject dialog */,
+                                call.number,
+                                if (TextUtils.isEmpty(name)) null else shown, /* second line of contact view in dialog. */
+                                null, /* phone number type (e.g. mobile) in second line of contact view */
+                                CallSubjectDialog.TYPE_DEFAULT,
+                                TelecomUtil.composePhoneAccountHandle(call.accountComponentName, call.accountId)
+                            )
                         })
                     }
                     add(PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, call.number) })
@@ -829,6 +867,70 @@ private fun CallLine(
             NumberActions.block(context, call.number)
         }
     }
+
+    // The note's dialog, the dialpad's CallSubjectDialog as it is. Its Send & call places the call with the dialog's
+    // account and subject (CallIntentBuilder, as the dialpad's); without the call permission the number waits in the
+    // dialpad, as callBack.
+    callSubjectDialog?.let { arguments ->
+        CallSubjectDialog(
+            arguments = arguments,
+            finish = { callSubjectDialog = null },
+            placeCall = { number, phoneAccountHandle, subject ->
+                haptics.firm()
+                val extras = CallIntentBuilder().setPhoneAccountHandle(phoneAccountHandle).setCallSubject(subject).build()
+                if (!Dialing.call(context, number, extras)) dial.open(number)
+            }
+        )
+    }
+}
+
+/**
+ * Whether a call log row offers Call with a note: LineageOS's bindActionButtons shows callWithNoteButtonView when the
+ * row's account supports a call subject (CallLogCache's doesAccountSupportCallSubject), the number is not the voicemail's
+ * (isVoicemailNumber) and there is a contact info for it (info != null: here, a number that can be called, as the
+ * row's other call buttons ask canPlaceCallToNumber).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogListItemViewHolder.java#bindActionButtons
+ * not ported: bindActionButtons' other buttons (callButtonView, videoCallButtonView: isVideoCallButtonVisible;
+ * createNewContactButtonView, addToExistingContactButtonView, sendMessageView, detailsButtonView, blockReportView,
+ * blockView, unblockView, reportNotSpamView: this menu's own items), voicemailPlaybackView, sendVoicemailButtonView,
+ * isFullyUndialableVoicemail, isEmergencyNumber (Recents keeps no voicemail line of its own; an emergency number can
+ * not be called with a subject by Telecom), setActionContentDescriptions, updateBlockReportActions (the kit's
+ * PillItem labels), canSupportAssistedDialing (assisted dialing: none here)
+ */
+internal fun isCallWithNoteButtonVisible(
+    number: String,
+    hidden: Boolean,
+    accountHandle: android.telecom.PhoneAccountHandle?,
+    callLogCache: CallLogCache
+): Boolean {
+    val canPlaceCallToNumber = canPlaceCallsTo(number, hidden)
+    if (!canPlaceCallToNumber) {
+        return false
+    }
+    val isVoicemailNumber = callLogCache.isVoicemailNumber(accountHandle, number)
+    val supportsCallSubject = callLogCache.doesAccountSupportCallSubject(accountHandle)
+    return supportsCallSubject && !isVoicemailNumber
+}
+
+/**
+ * The model's Call with a note icon (Material Symbols' call note, 960 grid), drawn as the app's icons are.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contacts/resources/res/drawable/ic_call_note_white_24dp.xml
+ */
+private val CallNote: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "CallNote",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 960f,
+        viewportHeight = 960f
+    ).apply {
+        addPath(
+            pathData = PathParser().parsePathString(
+                "M480,520L480,160Q480,143 491.5,131.5Q503,120 520,120L800,120Q817,120 828.5,131.5Q840,143 840,160L840,360Q840,377 828.5,388.5Q817,400 800,400L600,400L480,520ZM560,320L760,320L760,200L560,200L560,320ZM560,320L560,200L560,200L560,320L560,320ZM798,840Q673,840 551,785.5Q429,731 329,631Q229,531 174.5,409Q120,287 120,162Q120,144 132,132Q144,120 162,120L324,120Q338,120 349,129.5Q360,139 362,152L388,292Q390,308 387,319Q384,330 376,338L279,436Q299,473 326.5,507.5Q354,542 387,574Q418,605 452,631.5Q486,658 524,680L618,586Q627,577 641.5,572.5Q656,568 670,570L808,598Q822,602 831,612.5Q840,623 840,636L840,798Q840,816 828,828Q816,840 798,840ZM241,360L307,294Q307,294 307,294Q307,294 307,294L290,200Q290,200 290,200Q290,200 290,200L201,200Q201,200 201,200Q201,200 201,200Q206,241 215,281Q224,321 241,360ZM599,718Q638,735 678.5,745Q719,755 760,758Q760,758 760,758Q760,758 760,758L760,670Q760,670 760,670Q760,670 760,670L666,651Q666,651 666,651Q666,651 666,651L599,718ZM241,360Q241,360 241,360Q241,360 241,360Q241,360 241,360Q241,360 241,360L241,360Q241,360 241,360Q241,360 241,360L241,360Q241,360 241,360Q241,360 241,360L241,360ZM599,718L599,718Q599,718 599,718Q599,718 599,718L599,718Q599,718 599,718Q599,718 599,718L599,718Q599,718 599,718Q599,718 599,718Q599,718 599,718Q599,718 599,718Z"
+            ).toNodes(),
+            fill = SolidColor(Color.Black)
+        )
+    }.build()
 }
 
 /**

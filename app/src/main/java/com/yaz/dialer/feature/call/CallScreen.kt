@@ -573,7 +573,6 @@ private data class PrimaryInfo(
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#isAccount
  * not ported: getLabelForVideoRequest, hasSentVideoUpgradeRequest, hasReceivedVideoUpgradeRequest, REQUEST_FAILED (no upgrade to video from the voice screen)
  * not ported: PULLING, CALL_PENDING, customLabel, isRemotelyHeld (Telecom gives an app none of them)
- * not ported: callSubject (a carrier's call composer: no API for an app)
  * not ported: simSuggestionReason, FREQUENT, INTRA_CARRIER (the SIM suggestion is Dialer's own preference service)
  * not ported: isAssistedDialed, assistedDialingExtras (the model's assisted dialing is a stub, none here)
  * not ported: gatewayNumber (Telecom's gateway is a system dialer's)
@@ -592,10 +591,19 @@ private object TopRow {
         var label: AnnotatedString? = null
 
         if (state.phase == CallPhase.RINGING) {
-            label = getLabelForIncoming(state, primaryColor)
-            // Show phone number if it's not displayed in name (center row) or location field (bottom row).
-            if (shouldShowNumber(primaryInfo, isIncoming = true)) {
-                label = label + AnnotatedString(" " + primaryInfo.number.orEmpty())
+            // Call from
+            // [Wi-Fi icon] Video call from
+            // Hey Jake, pick up!
+            // The subject in place of the words when there is one, the model's check alone (not empty; TopRow does
+            // not ask isCallSubjectSupported), plain text wrapping whole as the model's labelIsSingleLine = false.
+            if (!TextUtils.isEmpty(state.callSubject)) {
+                label = AnnotatedString(state.callSubject!!)
+            } else {
+                label = getLabelForIncoming(state, primaryColor)
+                // Show phone number if it's not displayed in name (center row) or location field (bottom row).
+                if (shouldShowNumber(primaryInfo, isIncoming = true)) {
+                    label = label + AnnotatedString(" " + primaryInfo.number.orEmpty())
+                }
             }
         } else if (state.phase == CallPhase.DIALING) {
             label = AnnotatedString(getLabelForDialing(state))
@@ -845,6 +853,9 @@ private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextVie
     ) {
         if (isTimerVisible) {
             RollingText(elapsed(call.connectedAt), statusTextView)
+        } else if (call.phase == CallPhase.RINGING && !TextUtils.isEmpty(call.callSubject)) {
+            // A subject is text from outside of any length: four lines at most, so it never pushes the caller off screen.
+            Text(info.label!!.text, style = statusTextView, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
         } else if (!TextUtils.isEmpty(info.label)) {
             Text(info.label!!.text, style = statusTextView, textAlign = TextAlign.Center)
         }

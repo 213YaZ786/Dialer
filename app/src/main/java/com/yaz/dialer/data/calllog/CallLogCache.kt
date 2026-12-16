@@ -21,8 +21,7 @@ import com.yaz.dialer.feature.dialpad.CallUtil
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/calllogcache/CallLogCache.java#getAccountColor
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/calllogcache/CallLogCache.java#reset
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/calllogcache/CallLogCache.java#canRelyOnVideoPresence
- * not ported: isVoicemailNumber (Recents shows no voicemail line of its own), doesAccountSupportCallSubject (the
- * dialpad's Call with a note asks its account itself), phoneAccountCallWithNoteCache (doesAccountSupportCallSubject's)
+ * Its isVoicemailNumber and doesAccountSupportCallSubject below, with their own links.
  */
 class CallLogCache(private val context: Context) {
 
@@ -30,13 +29,46 @@ class CallLogCache(private val context: Context) {
     private var videoAvailability = 0
     private val phoneAccountLabelCache: MutableMap<PhoneAccountHandle?, String?> = ArrayMap()
     private val phoneAccountColorCache: MutableMap<PhoneAccountHandle?, Int> = ArrayMap()
+    private val phoneAccountCallWithNoteCache: MutableMap<PhoneAccountHandle?, Boolean> = ArrayMap()
 
     @Synchronized
     fun reset() {
         phoneAccountLabelCache.clear()
         phoneAccountColorCache.clear()
+        phoneAccountCallWithNoteCache.clear()
         hasCheckedForVideoAvailability = false
         videoAvailability = 0
+    }
+
+    /**
+     * Returns true if the given number is the number of the configured voicemail. To be able to mock-out this, it is
+     * not a static method.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/calllogcache/CallLogCache.java#isVoicemailNumber
+     * not ported: getAccountLabel, getAccountColor, canRelyOnVideoPresence (already in this class, below)
+     */
+    @Synchronized
+    fun isVoicemailNumber(accountHandle: PhoneAccountHandle?, number: CharSequence?): Boolean {
+        if (TextUtils.isEmpty(number)) {
+            return false
+        }
+        return TelecomUtil.isVoicemailNumber(context, accountHandle, number.toString())
+    }
+
+    /**
+     * Whether the account a call log row came through can carry a call subject (Call with a note), asked of Telecom
+     * once per account until reset.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/calllogcache/CallLogCache.java#doesAccountSupportCallSubject
+     */
+    @Synchronized
+    fun doesAccountSupportCallSubject(accountHandle: PhoneAccountHandle?): Boolean {
+        val cached = phoneAccountCallWithNoteCache[accountHandle]
+        if (cached != null) {
+            return cached
+        } else {
+            val supportsCallWithNote = PhoneAccountUtils.getAccountSupportsCallSubject(context, accountHandle)
+            phoneAccountCallWithNoteCache[accountHandle] = supportsCallWithNote
+            return supportsCallWithNote
+        }
     }
 
     /**
@@ -83,9 +115,20 @@ class CallLogCache(private val context: Context) {
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/PhoneAccountUtils.java#getAccountLabel
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/PhoneAccountUtils.java#getAccountColor
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/PhoneAccountUtils.java#getAccountOrNull
- * not ported: getAccountSupportsCallSubject (doesAccountSupportCallSubject's, not ported above)
+ * Its getAccountSupportsCallSubject below, with its own link.
  */
 object PhoneAccountUtils {
+
+    /**
+     * Determine whether a phone account supports call subjects.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calllogutils/PhoneAccountUtils.java#getAccountSupportsCallSubject
+     * not ported: getAccountLabel, getAccountColor, getAccountOrNull (already in this object, below)
+     */
+    fun getAccountSupportsCallSubject(context: Context, accountHandle: PhoneAccountHandle?): Boolean {
+        val account = TelecomUtil.getPhoneAccount(context, accountHandle)
+
+        return account != null && account.hasCapabilities(PhoneAccount.CAPABILITY_CALL_SUBJECT)
+    }
 
     /** Extract account label from PhoneAccount object. */
     fun getAccountLabel(context: Context, accountHandle: PhoneAccountHandle?): String? {
@@ -146,6 +189,32 @@ object TelecomUtil {
         }
         return ArrayList()
     }
+
+    /**
+     * Return true if the number is the voicemail number of the account. The result is cached, both PhoneAccountHandle
+     * and number, because multiple numbers might be mapped to true and comparing with getVoicemailNumber will not
+     * suffice; the cache is not invalidated, so a voicemail number changed later is read wrong until the app restarts
+     * (the model's own note: these events are rare).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#L64-L70
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#L229-L250
+     */
+    @SuppressLint("MissingPermission")
+    fun isVoicemailNumber(context: Context, accountHandle: PhoneAccountHandle?, number: String): Boolean {
+        if (TextUtils.isEmpty(number)) {
+            return false
+        }
+        val cacheKey = Pair(accountHandle, number)
+        isVoicemailNumberCache[cacheKey]?.let { return it }
+        var result = false
+        if (hasReadPhoneStatePermissions(context)) {
+            result = runCatching { getTelecomManager(context).isVoiceMailNumber(accountHandle, number) }.getOrDefault(false)
+        }
+        isVoicemailNumberCache[cacheKey] = result
+        return result
+    }
+
+    private val isVoicemailNumberCache: MutableMap<Pair<PhoneAccountHandle?, String>, Boolean> =
+        java.util.concurrent.ConcurrentHashMap()
 
     /** Compose PhoneAccountHandle object from component name and account id. */
     fun composePhoneAccountHandle(componentString: String?, accountId: String?): PhoneAccountHandle? {

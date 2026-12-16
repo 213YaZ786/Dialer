@@ -8,6 +8,8 @@ import android.app.Person
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.telecom.TelecomManager
+import android.text.TextUtils
 import com.yaz.dialer.R
 import com.yaz.dialer.feature.call.CallActivity
 
@@ -63,7 +65,7 @@ class CallNotifier(private val context: Context) {
                         screen(ANSWER_REQUEST, CallActivity.EXTRA_ANSWER, call.id)
                     )
                 )
-                .setContentText(if (call.encrypted) "Encrypted call" else call.number.takeIf { call.name != null })
+                .setContentText(getContentString(call))
                 .apply { if (!screenShown) setFullScreenIntent(open, true) }
                 .setContentIntent(open)
                 .setOngoing(true)
@@ -135,6 +137,31 @@ class CallNotifier(private val context: Context) {
                 speakerOffPendingIntent
             ).build()
         )
+    }
+
+    /**
+     * The ringing call's text, LineageOS InCallUI's StatusBarNotifier#getContentString (Apache-2.0, The Android Open
+     * Source Project): for an incoming call whose number is shown, the call subject when there is one and the call's
+     * account supports call subjects; else the words the ringing notification had (an encrypted call says so, a saved
+     * caller's number under the name). The subject is plain text from outside: Notification draws it as it is, no link
+     * made, and it is never logged.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/StatusBarNotifier.java#getContentString
+     * not ported: getChildNumber, child_number (the child address: CallInfo carries none)
+     * not ported: getOngoingCallNotificationMessage, getIncomingCallNotificationMessage, getWifiBrand, getMultiSimIncomingText,
+     * hasMultiplePhoneAccounts, isSpam, isWorkCall, PROPERTY_ENTERPRISE_CALL, ONHOLD, isDialing, getVideoTech (the rest of
+     * the text: the ringing notification's own words above, the ongoing call's in statusOf; CallStyle shows the
+     * caller and Android draws the call chip)
+     */
+    private fun getContentString(call: CallInfo): String? {
+        val isIncomingOrWaiting = call.phase == CallPhase.RINGING
+
+        if (isIncomingOrWaiting && call.numberPresentation == TelecomManager.PRESENTATION_ALLOWED) {
+            if (!TextUtils.isEmpty(call.callSubject) && call.isCallSubjectSupported) {
+                return call.callSubject
+            }
+        }
+
+        return if (call.encrypted) "Encrypted call" else call.number.takeIf { call.name != null }
     }
 
     private fun statusOf(call: CallInfo): String = when (call.phase) {

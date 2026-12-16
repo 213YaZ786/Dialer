@@ -1014,6 +1014,40 @@ class ReviewScreenshotTest : ScreenshotBase() {
     @Test
     fun videoEntryNumber() = twoSims(video = true) { page("video_entry_number", "+79161234567", everyCall = Calls.simLog()) }
 
+    // Requests.md point 69: a call's note. Ringing from a saved person with a subject, TopRow's label in place of the
+    // incoming words (as callMessage draws a ringing call, no tap); and Recents' menu offering Call with a note, the
+    // SIMs of twoSims both taking a call subject (as videoEntryRecentsMenu opens Valentina's card).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ReviewScreenshotTest.kt#callMessage
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ReviewScreenshotTest.kt#videoEntryRecentsMenu
+    @Test
+    fun subjectIncoming() = callScreen(
+        "subject_incoming",
+        one(
+            call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER, canReplyByText = true)
+                .copy(callSubject = "Running late, start without me", isCallSubjectSupported = true)
+        )
+    )
+
+    // A subject of about 400 characters, text from outside of any length: four lines, the face, name and panel in place.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ReviewScreenshotTest.kt#callMessage
+    @Test
+    fun subjectIncomingLong() = callScreen(
+        "subject_incoming_long",
+        one(
+            call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER, canReplyByText = true)
+                .copy(callSubject = "Running late, start without me. ".repeat(13).trim(), isCallSubjectSupported = true)
+        )
+    )
+
+    @Test
+    fun subjectRecentsMenu() = twoSims {
+        tabs("subject_recents_menu", TopDestination.RECENTS, calls = Calls.simLog()) {
+            longPressed("More", clickLabel("Details") and hasText("Valentina Ivanova", substring = true))
+                .performSemanticsAction(SemanticsActions.OnLongClick)
+            frames()
+        }
+    }
+
     // ---- 5. Settings ----
 
     // Where sales call ranges are kept (France), as SettingsBothWaysTest sets the network's country.
