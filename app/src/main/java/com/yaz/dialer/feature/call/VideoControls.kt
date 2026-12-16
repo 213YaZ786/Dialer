@@ -95,11 +95,13 @@ fun VideoCallLayer(
         val menuPane = remember { MenuPane() }
         CompositionLocalProvider(LocalMenuPane provides menuPane) {
         // The one-handed side as FlorisBoard's ImeUi reads it: END for a right hand, the controls at the bottom end;
-        // START (Settings' Left-handed), at the bottom start, the same gap from that edge. Their own order and layout
-        // direction stay as they are.
+        // START (Settings' Left-handed), at the bottom start, the same gap from that edge. The order follows the side,
+        // as ImeUi emits its panel before the keyboard for END and after it for START: END, Hang up then the controls
+        // against the edge; START, the controls against the edge then Hang up inside.
         // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
-        // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed: the controls
-        // only change corner), the portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+        // not ported: OneHandedPanel's own content, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed:
+        // only the order and corner change), the portrait-only test, the Ltr provided around the row, SnyggBox,
+        // bottomOffset
         val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
         Row(
             verticalAlignment = Alignment.Bottom,
@@ -115,7 +117,7 @@ fun VideoCallLayer(
                 .menuPane(menuPane)
         ) {
             var hangUpAt by remember { mutableStateOf(Offset.Zero) }
-            Appear(order = 0) {
+            val hangUp: @Composable () -> Unit = { Appear(order = 0) {
                 GlassCallButton(
                     icon = AppIcons.CallEnd,
                     label = "Hang up",
@@ -126,8 +128,8 @@ fun VideoCallLayer(
                     onCenter = { hangUpAt = it },
                     onClick = { onHangUp(hangUpAt) }
                 )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            } }
+            val controls: @Composable () -> Unit = { Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 // The controls unfold upwards: the height on DialerTheme's default spatial spring, the fades on its effects
                 // specs (the expressive scheme).
                 // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
@@ -152,7 +154,10 @@ fun VideoCallLayer(
                         labelShown = false
                     ) { open = !open }
                 }
-            }
+            } }
+            if (oneHandedMode == OneHandedMode.END) hangUp()
+            controls()
+            if (oneHandedMode == OneHandedMode.START) hangUp()
         }
         }
     }
