@@ -78,6 +78,11 @@ import com.yaz.dialer.core.call.placeVideoCall
 import com.yaz.dialer.core.calllog.CallGroup
 import com.yaz.dialer.core.calllog.CallGrouping
 import com.yaz.dialer.core.calllog.CallKind
+import com.yaz.dialer.core.calllog.deleteSelectedItems
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import com.yaz.dialer.core.dial.DialRequests
 import com.yaz.dialer.core.dial.NumberActions
 import com.yaz.dialer.core.dial.Numbers
@@ -193,6 +198,31 @@ fun RecentsScreen(
             }
         )
     }
+    // Several cards taken at once, as SMS's conversation list takes them (its `picked`, after AOSP Messaging's multi
+    // select): null out of the selection, else the keys of the cards taken, each a group's newest call id as the list
+    // keys its cards. What a selection deletes is LineageOS's CallLogAdapter rule (deleteSelectedItems, below).
+    // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationsScreen
+    // not ported: handleMarkAsUnread (conversations only), handlePin (conversations only), handleUnpin (conversations only), canReport (spam: conversations only), notSpam (spam: conversations only), reportSpam (spam: conversations only), say (the conversations' spoken summary), encrypted (Dialer's card marks its own), membersOf (no group calls), nameOf (CallLine names its card), onActionBarArchive (no archive of calls), onActionBarBlock (blocking stays one number at a time, in the card's menu), onActionBarTrash (no Trash: the Undo bar), deleteForever (no Trash), moveToTrash (no Trash), confirmTrashMany (the Undo bar gives the way back, as LineageOS's confirmation dialog would: no dialog), holdConversation (CallLine's own PillMenu opens on a long press), cards (the list's items below), ConversationsScreen (only its selection is ported here)
+    // not ported: openConversation (its selection branch is pickGroup below; opening is the card's onOpen)
+    // not ported: peekConversation (its selection branch is pickGroup below; a glance has no place in Recents)
+    // A card is a group of the shown list, so what the list no longer shows leaves the selection.
+    var picked by rememberSaveable { mutableStateOf<Set<Long>?>(null) }
+    val existing = remember(sections) { sections.flatMap { it.groups }.mapTo(HashSet()) { it.first.id } }
+    // Only while Recents is in front: Back on another tab or over the dialpad is theirs.
+    androidx.activity.compose.BackHandler(picked != null && visible) { picked = null }
+    // The list moves under a selection: what was taken and is gone leaves it, and an empty one ends it.
+    LaunchedEffect(existing) {
+        val taking = picked ?: return@LaunchedEffect
+        val still = taking.filterTo(HashSet()) { it in existing }
+        if (still.size != taking.size) picked = still.ifEmpty { null }
+    }
+    // A tap and a long press on a card: out of a selection, the number's page and the card's menu; with a selection
+    // going, both take the card or give it back (SMS's openConversation and peekConversation).
+    val pickGroup: (CallGroup) -> Unit = { group ->
+        val taking = picked.orEmpty()
+        val key = group.first.id
+        picked = (if (key in taking) taking - key else taking + key).ifEmpty { null }
+    }
 
     val settingsStore: com.yaz.dialer.data.settings.SettingsStore = koinInject()
     val settings by settingsStore.settings.collectAsState()
@@ -213,6 +243,42 @@ fun RecentsScreen(
     // The scroll state goes up to MainTabs: the header's drag and the dock's drag scroll this list.
     val handUp = LocalTabScroll.current
     LaunchedEffect(listState) { handUp?.invoke(listState) }
+
+    // Several cards taken: their actions in one pill, as SMS's selection (FloatingPane with Leave the selection, the
+    // count, Select all and the danger last, sliding in from the top), here in the filters' place at the list's head
+    // (the filters item below). The count as LineageOS's updateActionBar titles it ("3 selected"), Select all as its
+    // onAllSelected takes every row shown, Delete as its deleteSelectedItems: every call of each group taken, behind
+    // the Undo bar.
+    // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationsScreen
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#deleteSelectedItems
+    // not ported: deleteSelectedItems (core/calllog/CallLogSelection.kt, called here), actionModeCallback (Android's ActionMode and its toolbar: the kit's floating actions instead), showDeleteSelectedItemsDialog (the Undo bar), announceforAccessibility (each card says its selected state), onAllDeselected (Leave the selection), selectAllMode and deselectAllMode (the set itself), getVoicemailId (no visual voicemail)
+    // not ported: handleMarkAsUnread (conversations only), handlePin (conversations only), handleUnpin (conversations only), canReport (spam: conversations only), notSpam (spam: conversations only), reportSpam (spam: conversations only), say (the conversations' spoken summary), encrypted (Dialer's card marks its own), membersOf (no group calls), nameOf (CallLine names its card), onActionBarArchive (no archive of calls), onActionBarBlock (blocking stays one number at a time, in the card's menu), onActionBarTrash (no Trash: the Undo bar), deleteForever (no Trash), moveToTrash (no Trash), confirmTrashMany (the Undo bar), holdConversation (CallLine's own PillMenu), cards (the list's items), ConversationsScreen (only its selection is ported here)
+    // not ported: openConversation (pickGroup above), peekConversation (pickGroup above)
+    val selectionPill: @Composable () -> Unit = {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = picked != null,
+            enter = androidx.compose.animation.slideInVertically(motionScheme.defaultSpatialSpec()) { -it } + androidx.compose.animation.fadeIn(motionScheme.defaultEffectsSpec()),
+            exit = androidx.compose.animation.slideOutVertically(motionScheme.defaultSpatialSpec()) { -it } + androidx.compose.animation.fadeOut(motionScheme.defaultEffectsSpec())
+        ) {
+            // Only the cards that are still shown (the list moves under a selection).
+            val taken = picked.orEmpty().filterTo(HashSet()) { it in existing }
+            FloatingPane(shape = CircleShape) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                    com.yaz.dialer.ui.component.FloatingAction(AppIcons.Close, "Leave the selection", { picked = null })
+                    Text("${taken.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 6.dp))
+                    // Select all: every card the list shows now.
+                    if (taken.size < existing.size) com.yaz.dialer.ui.component.FloatingAction(AppIcons.CheckCircle, "Select all", {
+                        picked = HashSet(existing)
+                    })
+                    com.yaz.dialer.ui.component.FloatingAction(AppIcons.Delete, "Delete", {
+                        haptics.done()
+                        deleteSelectedItems(taken, sections.flatMap { it.groups }) { undo.delete(it) }
+                        picked = null
+                    }, tint = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
 
       Box(Modifier.fillMaxSize()) {
         when {
@@ -261,11 +327,30 @@ fun RecentsScreen(
                         ) {
                             // The filters stay at the head of the list, centred, so a filter that leaves nothing
                             // can still be turned off.
+                            // With a selection going its pill takes the filters' place (selectionPill, below): the
+                            // filters are still measured, so the slot keeps the taller of the two and the list does not
+                            // move, but not placed, so they are neither drawn, touched nor read (Compose's
+                            // Modifier.layout, its sample measuring the element and placing it, here only when no
+                            // selection goes).
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/src/commonMain/kotlin/androidx/compose/ui/layout/LayoutModifier.kt#layout
+                            // not ported: layout (Compose's own, called as it is), LayoutModifier, LayoutModifierImpl and their intrinsics (layout's defaults kept)
                             item(key = "filters") {
-                                Filters(selectedAccount, selectedType, onFilterChanged = { account, callType ->
-                                    selectedAccount = account
-                                    selectedType = callType
-                                })
+                                Box(contentAlignment = Alignment.Center) {
+                                    Box(Modifier.layout { measurable, constraints ->
+                                        val placeable = measurable.measure(constraints)
+                                        layout(placeable.width, placeable.height) {
+                                            if (picked == null) placeable.placeRelative(0, 0)
+                                        }
+                                    }) {
+                                        Filters(selectedAccount, selectedType, onFilterChanged = { account, callType ->
+                                            // Another filter ends the selection, as SMS's filter menu does (onFilter).
+                                            picked = null
+                                            selectedAccount = account
+                                            selectedType = callType
+                                        })
+                                    }
+                                    selectionPill()
+                                }
                             }
                             if (sections.isEmpty()) {
                                 item(key = "none") {
@@ -313,8 +398,11 @@ fun RecentsScreen(
                                 val line: @Composable (CallGroup, Modifier) -> Unit = { group, m ->
                                     CallLine(
                                         group, index, salesAllowed = settings.salesAllowed, callLogCache = callLogCache,
-                                        onOpen = { onOpenNumber(group.first.number) },
+                                        onOpen = { if (picked == null) onOpenNumber(group.first.number) else pickGroup(group) },
                                         onDelete = { undo.delete(group.calls.map { it.id }) },
+                                        selected = picked?.contains(group.first.id),
+                                        onSelect = { picked = setOf(group.first.id) },
+                                        onPick = { pickGroup(group) },
                                         onNotSales = { number, allow -> settingsStore.update { it.copy(salesAllowed = com.yaz.dialer.core.call.ScreeningRules.withAllowed(it.salesAllowed, number, allow)) } },
                                         modifier = m,
                                         even = columns > 1
@@ -360,7 +448,8 @@ fun RecentsScreen(
                             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
                             // not ported: iconSizeFor (Material's own, called for ButtonDefaults.MinHeight), animateItem (Compose's own, called with the scheme's specs), expressive (the theme's MotionScheme.expressive(), Theme.kt)
                             // Only under the whole history: under a filter or a search it would read as clearing what is shown.
-                            if (sections.isNotEmpty() && selectedType == CallLogQueryHandler.CALL_TYPE_ALL && selectedAccount == null && query.isBlank()) {
+                            // Nor with a selection going, as SMS's Trash hides its "Restore all" while one is taken.
+                            if (sections.isNotEmpty() && selectedType == CallLogQueryHandler.CALL_TYPE_ALL && selectedAccount == null && query.isBlank() && picked == null) {
                                 item(key = "clear") {
                                     Column(Modifier.animateItem(
                                         fadeInSpec = motionScheme.defaultEffectsSpec(),
@@ -586,6 +675,12 @@ private fun KindDropdownMenuItem(selected: Boolean, icon: ImageVector, onClick: 
 private fun CallLine(
     group: CallGroup, index: PhoneIndex, salesAllowed: Set<String>, callLogCache: CallLogCache,
     onOpen: () -> Unit, onDelete: () -> Unit, onNotSales: (String, Boolean) -> Unit,
+    /** Several at once (SMS's ConversationLine `selected`): null out of a selection, else whether this one is taken. */
+    selected: Boolean? = null,
+    /** The menu's Select: a selection starts with this card. */
+    onSelect: () -> Unit = {},
+    /** With a selection going, a long press takes or gives back this card, as a tap does. */
+    onPick: () -> Unit = {},
     /** The card's outer size: a column's width, or a grid cell's. */
     modifier: Modifier = Modifier.widthIn(max = LINE_WIDTH).fillMaxWidth(),
     /** In a grid of several columns every card has the same least height; in one column each is as tall as it needs. */
@@ -629,15 +724,27 @@ private fun CallLine(
         val shape = MaterialTheme.shapes.extraLarge
         ZoneSurface(
             shape = shape,
-            modifier = Modifier.fillMaxSize().clip(shape).combinedClickable(
-                onClickLabel = "Details",
-                onLongClickLabel = "More",
-                onClick = {
-                    haptics.tick()
-                    onOpen()
-                },
-                onLongClick = menu::open
-            )
+            // With a selection going a tap and a long press both take the card or give it back, its menu never opens
+            // (SMS's holdConversation and peekConversation); TalkBack says whether it is taken.
+            // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationsScreen
+            // not ported: holdConversation (the menu is CallLine's PillMenu), peekConversation (no glance in Recents), the swipes SMS turns off while selecting (Recents' cards have none)
+            modifier = Modifier.fillMaxSize().clip(shape)
+                .semantics { if (selected != null) this.selected = selected }
+                .combinedClickable(
+                    onClickLabel = when (selected) { null -> "Details"; true -> "Unselect"; false -> "Select" },
+                    onLongClickLabel = when (selected) { null -> "More"; true -> "Unselect"; false -> "Select" },
+                    onClick = {
+                        haptics.tick()
+                        onOpen()
+                    },
+                    onLongClick = {
+                        if (selected == null) menu.open()
+                        else {
+                            haptics.tick()
+                            onPick()
+                        }
+                    }
+                )
         ) {
             // The person card, as SMS's conversation card (ConversationsScreen.kt ConversationLine): a fixed column
             // for the face with its name under it on one line, the last call as a bubble beside it, the call button
@@ -666,7 +773,15 @@ private fun CallLine(
                 val target = LocalMinimumInteractiveComponentSize.current
                 @Composable
                 fun CallButton() {
-                    if (!call.hidden) {
+                    if (selected != null) {
+                        // A selection going: the card's own action rests, as SMS turns its cards' swipes off while
+                        // selecting; the button keeps its place, greyed and inert as a hidden number's below.
+                        ZoneSurface(shape = CircleShape, modifier = Modifier.size(target)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(AppIcons.Call, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                            }
+                        }
+                    } else if (!call.hidden) {
                         ZoneSurface(shape = CircleShape, onClick = ::callBack, modifier = Modifier.size(target)) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
@@ -696,7 +811,21 @@ private fun CallLine(
                 // The face at the list's one size, Material's list item leading avatar (ContactsScreen.kt).
                 // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ListTokens.kt#ItemLeadingAvatarSize
                 Box {
-                    ContactAvatar(name, contact?.photo, ItemLeadingAvatarSize, look = contact?.look)
+                    // Taken in the selection: the check stands where the face was, in the accent, as SMS's
+                    // ConversationLine draws it. Dialer's check comes in its own disc (Material's check_circle, 20 of
+                    // its 24 units): drawn so its disc is the face's size.
+                    if (selected == true) Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(ItemLeadingAvatarSize)
+                    ) {
+                        Icon(
+                            AppIcons.CheckCircle,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.requiredSize(ItemLeadingAvatarSize * 24 / 20)
+                        )
+                    }
+                    else ContactAvatar(name, contact?.photo, ItemLeadingAvatarSize, look = contact?.look)
                     if (call.encrypted) CallFaceMark(AppIcons.Lock, "End-to-end encrypted", Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
                 }
                 // Bold if not read: a missed call not seen yet, as the model's call log row sets it (Apache-2.0, The
@@ -851,9 +980,14 @@ private fun CallLine(
                         // not ported: NumberActions.openContact (the kit's, called as it is)
                         add(PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, contact.contactId) })
                     }
-                    if (NumberActions.canBlock(context)) {
-                        add(PillItem(AppIcons.Block, "Block", PillMotion.WIGGLE, danger = true) { confirmBlock = true })
-                    }
+                }
+                // Select, before the red group, as SMS's conversation menu offers it (its onRoomSelectClick, picked =
+                // setOf(c.threadId)): a selection starts with this card.
+                // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationsScreen
+                // not ported: the rest of SMS's menu (conversations' own: read, pin, archive, report)
+                add(PillItem(AppIcons.CheckCircle, "Select", PillMotion.BOUNCE) { onSelect() })
+                if (!call.hidden && NumberActions.canBlock(context)) {
+                    add(PillItem(AppIcons.Block, "Block", PillMotion.WIGGLE, danger = true) { confirmBlock = true })
                 }
                 add(PillItem(AppIcons.Delete, "Delete from history", PillMotion.DROP, danger = true) { onDelete() })
             }

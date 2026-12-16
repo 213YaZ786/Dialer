@@ -876,7 +876,27 @@ class ReviewScreenshotTest : ScreenshotBase() {
         tabs("tabs_recents_block", TopDestination.RECENTS) {
             recentsCardMenu()
             tapText("Block")
+            // The row plays its wiggle before its action (PillMenu's PillRow), as selectTwo waits for Select's bounce.
+            frames(120)
         }
+    }
+
+    // Several cards taken (requests.md point 72, SMS's selection): the card's menu offering Select, then a second card
+    // taken by a tap, the pill at the top with the count, Select all and Delete; drawn as recentsBlock opens the card's
+    // menu and taps an item of it.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ReviewScreenshotTest.kt#recentsBlock
+    // not ported: blockable (nothing is blocked here)
+    @Test
+    fun selectMenu() = tabs("select_menu", TopDestination.RECENTS) { recentsCardMenu() }
+
+    @Test
+    fun selectTwo() = tabs("select_two", TopDestination.RECENTS) {
+        recentsCardMenu()
+        // The row plays its bounce before its action (PillMenu's PillRow): the frames of the whole motion.
+        tapText("Select")
+        frames(120)
+        compose.onAllNodes(clickLabel("Select")).onFirst().performClick()
+        frames()
     }
 
     // The call log refused for good: Allow asks, Android answers no at once, the dialog says where to allow it.
