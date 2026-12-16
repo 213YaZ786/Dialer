@@ -146,6 +146,11 @@ import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneAlertDialog
 import com.yaz.dialer.ui.component.ZoneSurface
+import com.yaz.dialer.ui.component.FloatingPane
+import com.yaz.dialer.ui.glass.LocalGlass
+import com.yaz.dialer.ui.glass.LocalGlassBackdrop
+import com.yaz.dialer.ui.glass.glassSource
+import com.yaz.dialer.ui.glass.rememberGlassBackdrop
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.theme.ColorRoles
@@ -248,10 +253,25 @@ fun CallScreen(
     val behind by animateFloatAsState(if (compact) 1f else 0f, motionScheme.defaultEffectsSpec(), label = "behind")
     // The dimming in the theme's scrim role, no fixed black.
     val scrim = MaterialTheme.colorScheme.scrim
+    // The call's ground recorded for the sheet's glass, as FloatingFrame records its content: one backdrop, glassSource
+    // on what lies behind the sheet only (this ground: the page's light, a saved contact's photo blurred or their
+    // colour, a poster, a video), never on the sheet or its buttons; the sheet reads it through LocalGlassBackdrop,
+    // given only while glass is on (glassBackdrop). Inside PosterTheme, so a saved contact's ground is recorded under
+    // the look it provides. The blur and the dimming of an open keypad stay outside glassSource, as FloatingFrame
+    // keeps its fade outside: the backdrop records the ground whole.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingFrame
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/GlassBackdrop.kt#glassSource
+    // not ported: glassSource (the kit's own modifier, called as it is), FloatingPane (the kit's own pane, called as it is)
+    // not ported: onPostScroll, calculateLeftPadding, calculateTopPadding, calculateRightPadding, calculateBottomPadding (FloatingFrame's scroll sum and Scaffold padding: the call column has no header over it)
+    // not ported: topBar, body, floating, SubcomposeLayout (FloatingFrame's three slots: the ground and the column are the call screen's own Box children)
+    val look = LocalGlass.current
+    val backdrop = rememberGlassBackdrop()
+    val glassBackdrop = backdrop.takeIf { look != null }
     Box(
         Modifier.fillMaxSize()
             .then(if (behind > 0f) Modifier.blur((28 * behind).dp) else Modifier)
             .drawWithContent { drawContent(); drawRect(scrim.copy(alpha = 0.22f * behind)) }
+            .then(if (look != null) Modifier.glassSource(backdrop, look) else Modifier)
     ) {
         if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING)) VideoStage(call, actions, photo = photo, look = entry?.look)
         else if (poster) PosterStage(entry)
@@ -358,7 +378,11 @@ fun CallScreen(
         val sheetRoom = with(androidx.compose.ui.platform.LocalDensity.current) { sheetHeight.toDp() }
         Box(Modifier.fillMaxWidth().heightIn(min = if (ended) sheetRoom else 0.dp)) {
         EndingSheet(visible = !ended) {
-        ZoneSurface(
+        // The sheet floats over the recorded ground as FloatingFrame's panes do (LocalGlassBackdrop provided around
+        // them): the kit's FloatingPane, its glass the ground blurred, colour-controlled and lensed inside the shape,
+        // in the look's floatTint; without glass, ZoneSurface's Material surface.
+        CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop) {
+        FloatingPane(
             shape = BottomSheetDefaults.ExpandedShape,
             modifier = Modifier.fillMaxWidth().menuPane(menuPane).onSizeChanged { sheetHeight = it.height }
         ) {
@@ -432,6 +456,7 @@ fun CallScreen(
         }
         Spacer(Modifier.height(40.dp))
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+        }
         }
         }
         }

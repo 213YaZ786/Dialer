@@ -281,9 +281,9 @@ class ReviewScreenshotTest : ScreenshotBase() {
     private val store: CallStore get() = GlobalContext.get().get()
 
     // The call screen's people, read through Android's contacts as CallScreenshotTest reads them.
-    private fun callContacts() {
+    private fun callContacts(contacts: Class<out ContentProvider> = CallScreenshotTest.TestContacts::class.java) {
         shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA)
-        Robolectric.buildContentProvider(CallScreenshotTest.TestContacts::class.java).create(ContactsContract.AUTHORITY)
+        Robolectric.buildContentProvider(contacts).create(ContactsContract.AUTHORITY)
         val book: PhoneBook = GlobalContext.get().get()
         book.refresh()
         var tries = 0
@@ -466,9 +466,10 @@ class ReviewScreenshotTest : ScreenshotBase() {
         fontScale: Float = 1f,
         deviceSpec: String = devices.first().second,
         prefix: String = "new",
+        contacts: Class<out ContentProvider> = CallScreenshotTest.TestContacts::class.java,
         tap: () -> Unit = {}
     ) {
-        callContacts()
+        callContacts(contacts)
         var state by mutableStateOf(first)
         store.controls = object : CallStore.Controls {
             override fun applyMute(muted: Boolean) {
@@ -625,6 +626,66 @@ class ReviewScreenshotTest : ScreenshotBase() {
 
     @Test
     fun newNightPlain() = newCall("active_plain", one(joelleActive), darkMode = true, glass = false)
+
+    // ---- The call's bottom panel as a glass pane over the recorded ground (point 55): `review_glasspanel_<state>` ----
+
+    /**
+     * One state of the call screen for the panel's glass, as Now in Android's captureMultiDevice takes a screen: the
+     * device, the dark mode, the glass switch, the contacts behind it, the name, then the picture (newCall's steps).
+     * https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureMultiDevice
+     */
+    private fun glassPanel(
+        name: String,
+        first: CallsState,
+        keypad: Boolean = false,
+        darkMode: Boolean = false,
+        glass: Boolean = true,
+        contacts: Class<out ContentProvider> = CallScreenshotTest.TestContacts::class.java
+    ) = newCall(name, first, keypad = keypad, darkMode = darkMode, glass = glass, prefix = "glasspanel", contacts = contacts)
+
+    private val strangerActive get() = call(1, CallPhase.ACTIVE, null, STRANGER, connectedAgo = MINUTES)
+
+    // Each test calls glassPanel() (captureMultiDevice's steps, above) for one state.
+    @Test fun glassPanelUnknown() = glassPanel("active_unknown", one(strangerActive))
+    @Test fun glassPanelUnknownNight() = glassPanel("active_unknown", one(strangerActive), darkMode = true)
+    // A saved contact with a photo and no poster chosen: the photo blurred behind the screen (CallingCard).
+    @Test fun glassPanelPhoto() = glassPanel("active_photo", one(call(1, CallPhase.ACTIVE, POSTER, POSTER_NUMBER, connectedAgo = MINUTES)), contacts = PhotoContacts::class.java)
+    // A saved contact with no photo: their colour (ContactGround).
+    @Test fun glassPanelSaved() = glassPanel("active_saved", one(joelleActive))
+    // A poster chosen in Contacts: the poster full screen.
+    @Test fun glassPanelPoster() = glassPanel("active_poster", one(call(1, CallPhase.ACTIVE, POSTER, POSTER_NUMBER, connectedAgo = MINUTES)))
+    @Test fun glassPanelIncoming() = glassPanel("incoming_unknown", one(strangerRinging))
+    @Test fun glassPanelKeypad() = glassPanel("keypad_unknown", one(strangerActive), keypad = true)
+    @Test fun glassPanelTwoCalls() = glassPanel(
+        "two_calls",
+        CallsState(
+            calls = listOf(
+                call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES, canMerge = true),
+                call(2, CallPhase.HOLDING, SOFIA, SOFIA_NUMBER, connectedAgo = MINUTES)
+            ),
+            route = earAndSpeaker.first(), routes = earAndSpeaker
+        )
+    )
+    @Test fun glassPanelPlain() = glassPanel("active_unknown_plain", one(strangerActive), glass = false)
+
+    /**
+     * CallScreenshotTest's TestContacts with no look row: the poster's person keeps her photo but has chosen no poster,
+     * so the call screen draws her photo blurred (CallingCard) instead of the poster. Its query, openAssetFile, getType,
+     * insert, delete and update, the look rows ("data") answered empty, the rest by TestContacts itself.
+     * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#TestContacts
+     */
+    class PhotoContacts : ContentProvider() {
+        private val contacts = CallScreenshotTest.TestContacts()
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor =
+            if (uri.pathSegments == listOf("data")) android.database.MatrixCursor(projection ?: arrayOf(ContactsContract.Data.CONTACT_ID))
+            else contacts.query(uri, projection, selection, selectionArgs, sortOrder)
+        override fun openAssetFile(uri: Uri, mode: String) = contacts.openAssetFile(uri, mode)
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+    }
 
     @Test
     fun callVideoCameraOff() = callScreen("call_video_camera_off", one(call(1, CallPhase.ACTIVE, SOFIA, SOFIA_NUMBER, connectedAgo = MINUTES, video = true))) {
@@ -1144,5 +1205,7 @@ class ReviewScreenshotTest : ScreenshotBase() {
         const val LONGEST = "Marie-Christine Delacroix-Beaumont de la Tour-d'Auvergne"
         const val ARABIC = "يوسف بن علي"
         const val KENJI = "Kenji Watanabe"
+        const val POSTER = "Valentina Ivanova"
+        const val POSTER_NUMBER = "+79161234567"
     }
 }
