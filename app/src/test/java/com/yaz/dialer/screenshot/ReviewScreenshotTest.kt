@@ -90,6 +90,7 @@ import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassGround
 import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
@@ -177,7 +178,12 @@ class ReviewScreenshotTest : ScreenshotBase() {
                 // (ScreenshotBase's Frame).
                 DialerTheme(darkTheme = darkMode, dynamicColor = false) {
                     val look = rememberGlassLook(MaterialTheme.colorScheme, glass, quiet = true, liquidZones = true)
-                    CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                    // DialerSurface's LocalLeftHanded, read from the same store (ScreenshotBase's Frame).
+                    CompositionLocalProvider(
+                        LocalGlass provides look,
+                        LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                        LocalLeftHanded provides settings.current.leftHanded
+                    ) {
                         Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                             body()
                         }
@@ -1161,6 +1167,71 @@ class ReviewScreenshotTest : ScreenshotBase() {
     fun lot2MaterialActive() {
         settings.update { it.copy(materialCallButtons = true) }
         newCall("material_active", one(joelleActive), prefix = "lot2")
+    }
+
+    // ---- 8. Left-handed (point 59): `review_left_<state>` ----
+
+    /**
+     * The call screen over [first] with Settings' Left-handed on, as newCall draws it through captureForDevice, by day
+     * or by night. The work its page starts off the main thread is waited for with ScreenshotBase's offMainDone, not a
+     * sleep, then [tap].
+     * https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureForDevice
+     */
+    private fun leftCall(name: String, first: CallsState, darkMode: Boolean = false, tap: () -> Unit = {}) {
+        settings.update { it.copy(leftHanded = true) }
+        callContacts()
+        var state by mutableStateOf(first)
+        store.controls = object : CallStore.Controls {
+            override fun applyMute(muted: Boolean) {
+                state = state.copy(muted = muted)
+            }
+
+            override fun applyRoute(route: AudioRoute) {
+                state = state.copy(route = route)
+            }
+        }
+        val interact = {
+            frames()
+            offMainDone("the call screen")
+            frames()
+            tap()
+            frames()
+        }
+        captureForDevice(devices.first().first, devices.first().second, "left_$name", true, interact, darkMode) {
+            CallScreen(state = state, keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = store)
+        }
+    }
+
+    // Answer on the left, Decline on the right.
+    @Test
+    fun leftIncoming() = leftCall("incoming", one(joelleRinging))
+
+    @Test
+    fun leftIncomingNight() = leftCall("incoming", one(joelleRinging), darkMode = true)
+
+    // Hang up and the controls, unfolded, at the bottom start.
+    @Test
+    fun leftVideo() = leftCall("video", one(sofiaVideo)) { tapDescribed("Controls") }
+
+    // Each card's call button at its start, the hidden number's greyed one too.
+    @Test
+    fun leftRecents() {
+        settings.update { it.copy(leftHanded = true) }
+        tabs("left_recents", TopDestination.RECENTS)
+    }
+
+    // The dialpad button at its usual place mirrored, on the left.
+    @Test
+    fun leftTabsDialpadButton() {
+        settings.update { it.copy(leftHanded = true) }
+        tabs("left_tabs_dialpad_button", TopDestination.FAVORITES)
+    }
+
+    // Appearance opened, the Left-handed tile on.
+    @Test
+    fun leftSettingsAppearance() {
+        settings.update { it.copy(leftHanded = true) }
+        settingsScreen("left_settings_appearance", "Appearance")
     }
 
     // ---- 6. The guide ----

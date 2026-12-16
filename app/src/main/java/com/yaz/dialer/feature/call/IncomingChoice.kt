@@ -54,6 +54,8 @@ import com.yaz.dialer.ui.glass.GlassLook
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.theme.customColors
 import kotlin.math.hypot
 import kotlinx.coroutines.launch
@@ -175,10 +177,35 @@ fun IncomingChoice(
         }
     }
     Spacer(Modifier.height(36.dp))
+    // FlorisBoard's ImeUi row: the one-handed side read from the settings, the element put before the others for
+    // START and after them for END, each keeping its own layout. Here Answer is that element: at the end for a right
+    // hand (Decline first, as every phone), first for a left hand (Settings' Left-handed). The wave starts from each
+    // button's centre as measured (onCenter), so it follows the button to its side.
+    // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+    // not ported: OneHandedPanel (the empty side's panel with its arrows: here the row's other button stands there),
+    // oneHandedModeScaleFactor and keyboardWeight (the keyboard narrowed to the thumb: the buttons keep their size),
+    // the portrait-only test (a call is answered in either orientation), the Ltr provided around the row
+    // (LocalLayoutDirection is never provided anew in Dialer), SnyggBox, SnyggSurfaceView, bottomOffset, the IME modes
+    val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
+        @Composable
+        fun AnswerButton() = GlassCallButton(
+            icon = AppIcons.Call,
+            label = if (onEndAndAnswer != null) "Hold & answer" else "Answer",
+            color = custom.answerFill.accent,
+            contentColor = custom.answerFill.onAccent,
+            size = 88.dp,
+            swell = answerSwell.value * (1f + 0.04f * breath),
+            fade = answerFade.value,
+            onCenter = { answerAt = it },
+            onClick = { acceptCallByUser(false /* answerVideoAsAudio */) }
+        )
+        if (oneHandedMode == OneHandedMode.START) {
+            AnswerButton()
+        }
         GlassCallButton(
             icon = AppIcons.CallEnd,
             label = "Decline",
@@ -190,17 +217,9 @@ fun IncomingChoice(
             onCenter = { declineAt = it },
             onClick = { choose(false) }
         )
-        GlassCallButton(
-            icon = AppIcons.Call,
-            label = if (onEndAndAnswer != null) "Hold & answer" else "Answer",
-            color = custom.answerFill.accent,
-            contentColor = custom.answerFill.onAccent,
-            size = 88.dp,
-            swell = answerSwell.value * (1f + 0.04f * breath),
-            fade = answerFade.value,
-            onCenter = { answerAt = it },
-            onClick = { acceptCallByUser(false /* answerVideoAsAudio */) }
-        )
+        if (oneHandedMode == OneHandedMode.END) {
+            AnswerButton()
+        }
     }
     }
 }

@@ -12,6 +12,7 @@ import com.yaz.dialer.data.settings.ThemeMode
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import org.koin.compose.koinInject
 
 /**
@@ -36,7 +37,12 @@ internal fun CallContactsSurface(content: @Composable () -> Unit) {
         val look = rememberGlassLook(MaterialTheme.colorScheme, settings.glass, quiet = true, liquidZones = true)
         // Text and icons take the theme's colour in every window: without it
         // Compose draws them black, unreadable on a dark ground.
-        CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+        // Settings' Left-handed, as DialerSurface provides it.
+        CompositionLocalProvider(
+            LocalGlass provides look,
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            LocalLeftHanded provides settings.leftHanded
+        ) {
             content()
         }
     }

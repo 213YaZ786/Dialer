@@ -425,7 +425,8 @@ class SettingsBothWaysTest : ScreenshotBase() {
         var scheme: ColorScheme? = null,
         var glass: GlassLook? = null,
         var body: TextUnit = TextUnit.Unspecified,
-        var custom: com.yaz.dialer.ui.theme.CustomColors? = null
+        var custom: com.yaz.dialer.ui.theme.CustomColors? = null,
+        var leftHanded: Boolean? = null
     )
 
     // The app's own frame, DialerSurface, as MainActivity and CallActivity draw every window in it.
@@ -438,11 +439,13 @@ class SettingsBothWaysTest : ScreenshotBase() {
                     val glass = LocalGlass.current
                     val body = MaterialTheme.typography.bodyLarge.fontSize
                     val custom = com.yaz.dialer.ui.theme.customColors()
+                    val leftHanded = com.yaz.dialer.ui.theme.LocalLeftHanded.current
                     SideEffect {
                         seen.scheme = scheme
                         seen.glass = glass
                         seen.body = body
                         seen.custom = custom
+                        seen.leftHanded = leftHanded
                     }
                 }
             }
@@ -510,6 +513,21 @@ class SettingsBothWaysTest : ScreenshotBase() {
         val red = com.yaz.dialer.ui.theme.getColorRoles(0xFFC5221F.toInt(), isLightTheme = true)
         assertEquals(green.accent, seen.custom!!.answerFill.accent)
         assertEquals(red.accent, seen.custom!!.hangUpFill.accent)
+    }
+
+    // Off by default; on: the surface gives Left-handed to every screen, its side START; off: END back.
+    // As the materialCallButtons test above reads what the surface gives.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/SettingsBothWaysTest.kt#materialCallButtons
+    @Test
+    fun leftHanded() {
+        val seen = surface()
+        assertEquals(false, seen.leftHanded)
+        change { it.copy(leftHanded = true) }
+        assertEquals(true, seen.leftHanded)
+        assertEquals(com.yaz.dialer.data.settings.OneHandedMode.START, settings.current.oneHandedMode)
+        change { it.copy(leftHanded = false) }
+        assertEquals(false, seen.leftHanded)
+        assertEquals(com.yaz.dialer.data.settings.OneHandedMode.END, settings.current.oneHandedMode)
     }
 
     // Every text style grows by the step chosen, and comes back.

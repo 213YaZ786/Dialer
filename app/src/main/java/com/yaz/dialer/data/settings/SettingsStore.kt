@@ -19,6 +19,16 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 @Serializable
 enum class AnnounceMode { OFF, HEADPHONES, ALWAYS }
 
+/**
+ * The side the thumb's main actions sit on: END for a right hand (the default), START for a left hand. FlorisBoard's
+ * one-handed side, as it is; Settings keeps it as [Settings.leftHanded] and [Settings.oneHandedMode] reads it back.
+ * https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/ime/onehanded/OneHandedMode.kt#OneHandedMode
+ */
+enum class OneHandedMode {
+    START,
+    END;
+}
+
 @Serializable
 data class Settings(
     /** To call back cards already shown once (CallBacks.key), so each shows once. */
@@ -36,6 +46,8 @@ data class Settings(
     val glass: Boolean = true,
     /** Answer and Hang up in the theme's primary and error colours instead of green and red. */
     val materialCallButtons: Boolean = false,
+    /** Answer, the video call's controls, the dialpad button and Recents' call buttons on the left thumb's side. */
+    val leftHanded: Boolean = false,
     /** Multiplier on every text style, one of the steps in ui.theme.TEXT_SCALES. */
     val textScale: Float = 1f,
     /** Index of the tab shown last, so the app reopens where it was left. */
@@ -87,7 +99,11 @@ data class Settings(
     val displayOrder: ContactDisplayPreferences.DisplayOrder = ContactDisplayPreferences.DisplayOrder.PRIMARY,
     /** Sort order of the contacts: by first name (BY_PRIMARY) or by last name, ContactDisplayPreferences. */
     val sortOrder: ContactDisplayPreferences.SortOrder = ContactDisplayPreferences.SortOrder.BY_PRIMARY
-)
+) {
+    /** [leftHanded] as FlorisBoard's side: START for a left hand, END otherwise. */
+    // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/ime/onehanded/OneHandedMode.kt#OneHandedMode
+    val oneHandedMode: OneHandedMode get() = if (leftHanded) OneHandedMode.START else OneHandedMode.END
+}
 
 /**
  * Small preference file, plain JSON written atomically, like the other apps.

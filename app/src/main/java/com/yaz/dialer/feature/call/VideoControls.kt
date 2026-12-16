@@ -55,6 +55,8 @@ import com.yaz.dialer.core.call.CallsState
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.theme.customColors
 
 /**
@@ -92,13 +94,24 @@ fun VideoCallLayer(
         // Hang up and the controls are the pane their menus open above (MenuAbove), never over a button.
         val menuPane = remember { MenuPane() }
         CompositionLocalProvider(LocalMenuPane provides menuPane) {
+        // The one-handed side as FlorisBoard's ImeUi reads it: END for a right hand, the controls at the bottom end;
+        // START (Settings' Left-handed), at the bottom start, the same gap from that edge. Their own order and layout
+        // direction stay as they are.
+        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+        // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed: the controls
+        // only change corner), the portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+        val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
+                .align(if (oneHandedMode == OneHandedMode.START) Alignment.BottomStart else Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(end = 20.dp, bottom = 24.dp)
+                .padding(
+                    start = if (oneHandedMode == OneHandedMode.START) 20.dp else 0.dp,
+                    end = if (oneHandedMode == OneHandedMode.END) 20.dp else 0.dp,
+                    bottom = 24.dp
+                )
                 .menuPane(menuPane)
         ) {
             var hangUpAt by remember { mutableStateOf(Offset.Zero) }

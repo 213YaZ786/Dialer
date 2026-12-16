@@ -25,6 +25,7 @@ import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassGround
 import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -127,7 +128,12 @@ abstract class ScreenshotBase {
         CompositionLocalProvider(LocalInspectionMode provides true) {
             DialerTheme(darkTheme = night, dynamicColor = false) {
                 val look = rememberGlassLook(MaterialTheme.colorScheme, !plain, quiet = true, liquidZones = true)
-                CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                // DialerSurface's LocalLeftHanded, read from the same store.
+                CompositionLocalProvider(
+                    LocalGlass provides look,
+                    LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    LocalLeftHanded provides settings.current.leftHanded
+                ) {
                     key(picture) {
                         Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                             body()

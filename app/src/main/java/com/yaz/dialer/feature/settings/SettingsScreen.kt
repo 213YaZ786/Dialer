@@ -253,6 +253,11 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 id = "callbuttons", name = "Material You call buttons", title = "Material You call buttons", icon = AppIcons.Palette,
                 summary = "Answer and Hang up in your theme's colours.",
                 checked = settings.materialCallButtons, onChange = viewModel::setMaterialCallButtons
+            ),
+            SettingsSwitchTile(
+                id = "lefthanded", name = "Left-handed", title = "Left-handed", icon = AppIcons.SwipeLeft,
+                summary = "",
+                checked = settings.leftHanded, onChange = viewModel::setLeftHanded
             )
         ),
         ABOUT to listOf(

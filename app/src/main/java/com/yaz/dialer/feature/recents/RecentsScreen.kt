@@ -66,6 +66,8 @@ import com.yaz.dialer.data.calllog.CallLogCache
 import com.yaz.dialer.data.contacts.PhoneBook
 import androidx.compose.ui.res.stringResource
 import com.yaz.dialer.data.contacts.PhoneIndex
+import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar
@@ -459,10 +461,51 @@ private fun CallLine(
             // for the face with its name under it on one line, the last call as a bubble beside it, the call button
             // at the end. Every card has the same least height so a grid row stays even.
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+            // FlorisBoard's ImeUi row: the one-handed side read from the settings, the element put before the others
+            // for START and after them for END. Here the call button is that element: at the card's end for a right
+            // hand, at its start, before the face, for a left hand (Settings' Left-handed); the face, the name, the
+            // time and the bubble keep their order, and the card's paddings trade sides with the button.
+            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset, the IME modes
+            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.heightIn(min = if (even) CARD_HEIGHT else 0.dp).padding(start = CARD_CONTENT_START, end = 10.dp, top = 10.dp, bottom = 10.dp)
+                modifier = Modifier.heightIn(min = if (even) CARD_HEIGHT else 0.dp).padding(
+                    start = if (oneHandedMode == OneHandedMode.START) 10.dp else CARD_CONTENT_START,
+                    end = if (oneHandedMode == OneHandedMode.START) CARD_CONTENT_START else 10.dp,
+                    top = 10.dp,
+                    bottom = 10.dp
+                )
             ) {
+                // The call circle as large as Material's minimum target, so the whole target is the circle's own: a touch
+                // beside a smaller one would land on the card first.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
+                val target = LocalMinimumInteractiveComponentSize.current
+                @Composable
+                fun CallButton() {
+                    if (!call.hidden) {
+                        ZoneSurface(shape = CircleShape, onClick = ::callBack, modifier = Modifier.size(target)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
+                            }
+                        }
+                    } else {
+                        // A hidden number cannot be called back: the same button, greyed and inert, so every row keeps
+                        // its time in one column. Material 3's disabled icon: onSurface at 38 % (FilledTonalIconButtonTokens
+                        // DisabledColor / DisabledOpacity,
+                        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledTonalIconButtonTokens.kt).
+                        ZoneSurface(shape = CircleShape, modifier = Modifier.size(target)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(AppIcons.Call, contentDescription = "Hidden number, no call back", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                            }
+                        }
+                    }
+                }
+                if (oneHandedMode == OneHandedMode.START) {
+                    CallButton()
+                    Spacer(Modifier.width(6.dp))
+                }
                 // AOSP Dialer's call log entry (new_call_log_entry.xml,
                 // https://android.googlesource.com/platform/packages/apps/Dialer/+/refs/heads/main/java/com/android/dialer/calllog/ui/res/layout/new_call_log_entry.xml):
                 // the photo, then the name on the first line and the call's type and time on the second, the call
@@ -531,27 +574,9 @@ private fun CallLine(
                 // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/NewDot.kt#NewDot
                 // not ported: NewDot (the kit's own, called as it is with its visible and modifier)
                 NewDot(visible = !isRead, modifier = Modifier.padding(start = 6.dp))
-                Spacer(Modifier.width(6.dp))
-                // The call circle as large as Material's minimum target, so the whole target is the circle's own: a touch
-                // beside a smaller one would land on the card first.
-                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
-                val target = LocalMinimumInteractiveComponentSize.current
-                if (!call.hidden) {
-                    ZoneSurface(shape = CircleShape, onClick = ::callBack, modifier = Modifier.size(target)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
-                        }
-                    }
-                } else {
-                    // A hidden number cannot be called back: the same button, greyed and inert, so every row keeps
-                    // its time in one column. Material 3's disabled icon: onSurface at 38 % (FilledTonalIconButtonTokens
-                    // DisabledColor / DisabledOpacity,
-                    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledTonalIconButtonTokens.kt).
-                    ZoneSurface(shape = CircleShape, modifier = Modifier.size(target)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(AppIcons.Call, contentDescription = "Hidden number, no call back", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-                        }
-                    }
+                if (oneHandedMode == OneHandedMode.END) {
+                    Spacer(Modifier.width(6.dp))
+                    CallButton()
                 }
             }
             }

@@ -138,6 +138,7 @@ import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.LocalGlassBackdrop
 import com.yaz.dialer.ui.glass.glassSource
 import com.yaz.dialer.ui.glass.rememberGlassBackdrop
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -682,8 +683,15 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
         val side = with(density) { ButtonSize.toPx() }
         val roomX = (constraints.maxWidth - side).coerceAtLeast(0f)
         val roomY = (constraints.maxHeight - side).coerceAtLeast(0f)
-        val usual = with(density) { Offset(roomX - 8.dp.toPx(), roomY - (above - 12.dp).coerceAtLeast(0.dp).toPx()) }
-        val saved = if (settings.dialpadX >= 0f) Offset(settings.dialpadX * roomX, settings.dialpadY * roomY) else null
+        // Left-handed (Settings), the place shown is mirrored across: the usual one at the other edge, the saved
+        // fraction read through invert. A drag is stored through invert too, so the setting turned off shows it back
+        // on the mirrored side.
+        val horizontal = LocalLeftHanded.current
+        val usualX = with(density) { roomX - 8.dp.toPx() }
+        val usual = with(density) {
+            Offset(if (horizontal) roomX - usualX else usualX, roomY - (above - 12.dp).coerceAtLeast(0.dp).toPx())
+        }
+        val saved = if (settings.dialpadX >= 0f) Offset(invert(settings.dialpadX, horizontal) * roomX, settings.dialpadY * roomY) else null
         var dragging by remember { mutableStateOf<Offset?>(null) }
         val show = if (demo) rememberDemo() else null
         val rest = dragging ?: saved ?: usual
@@ -719,7 +727,7 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
                     role = Role.Button
                     contentDescription = "Dialpad"
                 }
-                .pointerInput(roomX, roomY) {
+                .pointerInput(roomX, roomY, horizontal) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         val up = withTimeoutOrNull(longPress) { waitForUpOrCancellation() }
@@ -742,7 +750,7 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
                         val placed = where
                         store.update {
                             it.copy(
-                                dialpadX = if (roomX > 0f) placed.x / roomX else 1f,
+                                dialpadX = invert(if (roomX > 0f) placed.x / roomX else 1f, horizontal),
                                 dialpadY = if (roomY > 0f) placed.y / roomY else 1f
                             )
                         }
@@ -769,6 +777,20 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
             )
         }
     }
+}
+
+/**
+ * A place across the room, as a fraction from 0 to 1, mirrored when [horizontal]: Mihon's Region.invert, whose
+ * rectangle in fractions of the screen becomes 1f - right on the left and 1f - left on the right when the taps are
+ * inverted horizontally. The dialpad button's fraction is of the room left once its own width is taken (roomX), so
+ * its left edge mirrored is 1f - x. Applied twice it gives the place back, so it reads and stores alike.
+ * https://raw.githubusercontent.com/mihonapp/mihon/main/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/ViewerNavigation.kt#invert
+ * not ported: the vertical inversion (the button is mirrored across only), Region's copy of a Rect and its type,
+ * TappingInvertMode (Left-handed is one switch), getRegions, getAction, actionOf, NavigationRegion (a reader's tap zones)
+ */
+internal fun invert(x: Float, horizontal: Boolean): Float {
+    if (!horizontal) return x
+    return 1f - x
 }
 
 /** Where the show is: how far the button has gone (dp, towards the middle), its lift, the finger's presence. */
