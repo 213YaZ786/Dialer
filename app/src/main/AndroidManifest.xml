@@ -272,6 +272,20 @@
             </intent-filter>
         </receiver>
 
+        <!-- Handles voicemail notifications from telephony, LineageOS Dialer's (Apache-2.0):
+             https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/AndroidManifest.xml#LegacyVoicemailNotificationReceiver
+             Behind MODIFY_PHONE_STATE as the missed calls receiver: only the phone process sends it.
+             not ported: com.android.voicemail.VoicemailClient.ACTION_SHOW_LEGACY_VOICEMAIL (no visual voicemail client) -->
+        <receiver
+            android:name=".core.call.LegacyVoicemailNotificationReceiver"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.MODIFY_PHONE_STATE">
+            <intent-filter>
+                <action android:name="android.telephony.action.SHOW_VOICEMAIL_NOTIFICATION" />
+            </intent-filter>
+        </receiver>
+
         <!-- Looks at incoming calls before they ring: hidden numbers and
              unknown callers, as the user chose. Bound by Telecom only. Direct boot
              aware: before the first unlock Telecom's lookup (queryIntentServicesAsUser,

@@ -59,4 +59,16 @@
     <string name="payphone">Payphone</string>
     <string name="private_num_non_verizon">Private number</string>
     <string name="voicemail_string">Voicemail</string>
+
+    <!-- The voicemail notice's words, LineageOS Dialer's (Apache-2.0, The Android Open Source Project).
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/values/strings.xml#notification_voicemail_title
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/notification/res/values/strings.xml#notification_channel_voicemail -->
+    <plurals name="notification_voicemail_title">
+        <item quantity="one">Voicemail</item>
+        <item quantity="other"><xliff:g id="count" xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">%1$d</xliff:g> Voicemails</item>
+    </plurals>
+    <string name="notification_voicemail_text_format">Dial <xliff:g id="voicemail_number" xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">%s</xliff:g></string>
+    <string name="notification_voicemail_no_vm_number">Voicemail number unknown</string>
+    <string name="notification_channel_voicemail">Voicemails</string>
+    <string name="notification_channel_misc">Default</string>
 </resources>

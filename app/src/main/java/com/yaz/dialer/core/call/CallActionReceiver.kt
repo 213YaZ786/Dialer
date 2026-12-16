@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.telecom.CallAudioState
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.util.Log
 import androidx.annotation.WorkerThread
@@ -32,6 +33,14 @@ class CallActionReceiver : BroadcastReceiver(), KoinComponent {
     // not ported: pullExternalCall, closeSystemDialogs (no external calls are shown)
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            ACTION_LEGACY_VOICEMAIL_DISMISSED -> {
+                // CallLogNotificationsService#onHandleIntent's ACTION_LEGACY_VOICEMAIL_DISMISSED: a preference write
+                // only, no call log permission asked.
+                intent.getParcelableExtra(EXTRA_PHONE_ACCOUNT_HANDLE, PhoneAccountHandle::class.java)?.let {
+                    LegacyVoicemailNotificationReceiver.setDismissed(context, it, true)
+                }
+                return
+            }
             ACTION_CANCEL_ALL_MISSED_CALLS,
             ACTION_CANCEL_SINGLE_MISSED_CALL,
             ACTION_CALL_BACK_FROM_MISSED_CALL_NOTIFICATION -> {
@@ -107,8 +116,8 @@ class CallActionReceiver : BroadcastReceiver(), KoinComponent {
      * each marking the call log read and cancelling as the model does. Its IntentService becomes this receiver's
      * goAsync, the work on DialerExecutor off the main thread: nothing stays running once it is done.
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#onHandleIntent
-     * not ported: markAllNewVoicemailsAsOld, createMarkAllNewVoicemailsAsOldIntent, createMarkSingleNewVoicemailAsOldIntent,
-     * createLegacyVoicemailDismissedPendingIntent (no voicemail notices here)
+     * not ported: markAllNewVoicemailsAsOld, createMarkAllNewVoicemailsAsOldIntent, createMarkSingleNewVoicemailAsOldIntent
+     * (no visual voicemail here); ACTION_LEGACY_VOICEMAIL_DISMISSED is handled in onReceive, before the permission check
      * not ported: CancelAllMissedCallsWorker, cancelAllMissedCalls (onHandleIntent already runs on DialerExecutor;
      * CallHistory keeps its own cancelAllMissedCalls)
      */
@@ -171,6 +180,28 @@ class CallActionReceiver : BroadcastReceiver(), KoinComponent {
             val intent = Intent(context, CallActionReceiver::class.java)
             intent.setAction(ACTION_CANCEL_SINGLE_MISSED_CALL)
             intent.setData(callUri)
+            return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        }
+
+        internal const val ACTION_LEGACY_VOICEMAIL_DISMISSED = "com.yaz.dialer.calllog.ACTION_LEGACY_VOICEMAIL_DISMISSED"
+
+        private const val EXTRA_PHONE_ACCOUNT_HANDLE = "PHONE_ACCOUNT_HANDLE"
+
+        // The model's service intent becomes this receiver's. Its identifier is the handle's id: extras never tell two
+        // PendingIntents apart, so with two SIMs each keeps its own handle.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#createLegacyVoicemailDismissedPendingIntent
+        // not ported: onHandleIntent, cancelAllMissedCallsBackground (ported above in this file)
+        // not ported: createCancelAllMissedCallsPendingIntent (ported above in this file)
+        // not ported: createCancelSingleMissedCallPendingIntent (ported above in this file)
+        // not ported: cancelAllMissedCalls, doInBackground (onHandleIntent runs off the main thread already)
+        // not ported: markAllNewVoicemailsAsOld (no visual voicemail here)
+        // not ported: createMarkAllNewVoicemailsAsOldIntent (no visual voicemail here)
+        // not ported: createMarkSingleNewVoicemailAsOldIntent (no visual voicemail here)
+        fun createLegacyVoicemailDismissedPendingIntent(context: Context, phoneAccountHandle: PhoneAccountHandle): PendingIntent {
+            val intent = Intent(context, CallActionReceiver::class.java)
+            intent.setAction(ACTION_LEGACY_VOICEMAIL_DISMISSED)
+            intent.setIdentifier(phoneAccountHandle.id)
+            intent.putExtra(EXTRA_PHONE_ACCOUNT_HANDLE, phoneAccountHandle)
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         }
     }

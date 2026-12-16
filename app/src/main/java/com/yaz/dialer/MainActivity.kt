@@ -59,7 +59,8 @@ class MainActivity : ComponentActivity() {
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#onHandleIntent
     // not ported: isShowTabIntent, getTabFromIntent (the model's own ACTION_SHOW_TAB, which nothing of ours sends)
     // not ported: lastTabController, selectTab (the pager keeps the tab it is on), markAllNewVoicemailsAsOld (its
-    // EXTRA_CLEAR_NEW_VOICEMAILS comes from the model's own voicemail notification, which Dialer does not post)
+    // EXTRA_CLEAR_NEW_VOICEMAILS comes from the model's visual voicemail notice; Dialer posts only the legacy one,
+    // LegacyVoicemailNotifier, whose tap is telephony's own call or settings intent)
     // The number's page (SHOW_NUMBER) is the app's own action, kept beside the model's.
     private fun onHandleIntent(intent: Intent) {
         // Some important implementation notes:
