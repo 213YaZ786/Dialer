@@ -326,7 +326,7 @@ class ReviewScreenshotTest : ScreenshotBase() {
      * The call screen over [first], as CallActivity draws CallStore's state; the store's Controls, which the bound
      * InCallService sets, answer mute and route as Telecom answers them (CallKeysTest's), into the state shown.
      */
-    private fun callScreen(name: String, first: CallsState, keypad: Boolean = false, tap: () -> Unit = {}) {
+    private fun callScreen(name: String, first: CallsState, keypad: Boolean = false, canShowKeys: Boolean = false, tap: () -> Unit = {}) {
         callContacts()
         var state by mutableStateOf(first)
         store.controls = object : CallStore.Controls {
@@ -344,9 +344,19 @@ class ReviewScreenshotTest : ScreenshotBase() {
             tap()
             frames()
         }) {
-            CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = store)
+            CallScreen(state = state, keypadOpen = keypad, onKeypad = {}, onAddCall = {}, actions = store, canShowKeys = canShowKeys)
         }
     }
+
+    // Requests.md point 70: an active call over the chat's encrypted line, our SMS there (the JVM has none: the screen is
+    // told so): "End-to-end encrypted" a capsule that shows the keys, as CallScreenshotTest's active call.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#active
+    @Test
+    fun keysCall() = callScreen(
+        "keys_call",
+        one(call(1, CallPhase.ACTIVE, JOELLE, JOELLE_NUMBER, connectedAgo = MINUTES, encrypted = true)),
+        canShowKeys = true
+    )
 
     private fun one(call: CallInfo, routes: List<AudioRoute> = earAndSpeaker) = CallsState(calls = listOf(call), route = routes.first(), routes = routes)
 
@@ -955,15 +965,25 @@ class ReviewScreenshotTest : ScreenshotBase() {
 
     // ---- 4. A number's page ----
 
-    private fun page(name: String, number: String, everyCall: List<CallEntry>? = null, tap: () -> Unit = {}) {
+    private fun page(name: String, number: String, everyCall: List<CallEntry>? = null, canShowKeys: Boolean = false, tap: () -> Unit = {}) {
         shadowOf(compose.activity.application).grantPermissions(
             Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG
         )
         val calls = everyCall ?: log
         captureMultiDevice(name, interact = tap) {
-            NumberScreen(number = number, onBack = {}, onDial = {}, everyCall = calls, contacts = Calls.people)
+            NumberScreen(number = number, onBack = {}, onDial = {}, everyCall = calls, contacts = Calls.people, canShowKeys = canShowKeys)
         }
     }
+
+    // Requests.md point 70: Joëlle's calls over the chat's encrypted line, our SMS there to show its keys (the JVM has
+    // none: the page is told so): the Encrypted capsule in the header, as NumberScreenshotTest's sales page.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/NumberScreenshotTest.kt#sales
+    @Test
+    fun keysNumber() = page(
+        "keys_number", JOELLE_NUMBER,
+        everyCall = log.map { if (it.number == JOELLE_NUMBER) it.copy(encrypted = true) else it },
+        canShowKeys = true
+    )
 
     // The page scrolled to its history, as NumberScreenshotTest's toHistory.
     private fun toHistory() {

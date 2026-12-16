@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.yaz.dialer.core.call.Dialing
+import com.yaz.dialer.core.call.KeysActions
 import com.yaz.dialer.core.call.PrefixRules
 import com.yaz.dialer.core.call.nameIsNumber
 import androidx.compose.ui.graphics.graphicsLayer
@@ -107,7 +108,9 @@ fun NumberScreen(
     // The call log and the phone's contacts as the stores read them; a screenshot test gives fixed ones here, the
     // phone's stores being empty on the JVM, as Contacts' ContactScreen takes `shown`.
     everyCall: List<com.yaz.dialer.core.calllog.CallEntry> = koinInject<CallHistory>().entries.collectAsState().value,
-    contacts: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value
+    contacts: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value,
+    // Whether our SMS is there to show the chat's keys (KeysActions); a screenshot test sets it, the JVM having no SMS.
+    canShowKeys: Boolean = LocalContext.current.let { remember(it) { KeysActions.canShowKeys(it) } }
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -189,6 +192,7 @@ fun NumberScreen(
                 val settings by settingsStore.settings.collectAsState()
                 val allowed = !hidden && ScreeningRules.isAllowed(settings.salesAllowed, number)
                 val salesBadge = !hidden && (allowed || calls.any { blockedWhy(context, it, prefixes) == "sales call" })
+                val keysBadge = !hidden && canShowKeys && calls.any { it.encrypted }
                 // The shared person header (ui/component/PersonHeader), from AOSP Dialer's call details:
                 // https://android.googlesource.com/platform/packages/apps/Dialer/+/refs/heads/main/java/com/android/dialer/calldetails/res/layout/contact_container.xml
                 // (QuickContactBadge opens the contact, then contact_name, phone_number, network toEndOf the photo; Apache-2.0).
@@ -208,15 +212,22 @@ fun NumberScreen(
                     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/calldetails/res/layout/contact_container.xml
                     // "Not a sales call" is a capsule (PersonBadge), shown for a number the sales call block turned away:
                     // one touch says it is not one (and back).
-                    badges = if (salesBadge) {
+                    // "Encrypted" beside it (SMS's person page has the same capsule) for a number called over the chat's
+                    // encrypted line, when our SMS is there: one touch shows the chat's keys there (KeysActions.showKeys),
+                    // as NumberActions.showCalls opens Dialer's page from the other apps. Both stand in the header's slot.
+                    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/NumberScreen.kt#NumberScreen
+                    badges = if (salesBadge || keysBadge) {
                         {
-                            PersonBadge(
+                            if (salesBadge) PersonBadge(
                                 AppIcons.CheckCircle,
                                 "Not a sales call",
                                 modifier = Modifier.semantics { stateDescription = if (allowed) "On" else "Off" },
                                 accent = allowed
                             ) {
                                 settingsStore.update { it.copy(salesAllowed = ScreeningRules.withAllowed(it.salesAllowed, number, !allowed)) }
+                            }
+                            if (keysBadge) PersonBadge(AppIcons.Lock, "Encrypted") {
+                                KeysActions.showKeys(context, number)
                             }
                         }
                     } else null

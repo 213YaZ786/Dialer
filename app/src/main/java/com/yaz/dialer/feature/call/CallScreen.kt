@@ -112,6 +112,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import com.yaz.dialer.core.call.KeysActions
+import com.yaz.dialer.ui.component.PersonBadge
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -168,8 +171,12 @@ fun CallScreen(
     onAddCall: () -> Unit,
     actions: CallStore,
     // The in-call keypad's presenter: the call activity's, which its hardware keys reach too (DtmfKeyListener).
-    dialpadPresenter: DialpadPresenter = remember(actions) { DialpadPresenter(actions) }
+    dialpadPresenter: DialpadPresenter = remember(actions) { DialpadPresenter(actions) },
+    // Whether our SMS is there to show the encrypted chat's keys (KeysActions); a screenshot test sets it, the JVM
+    // having no SMS.
+    canShowKeys: Boolean = androidx.compose.ui.platform.LocalContext.current.let { remember(it) { KeysActions.canShowKeys(it) } }
 ) {
+    val keysContext = androidx.compose.ui.platform.LocalContext.current
     val call = state.primary ?: return
     val wantsCompact = keypadOpen && call.phase != CallPhase.ENDED
     // The name grows back only once the keypad has faded out (the panel's fade through below: 90 ms out,
@@ -341,7 +348,11 @@ fun CallScreen(
                 call, primaryInfo, rowStyle, photo,
                 poster = if (poster) entry.look?.style ?: "classic" else null,
                 posterName = entry?.name,
-                actions = actions
+                actions = actions,
+                // The chat's keys, shown by our SMS, as the number page's Encrypted capsule opens them; started as Add
+                // call starts the dialpad, over the lock screen too (no keyguard dismissal: none of the screen's
+                // handoffs asks one).
+                onShowKeys = if (canShowKeys) { { KeysActions.showKeys(keysContext, call.number) } } else null
             )
         }
 
@@ -788,7 +799,8 @@ private fun ColumnScope.ContactGrid(
     photo: String?,
     poster: String?,
     posterName: String?,
-    actions: CallStore
+    actions: CallStore,
+    onShowKeys: (() -> Unit)? = null
 ) {
     val normalMargin = 12.dp
     val callerAvatar = poster == null
@@ -820,7 +832,7 @@ private fun ColumnScope.ContactGrid(
         Box(margins) { updateTopRow(call, primaryInfo, rowStyle) }
         // call_sim_image, call_sim_id
         Spacer(Modifier.height(normalMargin))
-        Box(margins) { updateSimRow(call, rowStyle) }
+        Box(margins) { updateSimRow(call, rowStyle, onShowKeys) }
         if (participants) {
             Spacer(Modifier.height(16.dp))
             Box(margins) { Participants(call.participants, onSplit = actions::split, onHangUp = actions::hangUp) }
@@ -874,7 +886,7 @@ private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextVie
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun updateSimRow(call: CallInfo, style: TextStyle) {
+private fun updateSimRow(call: CallInfo, style: TextStyle, onShowKeys: (() -> Unit)? = null) {
     val ended = call.phase == CallPhase.ENDED
     // Once the call has ended the line keeps its room, its last words unseen, so the name and the reason above it
     // stay where they were during the call (the sheet's room below does the same).
@@ -898,7 +910,8 @@ private fun updateSimRow(call: CallInfo, style: TextStyle) {
         connectionLabel?.let { Text(it, style = style, textAlign = TextAlign.Center) }
         if (encrypted) {
             // Over the messaging app's encrypted line: the phone network has nothing to do with it.
-            EncryptedChip(style)
+            // Once the call has ended the capsule keeps its room unseen and does nothing.
+            EncryptedChip(style, onShowKeys = onShowKeys?.let { show -> { if (!ended) show() } })
         } else {
             protocol?.let { ContactGridTopRow(it, CellProtection.protectionOf(it), style) }
         }
@@ -1599,9 +1612,29 @@ private fun Replies(replies: List<String>, onSend: (String) -> Unit, onBack: () 
     }
 }
 
-/** The mark of a call over the messaging app's end-to-end encrypted line: plain text, no zone, as it does nothing. */
+/**
+ * The mark of a call over the messaging app's end-to-end encrypted line. With our SMS there ([onShowKeys]), a capsule
+ * that shows the chat's keys, as the number page's PersonBadge with its semantics (a button to TalkBack, "Show keys");
+ * without it plain text, no zone, as it does nothing.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/NumberScreen.kt#NumberScreen
+ * not ported: NumberScreen (only its PersonBadge call with Modifier.semantics comes here)
+ */
 @Composable
-private fun EncryptedChip(style: TextStyle) {
+private fun EncryptedChip(style: TextStyle, onShowKeys: (() -> Unit)? = null) {
+    if (onShowKeys != null) {
+        PersonBadge(
+            AppIcons.Lock,
+            "End-to-end encrypted",
+            modifier = Modifier.semantics {
+                onClick(label = "Show keys") {
+                    onShowKeys()
+                    true
+                }
+            },
+            onClick = onShowKeys
+        )
+        return
+    }
     // In the top row's words; they wrap between words.
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(AppIcons.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
