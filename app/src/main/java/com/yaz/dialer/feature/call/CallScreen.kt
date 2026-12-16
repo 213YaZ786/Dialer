@@ -749,9 +749,19 @@ private object BottomRow {
  * choice, 2026-12-13), in the screen's column, every line centred inside the window's margins, one colour each, 12 dp
  * apart (normal_margin): activity_margin (16 dp) under the status bar, caller_avatar as large as the room allows (168 dp
  * at most, shrinking, gone under 64 dp), caller_name_label 16 dp below it, caller_number with the marks beside it,
- * call_status_label, then the SIM and the network (call_sim_image, call_sim_id); 16 dp above the sheet. A poster keeps
- * the order, its room in the avatar's place: the poster is the photo. The pieces (Caller, CallerFace and its shrinking
- * rule, Participants) as the screen's column laid them:
+ * call_status_label, then the SIM and the network (call_sim_image, call_sim_id); 16 dp above the sheet. The grid is
+ * LineageOS's incall_contact_grid of fragment_incoming_call.xml: the whole room above the answer method (match_parent),
+ * its rows in this order, incall_data_container's room for the face; the group, face and rows together, centred in that
+ * room in every phase (ringing, dialing, active, held, ended), so it never jumps when the call is answered. A poster
+ * keeps the order without the avatar, the name block alone centred: the poster is the photo. The pieces (Caller,
+ * CallerFace and its shrinking rule, Participants) as the screen's column laid them:
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/res/layout/fragment_incoming_call.xml#incall_contact_grid
+ * not ported: incall_contact_grid's gravity top|center_horizontal and incall_data_container holding the avatar alone
+ * under the rows (the user chose the group centred, face above, 2026-12-16)
+ * not ported: incoming_preview_texture_view, incoming_preview_surface_view, incoming_preview_texture_view_overlay,
+ * videocall_video_off (the video stage is VideoStage's)
+ * not ported: incall_important_call_badge, incall_data_container_chip_container (no important or multimedia calls)
+ * not ported: answer_method_container, incoming_secondary_button, incoming_secondary_button2 (the sheet's IncomingChoice)
  * https://raw.githubusercontent.com/FossifyOrg/Phone/main/app/src/main/res/layout/activity_call.xml
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/layout/frag_incall_voice.xml
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#L242-L409
@@ -776,33 +786,38 @@ private fun ColumnScope.ContactGrid(
     val callerAvatar = poster == null
     val margins = Modifier.padding(horizontal = IncallWindowMarginHorizontal)
     val participants = call.participants.isNotEmpty() && call.phase != CallPhase.ENDED
-    // caller_avatar
-    Spacer(Modifier.height(16.dp))
-    if (callerAvatar) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val face = minOf(CallFaceSize, maxHeight, maxWidth - 48.dp)
-            if (face >= 64.dp) CallerFace(call, photo, face)
+    // incall_contact_grid: the whole room above the sheet (match_parent), 16 dp kept at its top and bottom; the group
+    // (caller_avatar, then the rows) centred in it in every phase of the call, so answering never moves it.
+    Column(
+        Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // caller_avatar: what the rows leave, 168 dp at most, gone under 64 dp (incall_data_container's room); the rows
+        // are measured first, so the face shrinks or goes before any text is cut.
+        if (callerAvatar) {
+            BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val face = minOf(CallFaceSize, maxHeight, maxWidth - 48.dp)
+                if (face >= 64.dp) CallerFace(call, photo, face)
+            }
+            // caller_name_label
+            Spacer(Modifier.height(16.dp))
         }
-    } else {
-        Spacer(Modifier.weight(1f))
+        Box(margins) { Caller(call, primaryInfo, rowStyle, compact = false, poster = poster, posterName = posterName) }
+        // caller_number
+        Spacer(Modifier.height(normalMargin))
+        Box(margins) { updateNumberRow(call, primaryInfo, rowStyle) }
+        // call_status_label
+        Spacer(Modifier.height(normalMargin))
+        Box(margins) { updateTopRow(call, primaryInfo, rowStyle) }
+        // call_sim_image, call_sim_id
+        Spacer(Modifier.height(normalMargin))
+        Box(margins) { updateSimRow(call, rowStyle) }
+        if (participants) {
+            Spacer(Modifier.height(16.dp))
+            Box(margins) { Participants(call.participants, onSplit = actions::split, onHangUp = actions::hangUp) }
+        }
     }
-    // caller_name_label
-    Spacer(Modifier.height(16.dp))
-    Box(margins) { Caller(call, primaryInfo, rowStyle, compact = false, poster = poster, posterName = posterName) }
-    // caller_number
-    Spacer(Modifier.height(normalMargin))
-    Box(margins) { updateNumberRow(call, primaryInfo, rowStyle) }
-    // call_status_label
-    Spacer(Modifier.height(normalMargin))
-    Box(margins) { updateTopRow(call, primaryInfo, rowStyle) }
-    // call_sim_image, call_sim_id
-    Spacer(Modifier.height(normalMargin))
-    Box(margins) { updateSimRow(call, rowStyle) }
-    if (participants) {
-        Spacer(Modifier.height(16.dp))
-        Box(margins) { Participants(call.participants, onSplit = actions::split, onHangUp = actions::hangUp) }
-    }
-    Spacer(Modifier.height(16.dp))
 }
 
 /**
