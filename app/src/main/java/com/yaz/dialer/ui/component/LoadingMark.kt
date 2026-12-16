@@ -47,8 +47,9 @@ fun LoadingMark(
     val body = ImageBitmap.imageResource(R.drawable.dial_mark_body)
     val shine = ImageBitmap.imageResource(R.drawable.dial_mark_shine)
     val handset = ImageBitmap.imageResource(R.drawable.dial_mark_handset)
-    // The launcher icon's own tone (ic_launcher_disc), so the mark is the icon by day and by night.
-    val accent = androidx.compose.ui.res.colorResource(android.R.color.system_accent1_500)
+    // The theme's own colour, as the themed icon takes its colours from the theme: https://raw.githubusercontent.com/LineageOS/android_frameworks_libs_systemui/lineage-23.0/iconloaderlib/src/com/android/launcher3/icons/mono/ThemedIconDrawable.kt#getColors
+    // not ported: ThemedIconDrawable's drawing, constant state and disabled filter (the mark keeps its own three layers).
+    val accent = MaterialTheme.colorScheme.primary
     val tint = remember(accent) { ColorFilter.tint(accent, BlendMode.Modulate) }
 
     // A loop's clock running at an even pace, which the ring's phases are read from: a spring has no target here,
