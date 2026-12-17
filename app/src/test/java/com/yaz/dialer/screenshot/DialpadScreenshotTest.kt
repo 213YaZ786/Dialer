@@ -229,8 +229,8 @@ class DialpadScreenshotTest : ScreenshotBase() {
         pad("dialpad_no_emergency", "", edge = true, interact = warningShown)
     }
 
-    // The network a call would go over, under the digits as the call screen's line (requests.md point 33): its words
-    // alone, in red on 2G, the Wi-Fi icon before "Wi-Fi calling". One SIM (Robolectric's ShadowSubscriptionManager), put
+    // On 2G the dialpad's one notice at its top (requests.md point 91: no line of the network under the digits, the
+    // Wi-Fi case gone with it). One SIM (Robolectric's ShadowSubscriptionManager), put
     // on the network as the debug build's DebugNetworkReceiver does (CellWatch.forced), let go after, as
     // CallScreenshotTest#twoG.
     // https://github.com/robolectric/robolectric/blob/master/shadows/framework/src/main/java/org/robolectric/shadows/ShadowSubscriptionManager.java#setActiveSubscriptionInfos
@@ -253,9 +253,6 @@ class DialpadScreenshotTest : ScreenshotBase() {
 
     @Test
     fun twoGEdge() = onNetwork(Protocol.G2) { pad("dialpad_2g", "", edge = true) }
-
-    @Test
-    fun wifiTyped() = onNetwork(Protocol.WIFI) { pad("dialpad_wifi_typed", "56") }
 
     // Requests.md point 18: the overflow's menu and the note's dialog, with two SIMs that send a subject (Robolectric's
     // ShadowTelecomManager, each enabled as the hidden PhoneAccount.Builder.setIsEnabled marks a SIM's account), the

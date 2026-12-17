@@ -147,9 +147,7 @@ import com.yaz.dialer.core.dial.KeyTones
 import com.yaz.dialer.core.dial.T9
 import com.yaz.dialer.core.network.CellProtection
 import com.yaz.dialer.core.network.CellWatch
-import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.ui.component.ContactAvatar
-import com.yaz.dialer.ui.component.ContactGridTopRow
 import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.ReadableMinSize
 import com.yaz.dialer.core.dial.Numbers
@@ -845,15 +843,8 @@ fun DialpadScreen(
     }
 
     val keys: @Composable () -> Unit = {
-        // The network the call would go over, before it is placed; none while a call goes on (its island is at the top).
-        val cell: CellWatch = koinInject()
-        val sims by cell.sims.collectAsState()
-        val inCall = com.yaz.dialer.feature.call.ongoingCall() != null
-        val protocol = if (inCall) null else sims.firstOrNull { it.isDefaultVoice }?.forCalls?.takeIf { it != Protocol.NONE }
         Keys(
             field = field,
-            // On 2G the notice at the top says it (Alert, below the top row): no word of it under the digits.
-            protocol = protocol?.takeUnless { CellProtection.protectionOf(it) == com.yaz.dialer.core.network.Protection.UNPROTECTED },
             number = number,
             dialString = dialString,
             lit = lit,
@@ -917,8 +908,7 @@ fun DialpadScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // A call going on (Add call): its island alone in the middle, as Google's Phone app shows only
-                // its return-to-call bar over the keypad (the user, 2026-10-30). The network a call would go over is
-                // the line under the digits (Keys).
+                // its return-to-call bar over the keypad (the user, 2026-10-30).
                 if (com.yaz.dialer.feature.call.ongoingCall() != null) com.yaz.dialer.feature.call.ReturnToCall()
             }
             // Calls would go over 2G: the call screen's one notice, in the page's flow under the top (what follows moves
@@ -1472,7 +1462,6 @@ internal fun canPasteAsPlainText(clipboard: ClipboardManager?): Boolean = runCat
 @Composable
 private fun Keys(
     field: @Composable () -> Unit,
-    protocol: Protocol?,
     number: String,
     dialString: String,
     lit: Char?,
@@ -1491,26 +1480,13 @@ private fun Keys(
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 440.dp)) {
         // The number: the whole row is the digits, LineageOS's DigitsEditText across the row as in its dialpad_view.
         field()
-        // Under the digits, the network a call would go over, drawn as the call screen draws its line: LineageOS
-        // InCallUI's top row (ContactGridTopRow), the Wi-Fi icon and the words inline, the protection's colour only on
-        // an old or an unprotected network, in the style of the dialpad's line under the digits (PlaceLine's). Plain
-        // text, no zone, no tap. As PlaceLine, it holds one line of its style from the first frame, the network known
-        // or not, and its words only fade in and out on the theme's default effects spec: nothing moves on any size.
-        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getInfo
-        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PlaceLine.kt#PlaceLine
-        // not ported: PlaceLine (its place words and night moon are its own; its line held and its fade are here)
-        var last by remember { mutableStateOf(protocol) }
-        protocol?.let { last = it }
-        val style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val lineHeight = with(LocalDensity.current) { style.lineHeight.toDp() }
-        val shown by animateFloatAsState(if (protocol != null) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "network")
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.heightIn(min = lineHeight).graphicsLayer { alpha = shown }
-        ) {
-            last?.let { ContactGridTopRow(it, CellProtection.protectionOf(it), style, Modifier.padding(horizontal = PageGutter)) }
-        }
-        // Under it, a row of its own, never over the digits: before anything is typed Voicemail, Paste while the
+        // As the model's DialpadView: the digits' row, then straight what lies under it, no line of the network a call
+        // would go over (the call screen says its network and warns on 2G; the 2G notice stays at the dialpad's top).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad_view_unthemed.xml#DialpadView
+        // not ported: rate_container and its ild_country and ild_rate (call rates, never shown by the model either),
+        // dialpad_back and dialpad_overflow (the dialpad's top row has its own), digits_hint, the delete button and
+        // the Dialpad include (the keys below and the call row are the app's own)
+        // Under the digits, a row of its own, never over the digits: before anything is typed Voicemail, Paste while the
         // clipboard holds text, and SOS; then where the number rings, or "Emergency call", the line the released
         // dialpad drew under its digits, moved here as it was. It keeps the height of a pill whatever it shows, so the
         // keys never move.
