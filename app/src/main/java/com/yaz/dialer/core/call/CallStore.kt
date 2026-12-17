@@ -81,6 +81,11 @@ data class CallInfo(
     val video: Boolean = false,
     /** Telecom's video state of the call (VideoProfile's STATE_ flags): whether each side's picture is sent. */
     val videoState: Int = android.telecom.VideoProfile.STATE_BIDIRECTIONAL,
+    /**
+     * Real-time text is on for the call, DialerCall's isActiveRttCall (Telecom's isRttActive).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#isActiveRttCall
+     */
+    val isActiveRttCall: Boolean = false,
     /** The SIM the call goes over, or -1 when it is not known (or not a SIM's call). */
     val subId: Int = -1,
     /** Answered here, the other side's line not yet connected: shown as "Connecting", not as ringing. */
@@ -1157,6 +1162,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             encrypted = EncryptedCalls.isEncrypted(context, call),
             video = android.telecom.VideoProfile.isVideo(details.videoState) && call.videoCall != null,
             videoState = details.videoState,
+            isActiveRttCall = call.isRttActive,
             connecting = connecting,
             postDialWait = postDialWaits[id],
             connectionLabel = getConnectionLabel(details),

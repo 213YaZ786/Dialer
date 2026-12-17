@@ -2,13 +2,19 @@ package com.yaz.dialer.feature.call
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.PowerManager
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -17,9 +23,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.yaz.dialer.MainActivity
-import com.yaz.dialer.core.call.AudioRoute
+import com.yaz.dialer.core.call.AccelerometerListener
+import com.yaz.dialer.core.call.AnswerProximitySensor
 import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallStore
+import com.yaz.dialer.core.call.CallsState
+import com.yaz.dialer.core.call.ProximitySensor
+import com.yaz.dialer.core.call.PseudoScreenState
 import com.yaz.dialer.core.system.setSecureScreen
 import com.yaz.dialer.ui.theme.DialerSurface
 import org.koin.android.ext.android.inject
@@ -29,10 +39,19 @@ import org.koin.android.ext.android.inject
  * screen on, as an incoming call must be. It holds no call itself: it
  * shows [CallStore] and closes once the last call is over.
  */
-class CallActivity : ComponentActivity() {
+class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener {
 
     private val calls: CallStore by inject()
-    private var proximity: PowerManager.WakeLock? = null
+
+    // The proximity rules during a call (ProximitySensor, InCallPresenter's in the model) and while a call rings with
+    // the display off (AnswerProximitySensor over PseudoScreenState, AnswerScreenPresenter's and InCallPresenter's):
+    // created and owned here only, torn down with the screen.
+    private var proximitySensor: ProximitySensor? = null
+    private val pseudoScreenState = PseudoScreenState()
+    private var answerProximitySensor: AnswerProximitySensor? = null
+    private var answerCallId = -1
+    private var touchDownWhenPseudoScreenOff = false
+    private var pseudoScreenOn by mutableStateOf(true)
 
     // The in-call keypad's presenter and the hardware keys' DtmfKeyListener over it, as LineageOS InCallUI's
     // DialpadFragment makes its dtmfKeyListener (onCreateView); the keypad is "visible" while its UI is ready on the
@@ -55,9 +74,17 @@ class CallActivity : ComponentActivity() {
         window.setSecureScreen(true)
         answerFrom(intent)
 
-        proximity = getSystemService(PowerManager::class.java)
-            .takeIf { it.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK) }
-            ?.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "dialer:proximity")
+        val sensor = ProximitySensor(this, AccelerometerListener(this))
+        proximitySensor = sensor
+        // CallStore's calls and route, to the proximity rules, for as long as the screen lives (shown or not: a call
+        // goes on behind another app, as InCallPresenter's listeners hear it).
+        lifecycleScope.launch {
+            calls.state.collect { state ->
+                sensor.onStateChange(state)
+                sensor.onAudioStateChanged(state.route)
+                onCallsChanged(state)
+            }
+        }
 
         setContent {
             val state by calls.state.collectAsState()
@@ -68,15 +95,10 @@ class CallActivity : ComponentActivity() {
                 if (state.calls.isEmpty()) finish()
             }
 
-            // The screen goes dark against the ear while talking on the
-            // phone's own earpiece, never while the keypad is in use or the
-            // sound comes from elsewhere.
+            // The keypad shown or hidden, InCallActivity's showDialpadFragment telling the ProximitySensor.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L782-L785
+            LaunchedEffect(keypad) { proximitySensor?.onDialpadVisible(keypad) }
             val primary = state.primary
-            val nearEar = primary != null &&
-                (primary.phase == CallPhase.ACTIVE || primary.phase == CallPhase.DIALING) &&
-                (state.route == null || state.route?.kind == AudioRoute.Kind.EARPIECE) &&
-                !keypad
-            LaunchedEffect(nearEar) { holdProximity(nearEar) }
 
             // Back during a call: the screen folds into the island's place at the top, then closes;
             // the island takes it from there (it grew out of the island on the way in).
@@ -148,19 +170,99 @@ class CallActivity : ComponentActivity() {
                             dialpadPresenter = dialpadPresenter
                         )
                     }
+                    // InCallActivity's pseudoBlackScreenOverlay (incall_screen.xml: match_parent, #000000, gone, keepScreenOn):
+                    // the screen faked off over everything while the ringing phone is against something; its touches
+                    // never reach the screen (dispatchTouchEvent below).
+                    if (!pseudoScreenOn) {
+                        Box(Modifier.fillMaxSize().background(Color.Black))
+                    }
                 }
             }
         }
     }
 
+    // InCallActivity#onStart and #onStop tell InCallPresenter's onUiShowing, which tells the ProximitySensor.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L433-L435
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L523-L525
     override fun onStart() {
         super.onStart()
         calls.screenShown(true)
+        proximitySensor?.onInCallShowing(true)
     }
 
     override fun onStop() {
         calls.screenShown(false)
+        proximitySensor?.onInCallShowing(false)
         super.onStop()
+    }
+
+    // InCallActivity#onResume and #onPause: the pseudo screen state listened to while in front.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L481-L483
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L497
+    override fun onResume() {
+        super.onResume()
+        pseudoScreenState.addListener(this)
+        onPseudoScreenStateChanged(pseudoScreenState.isOn())
+    }
+
+    override fun onPause() {
+        super.onPause()
+        pseudoScreenState.removeListener(this)
+    }
+
+    /**
+     * A ringing call's answer screen, as AnswerScreenPresenter's constructor makes it: the AnswerProximitySensor when
+     * shouldUse says so, else the pseudo screen on; then each new state handed to it (DialerCall's listener).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/AnswerScreenPresenter.java#L66-L71
+     */
+    private fun onCallsChanged(state: CallsState) {
+        answerProximitySensor?.onDialerCallUpdate(state)
+        val call = state.primary?.takeIf { it.phase == CallPhase.RINGING } ?: return
+        if (call.id == answerCallId) return
+        answerCallId = call.id
+        if (AnswerProximitySensor.shouldUse(this, call)) {
+            answerProximitySensor = AnswerProximitySensor(this, call.id, pseudoScreenState)
+        } else {
+            pseudoScreenState.setOn(true)
+        }
+    }
+
+    /**
+     * InCallActivity#onPseudoScreenStateChanged: the black overlay shown while the pseudo screen is off, keeping the
+     * screen on as its view's keepScreenOn does.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#onPseudoScreenStateChanged
+     * not ported: LogUtil (its line: the app logs nothing of a call)
+     */
+    override fun onPseudoScreenStateChanged(isOn: Boolean) {
+        pseudoScreenOn = isOn
+        if (isOn) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    /**
+     * For some touch related issue, turning off the screen can be faked by drawing a black view over
+     * the activity. All touch events started when the screen is "off" is rejected.
+     *
+     * InCallActivity#dispatchTouchEvent (Apache-2.0).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#dispatchTouchEvent
+     * not ported: LogUtil (its line: the app logs nothing of a call)
+     */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Reject any gesture that started when the screen is in the fake off state.
+        if (touchDownWhenPseudoScreenOff) {
+            if (event.action == MotionEvent.ACTION_UP) {
+                touchDownWhenPseudoScreenOff = false
+            }
+            return true
+        }
+        // Reject all touch event when the screen is in the fake off state.
+        if (!pseudoScreenState.isOn()) {
+            if (event.action == MotionEvent.ACTION_DOWN) {
+                touchDownWhenPseudoScreenOff = true
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -169,8 +271,12 @@ class CallActivity : ComponentActivity() {
         answerFrom(intent)
     }
 
+    // InCallPresenter's tearDown of its ProximitySensor; the answer screen's sensor cleaned up with it.
     override fun onDestroy() {
-        holdProximity(false)
+        proximitySensor?.tearDown()
+        proximitySensor = null
+        answerProximitySensor?.cleanup()
+        answerProximitySensor = null
         super.onDestroy()
     }
 
@@ -272,15 +378,7 @@ class CallActivity : ComponentActivity() {
         }
     }
 
-    private fun holdProximity(on: Boolean) {
-        val lock = proximity ?: return
-        if (on && !lock.isHeld) lock.acquire(MAX_CALL_MS)
-        if (!on && lock.isHeld) lock.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
-    }
-
     companion object {
         const val EXTRA_ANSWER = "answer"
-        /** A safety bound on the wake lock, far beyond any real call. */
-        private const val MAX_CALL_MS = 6 * 60 * 60 * 1000L
     }
 }
