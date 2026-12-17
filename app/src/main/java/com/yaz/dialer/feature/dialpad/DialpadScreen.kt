@@ -156,6 +156,29 @@ import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.feature.call.GlassCallButton
 import com.yaz.dialer.ui.component.TopActionSize
 import com.yaz.dialer.ui.component.softTopEdge
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.yaz.dialer.navigation.ButtonSize
+import com.yaz.dialer.navigation.DialpadButtonFace
+import kotlin.coroutines.cancellation.CancellationException
 import com.yaz.dialer.ui.component.BoldButton
 import com.yaz.dialer.ui.component.GlassKeypad
 import com.yaz.dialer.ui.component.QuietButton
@@ -379,24 +402,6 @@ fun DialpadScreen(
         }
     }
 
-    val suggestions: @Composable (Modifier) -> Unit = { modifier ->
-        val shownEgg = egg
-        if (shownEgg == DialEgg.SNAKE) EggStage(shownEgg, onDone = { egg = null; clearDialpad() })
-        if (shownEgg != null && shownEgg != DialEgg.SNAKE) EggStage(shownEgg, onDone = { egg = null }, modifier = modifier)
-        else Suggestions(
-            typed = number,
-            digitsHint = digitsHint,
-            wide = wide,
-            matches = matches,
-            searchCursor = searchCursor,
-            searchActions = searchActions,
-            actionQuery = actionQuery,
-            rowClickListener = rowClickListener,
-            contactsAllowed = contactsAllowed,
-            onAllowContacts = { askContacts.launch(Manifest.permission.READ_CONTACTS) },
-            modifier = modifier
-        )
-    }
     // LineageOS's keyPressed (Apache-2.0): the key's tone, then the key handed to the digits' onKeyDown as a KeyEvent,
     // so their key listener writes it at the cursor in place of the selection, and Delete (KEYCODE_DEL) takes the
     // selection or the digit before the cursor; a cursor left at the end of the text hides.
@@ -432,11 +437,13 @@ fun DialpadScreen(
         }
     }
 
-    // LineageOS's onPressed: a key gone down, by its view, typed through keyPressed; a key gone up stops its tone. The
-    // view is GlassKeypad's key, by its character; GlassKeypad's release does not say which key (null here).
+    // LineageOS's onPressed: a key gone down, by its view, typed through keyPressed and added to pressedDialpadKeys; the
+    // last key held gone up stops the tone. The view is GlassKeypad's key, by its character; GlassKeypad keeps the keys
+    // held and releases only once none is (null here), so the keys held here are all cleared then. onLongClick reads
+    // them (0 held by touch).
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onPressed
-    // not ported: pressedDialpadKeys (GlassKeypad reports a release without its key, and a long press only while its
-    // key is held by touch: the tone stops at each release)
+    // not ported: pressedDialpadKeys.remove of one key (in app/src/main/java/com/yaz/dialer/ui/component/GlassKeypad.kt#PressedDialpadKeys)
+    val pressedDialpadKeys = remember { HashSet<Char>(12) }
     fun onPressed(view: Char?, pressed: Boolean) {
         if (pressed) {
             when (view) {
@@ -454,7 +461,10 @@ fun DialpadScreen(
                 '*' -> keyPressed(KeyEvent.KEYCODE_STAR)
                 else -> {}
             }
+            if (view != null) pressedDialpadKeys.add(view)
         } else {
+            // GlassKeypad's release comes once no key is held.
+            pressedDialpadKeys.clear()
             tones.stop()
         }
     }
@@ -517,6 +527,111 @@ fun DialpadScreen(
         }
     }
     LaunchedEffect(digitsWidget) { onHiddenChanged(false) }
+
+    // MainSearchController's dialpad shown or slid down: the dialpad fragment's isDialpadSlideUp, true each time the
+    // dialpad opens (a new number to open with included), kept with the screen.
+    var isDialpadSlideUp by rememberSaveable(initial) { mutableStateOf(true) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#isDialpadVisible
+    fun isDialpadVisible(): Boolean = isDialpadSlideUp
+
+    // MainSearchController's hideDialpad: the dialpad slides down (its pills, keys and call row leave on the scheme's
+    // spatial and effects specs, Keys below), the FAB shows (the round dialpad button over the digits), the query stays
+    // where the toolbar takes it (transferQueryFromDialpad: the digits' line stays at the bottom, the digits kept).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#hideDialpad
+    // not ported: the dialpad fragment null, not added and hidden checks, LogUtil, isSafeToCommitTransactions and the
+    // fragment transaction (platform: one composable holds the dialpad), activity.setTitle (platform: the window title
+    // is never shown), the animate flag (platform: the slide always plays, as the model's callers ask)
+    // not ported: AnimationListener, onAnimationStart, onAnimationEnd, onAnimationRepeat (platform: AnimatedVisibility
+    // removes the keys at its exit's end)
+    fun hideDialpad() {
+        if (!isDialpadSlideUp) {
+            // Dialpad fragment is already slide down.
+            return
+        }
+
+        isDialpadSlideUp = false
+    }
+
+    // MainSearchController's showDialpad: the FAB hidden, the dialpad slid up again over the same digits, which take the
+    // focus as its transaction.show(dialpadFragment) makes DialpadFragment's onHiddenChanged(false) ask.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#showDialpad
+    // not ported: the search fragment's creation and setQuery, setStartedFromNewIntent, toolbar.expand,
+    // notifyListenersOnSearchOpen, activity.setTitle (platform: the screen and its digits already exist here)
+    fun showDialpad() {
+        if (isDialpadVisible()) {
+            // Dialpad is already visible.
+            return
+        }
+
+        isDialpadSlideUp = true
+        onHiddenChanged(false)
+    }
+
+    // MainSearchController's closeSearch is the dialpad closed (onClose, DialerApp's closeDialpad); its closeKeyboard the
+    // soft keyboard hidden.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#closeSearch
+    // not ported: closeSearch's own steps (in app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#closeDialpad)
+    fun closeSearch() = onClose()
+    fun closeKeyboard() {
+        keyboardController?.hide()
+    }
+
+    // MainSearchController's onSearchListTouch, sent by NewSearchFragment's onTouch on each touch down on the list:
+    // the dialpad shown with no digits closes the search, with digits it slides down; the dialpad slid down (the
+    // regular search's place) with no digits closes the search, with digits hides the keyboard.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#onSearchListTouch
+    fun onSearchListTouch() {
+        if (isDialpadVisible()) {
+            if (TextUtils.isEmpty(number)) {
+                closeSearch()
+            } else {
+                hideDialpad()
+            }
+        } else {
+            if (TextUtils.isEmpty(number)) {
+                closeSearch()
+            } else {
+                closeKeyboard()
+            }
+        }
+    }
+
+    // MainSearchController's onBackPressed: the dialpad visible with digits slides down and keeps them. Its other
+    // branch, the search visible, is DialerApp's handler (closeDialpad); this one is declared inside the dialpad, after
+    // it, so it is asked first, and only while the dialpad shows with digits.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#onBackPressed
+    // not ported: the search visible branch (in app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#MainTabs)
+    PredictiveBackHandler(enabled = isDialpadVisible() && !TextUtils.isEmpty(number)) { events ->
+        try {
+            events.collect { }
+            hideDialpad()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        }
+    }
+
+    // The matches, moved here as they were so the list's touch reaches onSearchListTouch above.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#L389-L406
+    val suggestions: @Composable (Modifier) -> Unit = { modifier ->
+        val shownEgg = egg
+        if (shownEgg == DialEgg.SNAKE) EggStage(shownEgg, onDone = { egg = null; clearDialpad() })
+        if (shownEgg != null && shownEgg != DialEgg.SNAKE) EggStage(shownEgg, onDone = { egg = null }, modifier = modifier)
+        else Suggestions(
+            typed = number,
+            digitsHint = digitsHint,
+            wide = wide,
+            matches = matches,
+            searchCursor = searchCursor,
+            searchActions = searchActions,
+            actionQuery = actionQuery,
+            rowClickListener = rowClickListener,
+            contactsAllowed = contactsAllowed,
+            onAllowContacts = { askContacts.launch(Manifest.permission.READ_CONTACTS) },
+            onSearchListTouch = { onSearchListTouch() },
+            modifier = modifier
+        )
+    }
 
     // The overflow's menu (buildOptionsMenu below), built once as the model builds it when the dialpad shows; shown
     // by the kit's PillMenu (its open and close, point 95).
@@ -592,7 +707,8 @@ fun DialpadScreen(
     // chooses the SIM and refuses without service).
     // not ported: getSubscriptionPhoneAccounts, getDefaultOutgoingPhoneAccount, isVoicemailAvailable, ErrorDialogFragment
     // (the SIM choice and the airplane mode and not ready dialogs: Telecom's own for the voicemail call)
-    // not ported: pressedDialpadKeys (GlassKeypad calls a long press only while its key is held by touch)
+    // Its 0 takes out the 0s only while the key is held by touch (pressedDialpadKeys.contains), not for TalkBack's long
+    // click, which types nothing first.
     fun onLongClick(view: Char): Boolean {
         val digits = digitsWidget ?: return false
         val id = view
@@ -615,11 +731,16 @@ fun DialpadScreen(
             }
             return false
         } else if (id == '0') {
-            // The zero key is held by touch: remove the '0' that was input when the key was first pressed.
-            removePreviousDigitIfPossible('0')
-            removePreviousDigitIfPossible('0')
+            if (pressedDialpadKeys.contains(view)) {
+                // If the zero key is currently pressed, then the long press occurred by touch
+                // (and not via other means like certain accessibility input methods).
+                // Remove the '0' that was input when the key was first pressed.
+                removePreviousDigitIfPossible('0')
+                removePreviousDigitIfPossible('0')
+            }
             keyPressed(KeyEvent.KEYCODE_PLUS)
             tones.stop()
+            pressedDialpadKeys.remove(view)
             return true
         } else if (id == DIGITS) {
             digits.isCursorVisible = true
@@ -836,6 +957,14 @@ fun DialpadScreen(
                     onMenuItemClick = { onMenuItemClick(it) }
                 )
             }
+            // The dialpad slid down, the digits' line keeps its Delete at the end the room was kept for, as
+            // dialpad_view_unthemed.xml lays its deleteButton after the digits; a tap takes a digit, held it clears.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad_view_unthemed.xml#L94-L155
+            if (!isDialpadSlideUp) {
+                Box(Modifier.align(if (oneHandedMode == OneHandedMode.START) Alignment.CenterStart else Alignment.CenterEnd)) {
+                    Backspace(number, LocalMinimumInteractiveComponentSize.current, { onClick(DELETE_BUTTON) }, { onLongClick(DELETE_BUTTON) })
+                }
+            }
         }
     }
 
@@ -882,7 +1011,9 @@ fun DialpadScreen(
             onDelete = { onClick(DELETE_BUTTON) },
             onClear = { onLongClick(DELETE_BUTTON) },
             // No digits: the last number dialled comes back into them; a second press calls it.
-            onCall = { onClick(DIAL_BUTTON) }
+            onCall = { onClick(DIAL_BUTTON) },
+            isDialpadSlideUp = isDialpadSlideUp,
+            onShowDialpad = { showDialpad() }
         )
     }
 
@@ -890,19 +1021,20 @@ fun DialpadScreen(
         wide = maxWidth > 760.dp && maxWidth > maxHeight
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
-            // The dialpad's own top, as Frontr's search page keeps its pinned top over its results: no back arrow (the
-            // system back closes the dialpad, MainTabs' PredictiveBackHandler), the row keeps a round action's height
-            // so the matches end under it, never up in the corner.
-            // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/search/SearchScreen.kt#SearchScreen
-            // not ported: its search field, Clear and results list (the dialpad's number and matches are its own)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = TopActionSize + 16.dp).padding(horizontal = PageGutter, vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // A call going on (Add call): its island alone in the middle, as Google's Phone app shows only
-                // its return-to-call bar over the keypad (the user, 2026-10-30).
-                if (com.yaz.dialer.feature.call.ongoingCall() != null) com.yaz.dialer.feature.call.ReturnToCall()
+            // The model's results are match_parent under its top (fragment_search.xml's RecyclerView): with no call they
+            // start right under the status bar. A call going on (Add call): its island alone in the middle of a row of a
+            // round action's height, as Google's Phone app shows only its return-to-call bar over the keypad (the user,
+            // 2026-10-30); the row is laid only then.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/layout/fragment_search.xml#RecyclerView
+            // not ported: EmptyContentView (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#Suggestions)
+            if (com.yaz.dialer.feature.call.ongoingCall() != null) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = TopActionSize + 16.dp).padding(horizontal = PageGutter, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    com.yaz.dialer.feature.call.ReturnToCall()
+                }
             }
             // Calls would go over 2G: the call screen's one notice, in the page's flow under the top (what follows moves
             // down, nothing is covered); none while a call goes on (its island says it).
@@ -911,8 +1043,7 @@ fun DialpadScreen(
             val twoG = com.yaz.dialer.feature.call.ongoingCall() == null &&
                 sims.firstOrNull { it.isDefaultVoice }?.forCalls?.let(CellProtection::protectionOf) == com.yaz.dialer.core.network.Protection.UNPROTECTED
             if (twoG) com.yaz.dialer.feature.call.Alert("2G, calls can be listened to")
-            // What scrolls up under the top fades out, never a hard clip (FloatingFrame's soft edge, the user 2026-11-01).
-            val soft = Modifier.softTopEdge(height = { 0.dp }, strength = { 1f })
+            // What scrolls up under the top fades out, never a hard clip: the list's own soft edge (Suggestions).
             if (wide) {
                 // The wide row as FlorisBoard's ImeUi row: the keypad laid after the matches for END (a right hand) and
                 // before them for START (Settings' Left-handed), each keeping its own layout.
@@ -921,21 +1052,25 @@ fun DialpadScreen(
                 // weight), the portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
                 val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
                 Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter), verticalAlignment = Alignment.CenterVertically) {
+                    // The dialpad slid down leaves its digits at the bottom, where the phone's stay.
                     val keypad: @Composable () -> Unit = {
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { keys() }
+                        Box(
+                            Modifier.weight(1f).fillMaxHeight(),
+                            contentAlignment = if (isDialpadSlideUp) Alignment.Center else Alignment.BottomCenter
+                        ) { keys() }
                     }
                     if (oneHandedMode == OneHandedMode.START) {
                         keypad()
                         Spacer(Modifier.width(32.dp))
                     }
-                    suggestions(Modifier.weight(1f).fillMaxSize().then(soft))
+                    suggestions(Modifier.weight(1f).fillMaxSize())
                     if (oneHandedMode == OneHandedMode.END) {
                         Spacer(Modifier.width(32.dp))
                         keypad()
                     }
                 }
             } else {
-                suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter).then(soft))
+                suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { keys() }
             }
             Spacer(Modifier.height(16.dp))
@@ -1462,13 +1597,98 @@ private fun Keys(
     onSos: (String) -> Unit,
     onDelete: () -> Unit,
     onClear: () -> Unit,
+    onCall: () -> Unit,
+    isDialpadSlideUp: Boolean = true,
+    onShowDialpad: () -> Unit = {}
+) {
+    val motion = MaterialTheme.motionScheme
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 440.dp)) {
+        // The dialpad slid down (MainSearchController's hideDialpad): its fab.show(), the main screen's round dialpad
+        // button over the digits at the hand's side, a tap its showDialpad; it leaves as the dialpad slides up again.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#hideDialpad
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#MovableDialpadButton
+        // not ported: MovableDialpadButton's move and saved place (platform: its place belongs to the main screen)
+        // not ported: hideDialpad, AnimationListener, onAnimationStart, onAnimationEnd, onAnimationRepeat (in
+        // app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#hideDialpad)
+        AnimatedVisibility(
+            visible = !isDialpadSlideUp,
+            enter = scaleIn(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+            exit = scaleOut(motion.defaultSpatialSpec()) + fadeOut(motion.defaultEffectsSpec())
+        ) {
+            val haptics = rememberHaptics()
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = PageGutter, vertical = 8.dp),
+                contentAlignment = if (LocalLeftHanded.current) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                DialpadButtonFace(
+                    base = Modifier.size(ButtonSize).clip(CircleShape),
+                    input = Modifier
+                        .semantics { contentDescription = "Dialpad" }
+                        .clickable(role = Role.Button) {
+                            haptics.firm()
+                            onShowDialpad()
+                        }
+                )
+            }
+        }
+        // The number: the whole row is the digits, LineageOS's DigitsEditText across the row as in its dialpad_view.
+        field()
+        // Under the digits, the dialpad itself: it slides down and leaves (hideDialpad's dialpadFragment.slideDown) and
+        // slides back up (showDialpad), the list above taking its height as it goes, as DialerApp slides the dialpad in
+        // on the scheme's spatial spec, faded on its effects spec.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#L729-L733
+        AnimatedVisibility(
+            visible = isDialpadSlideUp,
+            enter = slideInVertically(motion.defaultSpatialSpec()) { it } +
+                expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Top) +
+                fadeIn(motion.defaultEffectsSpec()),
+            exit = slideOutVertically(motion.defaultSpatialSpec()) { it } +
+                shrinkVertically(motion.defaultSpatialSpec(), shrinkTowards = Alignment.Top) +
+                fadeOut(motion.defaultEffectsSpec())
+        ) {
+            DialpadKeys(
+                number = number,
+                dialString = dialString,
+                lit = lit,
+                onKey = onKey,
+                onKeyUp = onKeyUp,
+                onHeld = onHeld,
+                onPaste = onPaste,
+                onVoicemail = onVoicemail,
+                onSos = onSos,
+                onDelete = onDelete,
+                onClear = onClear,
+                onCall = onCall
+            )
+        }
+    }
+}
+
+/**
+ * The dialpad under the digits: the pills, the twelve keys and the call row, Keys' own as they were, apart so they
+ * slide down and up together (hideDialpad, showDialpad).
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#Keys
+ * not ported: Keys (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#Keys)
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DialpadKeys(
+    number: String,
+    dialString: String,
+    lit: Char?,
+    onKey: (Char) -> Unit,
+    onKeyUp: () -> Unit,
+    onHeld: (Char) -> Boolean,
+    onPaste: () -> Unit,
+    onVoicemail: () -> Unit,
+    onSos: (String) -> Unit,
+    onDelete: () -> Unit,
+    onClear: () -> Unit,
     onCall: () -> Unit
 ) {
     val haptics = rememberHaptics()
     val context = LocalContext.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 440.dp)) {
-        // The number: the whole row is the digits, LineageOS's DigitsEditText across the row as in its dialpad_view.
-        field()
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         // As the model's DialpadView: the digits' row, then straight what lies under it, no line of the network a call
         // would go over (the call screen says its network and warns on 2G; the 2G notice stays at the dialpad's top).
         // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad_view_unthemed.xml#DialpadView
@@ -1615,8 +1835,24 @@ private fun Suggestions(
     rowClickListener: RowClickListener,
     contactsAllowed: Boolean,
     onAllowContacts: () -> Unit,
+    onSearchListTouch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    // NewSearchFragment's onTouch, the list's touch listener: a touch down anywhere on the list tells
+    // onSearchListTouch, never consumed (false), so the list still scrolls and a row still takes its tap; seen on the
+    // Initial pass, before the rows. Its ACTION_UP performClick is the rows' own click. The hint with no digits stands
+    // where the list is and takes the same touch; the permission's pane (the model's EmptyContentView) does not.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onTouch
+    // not ported: performClick (platform: Compose rows click on their own up)
+    val currentOnSearchListTouch by rememberUpdatedState(onSearchListTouch)
+    val onTouch = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.any { it.changedToDownIgnoreConsumed() }) {
+                currentOnSearchListTouch()
+            }
+        }
+    }
     if (!contactsAllowed) {
         Box(modifier, contentAlignment = Alignment.BottomCenter) {
             // A zone on the page: Material 3's extra large corner (ShapeDefaults,
@@ -1645,7 +1881,7 @@ private fun Suggestions(
         return
     }
     if (typed.isEmpty()) {
-        Box(modifier, contentAlignment = Alignment.Center) {
+        Box(modifier.then(onTouch), contentAlignment = Alignment.Center) {
             // The hint fits the room the keys and their pills leave (Voicemail, Paste and SOS on two rows at the 200 %
             // font): Compose's TextAutoSize.StepBased takes the largest size that fits, from its style's size down to
             // the suite's 14 sp floor, never cut, never an ellipsis.
@@ -1664,25 +1900,41 @@ private fun Suggestions(
     }
     // On a phone from the bottom up, so the best match sits right above the
     // number; on a wide window, beside the keys, top down as one reads.
+    // What scrolls up under the top fades out, never a hard clip (FloatingFrame's soft edge, the user 2026-11-01), only
+    // while rows lie under the top, as ScrollView's getTopFadingEdgeStrength is 0 at the top: the list's own state, its
+    // end drawn on top in the phone's reversed list (canScrollForward), its start in the wide one (canScrollBackward).
+    // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/core/java/android/widget/ScrollView.java#getTopFadingEdgeStrength
+    // not ported: getTopFadingEdgeStrength's ratio of the scroll to the fade length (platform: LazyListState gives no
+    // pixel offset past the first item)
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier,
+        modifier = modifier.then(onTouch).softTopEdge(
+            height = { 0.dp },
+            strength = {
+                val scrolledUnderTop = if (wide) listState.canScrollBackward else listState.canScrollForward
+                if (scrolledUnderTop) 1f else 0f
+            }
+        ),
+        state = listState,
         reverseLayout = !wide,
         verticalArrangement = Arrangement.spacedBy(10.dp, if (wide) Alignment.Top else Alignment.Bottom),
         contentPadding = PaddingValues(vertical = 8.dp)
     ) {
         // Each match bound with its phone book row at its position, as SearchAdapter's onBindViewHolder binds a
         // SearchContactViewHolder; the lookup keys in the matches' order for shouldShowPhoto's look at the row before
-        // (a number from the call log, or a row not read yet, keyed by its own contact). The rows in the list's order, the
-        // best match first: on a phone, where the list stands from the bottom up, the photo and the name stay on the row
-        // next to the digits, the one always in view.
+        // (a number from the call log, or a row not read yet, keyed by its own contact). The model's list runs top down,
+        // so its row before is the one drawn above: on a phone, where the list stands from the bottom up, the row drawn
+        // above a position is position + 1, so the same question is asked of the keys in the order they are drawn (the
+        // matches reversed), and the uppermost of a contact's rows carries the name and the photo.
         val rows = matches.map { searchCursor["${it.entry.contactId}/${it.entry.digits}"] }
         val lookupKeys = matches.mapIndexed { i, match -> rows[i]?.lookupKey ?: "contact/${match.entry.contactId}" }
+        val drawnKeys = if (wide) lookupKeys else lookupKeys.asReversed()
         itemsIndexed(matches, key = { _, match -> "${match.entry.contactId}/${match.entry.digits}" }) { position, match ->
             SearchContactViewHolder(
                 match,
                 cursor = rows[position],
                 position = position,
-                showPhoto = shouldShowPhoto(lookupKeys, position),
+                showPhoto = shouldShowPhoto(drawnKeys, if (wide) position else lookupKeys.lastIndex - position),
                 query = typed,
                 listener = rowClickListener
             )

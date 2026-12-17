@@ -475,7 +475,7 @@ internal fun MainTabs(
         // Back with the search open closes it and empties the query, before the tab goes back to the first one (declared
         // after the tab's handler, so it is asked first), as the model's onBackPressed: search visible, closeSearch.
         // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#onBackPressed
-        // not ported: the dialpad branch, isDialpadVisible with a query and hideDialpad (point 100)
+        // not ported: the dialpad branch, isDialpadVisible with a query and hideDialpad (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#onBackPressed)
         PredictiveBackHandler(enabled = searching || query.isNotEmpty()) { events ->
             try {
                 events.collect { }
@@ -744,6 +744,30 @@ internal fun MainTabs(
 }
 
 /**
+ * The round dialpad button's face, MovableDialpadButton's own look taken out of it as it was, so the dialpad's
+ * hidden keys come back from the same button (MainSearchController's fab.show(), DialpadScreen): the pane of glass
+ * washed with the accent over a backdrop, else the primary container, the dialpad sign in its content colour.
+ * [base] places and sizes it, [input] takes the touch after the look.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#MovableDialpadButton
+ */
+@Composable
+internal fun DialpadButtonFace(base: Modifier, input: Modifier) {
+    val look = LocalGlass.current
+    val backdrop = LocalGlassBackdrop.current
+    val shape = CircleShape
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = when {
+            look != null && backdrop != null -> base.glassFloating(backdrop, shape, look, tint = look.accentTint, lens = 1.4f)
+            else -> base.background(MaterialTheme.colorScheme.primaryContainer)
+        }
+            .then(input)
+    ) {
+        Icon(AppIcons.Dialpad, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+    }
+}
+
+/**
  * The way to the dialpad: a round pane of glass washed with the accent,
  * bending the tabs under it like the dock does. A tap opens the dialpad;
  * held, it lifts (a little larger, a firm tick) and follows the finger
@@ -755,8 +779,6 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
     val haptics = rememberHaptics()
     val store: SettingsStore = koinInject()
     val settings by store.settings.collectAsState()
-    val look = LocalGlass.current
-    val backdrop = LocalGlassBackdrop.current
     val density = LocalDensity.current
     val shape = CircleShape
     val longPress = LocalViewConfiguration.current.longPressTimeoutMillis
@@ -805,12 +827,9 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
                 scaleY = lift
             }
             .clip(shape)
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = when {
-                look != null && backdrop != null -> base.glassFloating(backdrop, shape, look, tint = look.accentTint, lens = 1.4f)
-                else -> base.background(MaterialTheme.colorScheme.primaryContainer)
-            }
+        DialpadButtonFace(
+            base = base,
+            input = Modifier
                 .semantics {
                     role = Role.Button
                     contentDescription = "Dialpad"
@@ -845,9 +864,7 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
                         dragging = null
                     }
                 }
-        ) {
-            Icon(AppIcons.Dialpad, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
+        )
         // The finger of the show, pressing the button and carrying it.
         show?.let { d ->
             Box(
@@ -946,7 +963,7 @@ private fun HintCard(modifier: Modifier) {
     }
 }
 
-private val ButtonSize = 64.dp
+internal val ButtonSize = 64.dp
 
 /**
  * Where every tab's content ends above the bottom edge (TabFrame's LocalListEnd): FabSpacing over the dialpad button

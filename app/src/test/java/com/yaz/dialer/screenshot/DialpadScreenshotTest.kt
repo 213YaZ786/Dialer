@@ -28,6 +28,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
@@ -93,6 +95,20 @@ class DialpadScreenshotTest : ScreenshotBase() {
 
     @Test
     fun typedEdge() = pad("dialpad_typed", "56", edge = true)
+
+    // Requests.md point 96: a touch down on the matches slides the dialpad down (MainSearchController's
+    // onSearchListTouch, hideDialpad), the list taking the keys' height, the digits at the bottom with Delete and the
+    // round dialpad button over them. The down is cancelled, so no row takes a click.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#onSearchListTouch
+    private fun touchMatches() {
+        compose.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(centerX, top + 24.dp.toPx()))
+            cancel()
+        }
+    }
+
+    @Test
+    fun keysDown() = pad("dialpad_keys_down", "56", interact = ::touchMatches)
 
     // Requests.md point 29: the matches as SearchContactViewHolder binds them, with the phone book's rows (the stand-in
     // answering Phone.CONTENT_URI as SearchContactsCursorLoader asks it): a contact with two numbers, her photo (a
