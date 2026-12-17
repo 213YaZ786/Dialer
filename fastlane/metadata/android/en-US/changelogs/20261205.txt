@@ -1,22 +1,15 @@
 New
-Left-handed mode, in the welcome guide and Settings: buttons move to the left.
-Call screen: six labelled buttons, the caller's photo, paste in the keypad.
-A call's note: shown when it rings, sent from a Recents card.
-Video call from Recents, a number's page, Favorites and Contacts.
-Recents: filter by type of call and by SIM, select several cards to delete.
-Missed calls: one notification per caller, with photo and actions.
-A new voicemail shows its notification.
-Two SIMs: remember the SIM for a contact.
-Call statistics and helplines of your country, in Settings.
-A failed call says why; an international call over Wi-Fi warns of charges.
-After a short call, the main screen offers to send a message.
-The screen stays off in a pocket while a call rings.
+Left-handed mode: buttons move to the left.
+Call screen: six labelled buttons, the caller's photo.
+A call's note, video calls, the SIM remembered for a contact.
+Recents: filters, several cards deleted at once.
+Missed calls and voicemail notifications.
+Call statistics and helplines in Settings.
+A failed call says why.
 
 Fixes
-A UK number typed +44 0 is corrected before the call.
-An encrypted call is written once in the history.
-Favorites: clear the frequently called.
+A UK number typed +44 0 is corrected.
 
 Security
-Another app's call can no longer write in Dialer's dialogs or as a call's note.
+Another app's call can no longer write in Dialer's dialogs.
 A helpline's call leaves no row in the history.
