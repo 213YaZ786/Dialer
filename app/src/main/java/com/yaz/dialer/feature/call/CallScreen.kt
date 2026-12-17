@@ -485,6 +485,10 @@ fun CallScreen(
     state.calls.firstOrNull { it.postDialWait != null }?.let { waiting ->
         PostCharDialog(waiting.id, waiting.postDialWait.orEmpty(), actions)
     }
+    // Why a call failed, a video call's move to Wi-Fi that failed, an international call over Wi-Fi: the store's
+    // dialog over the screen (CallDialogs.kt).
+    val callDialog by actions.dialog.collectAsState()
+    callDialog?.let { CallDialogs(it, actions) }
     }
 }
 

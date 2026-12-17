@@ -8,12 +8,14 @@ import android.os.Build
 import android.os.Bundle
 import android.telecom.Call
 import android.telecom.Connection
+import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
 import android.telephony.TelephonyManager
+import android.widget.Toast
 import com.yaz.dialer.R
 import com.yaz.dialer.core.helplines.SensitivePhoneNumbers
 import java.util.Collections
@@ -140,6 +142,30 @@ data class CallsState(
 }
 
 /**
+ * The dialog open over the call screen, InCallActivity's errorDialog and its international call fragment: one at a
+ * time, as dismissPendingDialogs closes the one before; one kind per InCallPresenter listener that opens one
+ * (onDisconnect, onHandoverToWifiFailed, onInternationalCallOnWifi). CallDialogs.kt draws it.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#dismissPendingDialogs
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#onHandoverToWifiFailed
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#onInternationalCallOnWifi
+ * not ported: dismissPendingDialogs (one slot: a new dialog replaces the open one; no SIM chooser or answer screen dialog here)
+ * not ported: onHandoverToWifiFailed (CallStore's own, below: only its dialog's kind here)
+ * not ported: onInternationalCallOnWifi (CallStore's own, below: only its dialog's kind here)
+ */
+sealed interface CallDialog {
+    val callId: Int
+
+    /** A call that disconnected with a cause the user should hear of (DisconnectMessage's dialog). */
+    data class Disconnect(override val callId: Int, val content: DisconnectDialogContent) : CallDialog
+
+    /** A video call could not move to Wi-Fi (EVENT_HANDOVER_TO_WIFI_FAILED). */
+    data class HandoverToWifiFailed(override val callId: Int) : CallDialog
+
+    /** An international number called over Wi-Fi calling (EVENT_NOTIFY_INTERNATIONAL_CALL_ON_WFC). */
+    data class InternationalCallOnWifi(override val callId: Int) : CallDialog
+}
+
+/**
  * Told the calls each time they change, as LineageOS InCallUI's InCallPresenter.InCallStateListener is told by
  * InCallPresenter#onCallListChange; CallStore is its CallList.
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#InCallStateListener
@@ -202,6 +228,18 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     // Each call's number and whether it is a helpline's, tested once per number: isSensitiveNumber asks the SIMs, and
     // info() runs on the main thread at each change of the call.
     private val sensitiveNumbers = HashMap<Int, Pair<String, Boolean>>()
+    // Each call's handover toasts already shown and its "Do not show this again", the fields DialerCall keeps for its
+    // call; and CallList's pendingDisconnectCalls, the ended calls kept while their dialog is open.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#L138-L140
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#L75
+    private val hasShownLteToWiFiHandoverToast = HashSet<Int>()
+    private val hasShownWiFiToLteHandoverToast = HashSet<Int>()
+    private val doNotShowDialogForHandoffToWifiFailure = HashSet<Int>()
+    private val pendingDisconnectCalls = HashSet<Int>()
+
+    // The dialog open over the call screen (InCallActivity's errorDialog), null when none.
+    private val _dialog = MutableStateFlow<CallDialog?>(null)
+    val dialog: StateFlow<CallDialog?> = _dialog.asStateFlow()
     var controls: Controls? = null
 
     // InCallPresenter's listeners, a set as the model's (a single shard), and what its setUp makes while Telecom is
@@ -433,7 +471,10 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
                 // question of the call that disconnected.
                 if (state == Call.STATE_DISCONNECTED) postDialWaits.remove(id)
                 publish()
-                if (state == Call.STATE_DISCONNECTED) onDisconnect(call)
+                if (state == Call.STATE_DISCONNECTED) {
+                    showDialogOrToastForDisconnectedCall(id, call)
+                    onDisconnect(call)
+                }
             }
             // A wait ";" reached: Telecom holds the rest of the digits until postDialContinue, which the call screen
             // asks the user for. LineageOS InCallUI's InCallPresenter takes Telecom's Call.Callback#onPostDialWait to
@@ -452,8 +493,17 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             // A screen effect the other side sent over the messaging app's encrypted line; or the network saying the
             // call was forwarded, which sets isCallForwarded and updates, as DialerCall's onConnectionEvent does.
             // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#L341-L344
+            // The Wi-Fi events as DialerCall's onConnectionEvent takes them: a video call moved to mobile data or to
+            // Wi-Fi, a move to Wi-Fi that failed, an international number called over Wi-Fi calling.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#onConnectionEvent
+            // not ported: EVENT_CALL_MERGE_FAILED, EVENT_CALL_REMOTELY_HELD, EVENT_CALL_REMOTELY_UNHELD, EVENT_MERGE_START,
+            // EVENT_MERGE_COMPLETE (publish reads the call again at each change; not this point's)
             override fun onConnectionEvent(call: Call, event: String, extras: android.os.Bundle?) {
                 when (event) {
+                    EVENT_HANDOVER_VIDEO_FROM_WIFI_TO_LTE -> notifyWiFiToLteHandover(id)
+                    EVENT_HANDOVER_VIDEO_FROM_LTE_TO_WIFI -> onLteToWifiHandover(id)
+                    EVENT_HANDOVER_TO_WIFI_FAILED -> notifyHandoverToWifiFailed(id)
+                    EVENT_NOTIFY_INTERNATIONAL_CALL_ON_WFC -> notifyInternationalCallOnWifi(id)
                     EVENT_CALL_FORWARDED -> {
                         forwardedCalls.add(id)
                         publish()
@@ -506,7 +556,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
      * handle, the real one even when CallInfo shows a helpline's as "Unknown" (PostCall tests it as sensitive itself);
      * a number not shown to the user (restricted, unknown, payphone) is none, so it never prompts.
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#onDisconnect
-     * not ported: showDialogOrToastForDisconnectedCall (the call screen says why a call ended)
+     * not ported: showDialogOrToastForDisconnectedCall (ported on its own in this class, called first as the model's)
      * not ported: onCallListChange (publish runs on every state change)
      * not ported: dismissKeyguard (the call screen's own window flags)
      * not ported: recordLastEmergencyCallTime (no emergency callback mode kept here)
@@ -527,6 +577,186 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         return number != null &&
             (number.length <= 8 || number.startsWith("*#*#") || number.endsWith("#*#*"))
     }
+
+    /**
+     * Instruct the in-call activity to show an error dialog or toast for a disconnected call: InCallPresenter's
+     * showDialogOrToastForDisconnectedCall, with InCallActivity's own steps (no dialog, nothing; the dialog in place of
+     * any open one; the screen not visible, the toast). The call screen is "started" and "visible" while it shows
+     * (screenShown, its onStart and onStop). The cause set for missing accounts is the message's, the Telecom call keeps
+     * its own.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#showDialogOrToastForDisconnectedCall
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#setDisconnectCauseForMissingAccounts
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#showDialogOrToastForDisconnectedCall
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/telecomeventui/InternationalCallOnWifiDialogActivity.java#onDisconnect
+     * not ported: the LogUtil line and isFinishing (the call screen is drawn from this state), the InCallUiLock (the
+     * ended call is kept while its dialog is open: remove's pendingDisconnectCalls)
+     */
+    internal fun showDialogOrToastForDisconnectedCall(id: Int, call: Call) {
+        onDisconnect(id)
+        if (call.details.state != Call.STATE_DISCONNECTED) {
+            return
+        }
+
+        // For newly disconnected calls, we may want to show a dialog on specific error conditions
+        var disconnectCause = call.details.disconnectCause ?: DisconnectCause(DisconnectCause.UNKNOWN)
+        if (call.details.accountHandle == null && !call.details.hasProperty(Call.Details.PROPERTY_CONFERENCE)) {
+            disconnectCause = setDisconnectCauseForMissingAccounts(call) ?: disconnectCause
+        }
+
+        val disconnectMessage = DisconnectMessage(
+            context,
+            DisconnectedCall(disconnectCause, getNumber(call), call.details.accountHandle)
+        )
+        if (screenShown.value) {
+            val dialog = disconnectMessage.dialog ?: return
+            _dialog.value = CallDialog.Disconnect(id, dialog)
+        } else {
+            val message = disconnectMessage.toastMessage
+            if (message != null) {
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    // The international call warning goes with its call, as InternationalCallOnWifiDialogActivity#onDisconnect finishes.
+    private fun onDisconnect(id: Int) {
+        if ((_dialog.value as? CallDialog.InternationalCallOnWifi)?.callId == id) {
+            _dialog.value = null
+        }
+    }
+
+    private fun setDisconnectCauseForMissingAccounts(call: Call): DisconnectCause? {
+        // Initialize the extras bundle to avoid NPE
+        val extras = call.details.intentExtras ?: Bundle()
+
+        val phoneAccountSuggestions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelableArrayList(Call.EXTRA_SUGGESTED_PHONE_ACCOUNTS, android.telecom.PhoneAccountSuggestion::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            extras.getParcelableArrayList<android.telecom.PhoneAccountSuggestion>(Call.EXTRA_SUGGESTED_PHONE_ACCOUNTS)
+        }
+
+        if (phoneAccountSuggestions == null || phoneAccountSuggestions.isEmpty()) {
+            val scheme = call.details.handle?.scheme
+            val errorMsg = if (android.telecom.PhoneAccount.SCHEME_TEL == scheme) {
+                context.getString(R.string.callFailed_simError)
+            } else {
+                context.getString(R.string.incall_error_supp_service_unknown)
+            }
+            return DisconnectCause(DisconnectCause.ERROR, null, errorMsg, errorMsg)
+        }
+        return null
+    }
+
+    /**
+     * The Wi-Fi events of DialerCall's onConnectionEvent, each as DialerCall hands it on and InCallPresenter takes it:
+     * a video call moved to Wi-Fi, a toast once a call (onLteToWifiHandover); moved to mobile data, a toast once a call
+     * (onWiFiToLteHandover); a move to Wi-Fi failed, the dialog over the call screen unless the user said "Do not show
+     * this again" for this call, else a short toast (onHandoverToWifiFailed, InCallActivity's
+     * showDialogOrToastForWifiHandoverFailure); an international number over Wi-Fi calling, the warning unless the user
+     * turned it off (onInternationalCallOnWifi).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#onLteToWifiHandover
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#notifyWiFiToLteHandover
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#notifyHandoverToWifiFailed
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#notifyInternationalCallOnWifi
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#showWifiHandoverAlertAsToast
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#setDoNotShowDialogForHandoffToWifiFailure
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#onWiFiToLteHandover
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#onHandoverToWifiFailed
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#onInternationalCallOnWifi
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#showDialogOrToastForWifiHandoverFailure
+     * not ported: the listeners' loop (CallList's DialerCallListenerImpl: one store, called straight), the LogUtil
+     * lines, the dialog's builder (CallDialogs.kt), InternationalCallOnWifiDialogActivity (the warning waits in this
+     * state until the call screen shows)
+     */
+    private fun onLteToWifiHandover(id: Int) {
+        if (id in hasShownLteToWiFiHandoverToast) {
+            return
+        }
+
+        Toast.makeText(context, R.string.video_call_lte_to_wifi_handover_toast, Toast.LENGTH_LONG).show()
+        hasShownLteToWiFiHandoverToast.add(id)
+    }
+
+    private fun notifyWiFiToLteHandover(id: Int) = onWiFiToLteHandover(id)
+
+    private fun notifyHandoverToWifiFailed(id: Int) = onHandoverToWifiFailed(id)
+
+    private fun notifyInternationalCallOnWifi(id: Int) = onInternationalCallOnWifi(id)
+
+    private fun onWiFiToLteHandover(id: Int) {
+        if (id in hasShownWiFiToLteHandoverToast) {
+            return
+        }
+
+        Toast.makeText(context, R.string.video_call_wifi_to_lte_handover_toast, Toast.LENGTH_LONG).show()
+        hasShownWiFiToLteHandoverToast.add(id)
+    }
+
+    internal fun onHandoverToWifiFailed(id: Int) {
+        if (screenShown.value) {
+            showDialogOrToastForWifiHandoverFailure(id)
+        } else {
+            Toast.makeText(context, R.string.video_call_lte_to_wifi_failed_message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    internal fun onInternationalCallOnWifi(id: Int) {
+        if (!InternationalCallOnWifi.shouldShow(context, settings)) {
+            return
+        }
+
+        _dialog.value = CallDialog.InternationalCallOnWifi(id)
+    }
+
+    private fun showDialogOrToastForWifiHandoverFailure(id: Int) {
+        if (showWifiHandoverAlertAsToast(id)) {
+            Toast.makeText(context, R.string.video_call_lte_to_wifi_failed_message, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        _dialog.value = CallDialog.HandoverToWifiFailed(id)
+    }
+
+    private fun showWifiHandoverAlertAsToast(id: Int): Boolean = id in doNotShowDialogForHandoffToWifiFailure
+
+    fun setDoNotShowDialogForHandoffToWifiFailure(id: Int, bool: Boolean) {
+        if (bool) doNotShowDialogForHandoffToWifiFailure.add(id) else doNotShowDialogForHandoffToWifiFailure.remove(id)
+    }
+
+    /**
+     * The dialog over the call screen closed (InCallActivity's onDialogDismissed): no dialog left, and the ended calls
+     * kept for it finished, as CallList's onErrorDialogDismissed and finishDisconnectedCall do; getCallById for the
+     * warning's Cancel.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#onDialogDismissed
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#onErrorDialogDismissed
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#finishDisconnectedCall
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getCallById
+     * not ported: setState(IDLE) and updateCallInMap (the ended call is dropped from the ended map), notifyGenericListeners (publish)
+     */
+    fun onDialogDismissed() {
+        _dialog.value = null
+        onErrorDialogDismissed()
+    }
+
+    private fun onErrorDialogDismissed() {
+        val iterator = pendingDisconnectCalls.iterator()
+        while (iterator.hasNext()) {
+            val call = iterator.next()
+            iterator.remove()
+            finishDisconnectedCall(call)
+        }
+        publish()
+    }
+
+    private fun finishDisconnectedCall(call: Int) {
+        if (pendingDisconnectCalls.contains(call)) {
+            pendingDisconnectCalls.remove(call)
+        }
+        ended.remove(call)
+    }
+
+    fun getCallById(callId: Int): Call? = calls[callId]
 
     /**
      * DialerCall's isVoiceMailNumber, its updateIsVoiceMailNumber read when the call ends: a voicemail handle, else
@@ -593,6 +823,9 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         phoneAccountHandle.remove(id)
         isCallSubjectSupported.remove(id)
         sensitiveNumbers.remove(id)
+        hasShownLteToWiFiHandoverToast.remove(id)
+        hasShownWiFiToLteHandoverToast.remove(id)
+        doNotShowDialogForHandoffToWifiFailure.remove(id)
         calls.remove(id)
         publish()
         // The last call gone: Telecom unbinds, InCallServiceImpl#onUnbind tears the presenter down.
@@ -600,6 +833,12 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         if (calls.isEmpty()) tearDown()
         scope.launch {
             delay(ENDED_LINGER_MS)
+            // Its disconnect dialog still open: the ended call waits in pendingDisconnectCalls until it closes
+            // (onErrorDialogDismissed), so the call screen stays under the dialog as InCallUiLock keeps InCallActivity.
+            if ((_dialog.value as? CallDialog.Disconnect)?.callId == id) {
+                pendingDisconnectCalls.add(id)
+                return@launch
+            }
             ended.remove(id)
             publish()
         }
@@ -1083,6 +1322,13 @@ private const val EVENT_EFFECT = "com.yaz.call.EFFECT"
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/compat/telephony/TelephonyManagerCompat.java#L51
  */
 private const val EVENT_CALL_FORWARDED = "android.telephony.event.EVENT_CALL_FORWARDED"
+
+// The Wi-Fi events, the platform's names as TelephonyManagerCompat holds them.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/compat/telephony/TelephonyManagerCompat.java#L37-L50
+private const val EVENT_HANDOVER_VIDEO_FROM_WIFI_TO_LTE = "android.telephony.event.EVENT_HANDOVER_VIDEO_FROM_WIFI_TO_LTE"
+private const val EVENT_HANDOVER_VIDEO_FROM_LTE_TO_WIFI = "android.telephony.event.EVENT_HANDOVER_VIDEO_FROM_LTE_TO_WIFI"
+private const val EVENT_HANDOVER_TO_WIFI_FAILED = "android.telephony.event.EVENT_HANDOVER_TO_WIFI_FAILED"
+private const val EVENT_NOTIFY_INTERNATIONAL_CALL_ON_WFC = "android.telephony.event.EVENT_NOTIFY_INTERNATIONAL_CALL_ON_WFC"
 private const val EXTRA_EFFECT = "effect"
 
 /** The effects offered in a video call, in the order they are offered. */

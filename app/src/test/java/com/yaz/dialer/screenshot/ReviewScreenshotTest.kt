@@ -13,6 +13,7 @@ import android.os.Looper
 import android.provider.BlockedNumberContract
 import android.provider.ContactsContract
 import android.telecom.Call
+import android.telecom.DisconnectCause
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
@@ -1377,6 +1378,93 @@ class ReviewScreenshotTest : ScreenshotBase() {
         settings.update { it.copy(leftHanded = true) }
         settingsScreen("left_settings_appearance", "Appearance")
     }
+
+    // ---- 9. Point 78: why a call failed, the Wi-Fi warnings: `review_<dialog>_phone_<light|dark>` ----
+
+    /**
+     * The call screen over [shown] with the dialog [open] puts in the store (CallStore's own functions, the screen
+     * shown), drawn through captureForDevice by day or by night, at [fontScale].
+     * https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureForDevice
+     */
+    private fun callDialog(name: String, shown: CallInfo, darkMode: Boolean = false, fontScale: Float = 1f, open: () -> Unit) {
+        callContacts()
+        store.screenShown(true)
+        open()
+        val interact = {
+            Thread.sleep(1000)
+            frames()
+        }
+        captureForDevice(devices.first().first, devices.first().second, name, true, interact, darkMode, fontScale = fontScale) {
+            CallScreen(state = one(shown), keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = store)
+        }
+    }
+
+    // A Telecom call ended with [cause], made as telecomCall makes one, on a SIM's account.
+    private fun disconnectedCall(cause: DisconnectCause): Call {
+        val binder = Class.forName("com.android.internal.telecom.IInCallAdapter")
+        val telecom = Proxy.newProxyInstance(binder.classLoader, arrayOf(binder)) { proxy, method, args ->
+            when (method.name) {
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.get(0)
+                "toString" -> "IInCallAdapter"
+                else -> null
+            }
+        }
+        val adapter = Class.forName("android.telecom.InCallAdapter").getDeclaredConstructor(binder).apply { isAccessible = true }.newInstance(telecom)
+        val details = CallDetailsBuilder.newBuilder()
+            .setCallDirection(Call.Details.DIRECTION_OUTGOING)
+            .setState(Call.STATE_DISCONNECTED)
+            .setHandle(Uri.fromParts("tel", JOELLE_NUMBER, null))
+            .setAccountHandle(PhoneAccountHandle(ComponentName("com.android.phone", "TelephonyConnectionService"), "1"))
+            .setDisconnectCause(cause)
+            .build()
+        ReflectionHelpers.setField(details, "mHandlePresentation", TelecomManager.PRESENTATION_ALLOWED)
+        val constructor = Call::class.java.declaredConstructors.first {
+            it.parameterCount == 5 && it.parameterTypes[0].name == "android.telecom.Phone"
+        }
+        constructor.isAccessible = true
+        val call = constructor.newInstance(null, "call1", adapter, compose.activity.packageName, 36) as Call
+        Shadow.extract<ShadowCall>(call).setDetails(details)
+        return call
+    }
+
+    private val joelleEnded get() = call(1, CallPhase.ENDED, JOELLE, JOELLE_NUMBER).copy(outgoing = true)
+
+    private fun disconnect(cause: DisconnectCause) = store.showDialogOrToastForDisconnectedCall(1, disconnectedCall(cause))
+
+    private val wifiOff = DisconnectCause(DisconnectCause.ERROR, null, "Turn on Wi-Fi calling to call over Wi-Fi.", "REASON_WIFI_ON_BUT_WFC_OFF")
+    private val barred = DisconnectCause(
+        DisconnectCause.ERROR, null,
+        "Calls to this destination are barred on your line. Contact your operator to lift the barring, or call from another line.",
+        null
+    )
+
+    @Test
+    fun disconnectWifiCalling() = callDialog("disconnect_wifi_calling", joelleEnded) { disconnect(wifiOff) }
+
+    @Test
+    fun disconnectError() = callDialog("disconnect_error", joelleEnded) { disconnect(barred) }
+
+    @Test
+    fun disconnectErrorNight() = callDialog("disconnect_error", joelleEnded, darkMode = true) { disconnect(barred) }
+
+    @Test
+    fun disconnectErrorFont200() = callDialog("disconnect_error_font200", joelleEnded, fontScale = 2f) { disconnect(barred) }
+
+    @Test
+    fun disconnectVideo() = callDialog("disconnect_video", joelleEnded) {
+        disconnect(DisconnectCause(DisconnectCause.ERROR, null, null, DisconnectCause.REASON_IMS_ACCESS_BLOCKED))
+    }
+
+    // "Show warning every time" kept on before: the checkbox checked.
+    @Test
+    fun internationalWifi() = callDialog("international_wifi", call(1, CallPhase.DIALING, SOFIA, SOFIA_NUMBER).copy(outgoing = true, wifi = true)) {
+        settings.update { it.copy(alwaysShowInternationalCallOnWifiWarning = true) }
+        store.onInternationalCallOnWifi(1)
+    }
+
+    @Test
+    fun handoverWifiFailed() = callDialog("handover_wifi_failed", sofiaVideo) { store.onHandoverToWifiFailed(1) }
 
     // ---- 6. The guide ----
 

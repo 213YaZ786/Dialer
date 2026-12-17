@@ -74,4 +74,21 @@
     <!-- LineageOS Dialer's postcall strings: https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/postcall/res/values/strings.xml -->
     <string name="post_call_message">Say why you called</string>
     <string name="post_call_send_message">Send message</string>
+    <!-- LineageOS InCallUI's disconnect dialogs: https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/disconnectdialog/res/values/strings.xml -->
+    <string name="incall_enable_wifi_calling_button">Enable</string>
+    <string name="video_call_not_available_title">Video calling is currently not available</string>
+    <string name="video_call_not_available_message">Try calling again later or continue the call as a voice call.</string>
+    <string name="voice_call">Voice call</string>
+    <!-- LineageOS InCallUI's res/values/strings.xml (the ellipsis character as three dots, the non breaking hyphen a plain one) -->
+    <string name="incall_error_supp_service_unknown">Service not supported.</string>
+    <string name="callFailed_simError">No SIM or SIM error</string>
+    <string name="video_call_wifi_to_lte_handover_toast">Continuing call using mobile data...</string>
+    <string name="video_call_lte_to_wifi_failed_title">Couldn\'t switch to Wi-Fi network</string>
+    <string name="video_call_lte_to_wifi_failed_message">Video call will remain on the mobile network. Standard data charges may apply.</string>
+    <string name="video_call_lte_to_wifi_failed_do_not_show">Do not show this again</string>
+    <!-- LineageOS Dialer's theme/common strings: https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/theme/common/res/values/strings.xml -->
+    <string name="video_call_lte_to_wifi_handover_toast">Continuing call using Wi-Fi...</string>
+    <!-- LineageOS InCallUI's telecomeventui strings: https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/telecomeventui/res/values/strings.xml -->
+    <string name="always_warn">Show warning every time</string>
+    <string name="details">You are calling an international number and charges may apply.</string>
 </resources>

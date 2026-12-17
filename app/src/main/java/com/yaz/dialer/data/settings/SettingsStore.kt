@@ -98,7 +98,13 @@ data class Settings(
     /** Name format of the contacts: first name first (PRIMARY) or last name first, ContactDisplayPreferences. */
     val displayOrder: ContactDisplayPreferences.DisplayOrder = ContactDisplayPreferences.DisplayOrder.PRIMARY,
     /** Sort order of the contacts: by first name (BY_PRIMARY) or by last name, ContactDisplayPreferences. */
-    val sortOrder: ContactDisplayPreferences.SortOrder = ContactDisplayPreferences.SortOrder.BY_PRIMARY
+    val sortOrder: ContactDisplayPreferences.SortOrder = ContactDisplayPreferences.SortOrder.BY_PRIMARY,
+    /**
+     * LineageOS InCallUI's ALWAYS_SHOW_INTERNATIONAL_CALL_ON_WIFI_WARNING ("Show warning every time"), null until the
+     * international call warning is first answered (InternationalCallOnWifi reads its two defaults).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/telecomeventui/InternationalCallOnWifiDialogFragment.java#L77-L78
+     */
+    val alwaysShowInternationalCallOnWifiWarning: Boolean? = null
 ) {
     /** [leftHanded] as FlorisBoard's side: START for a left hand, END otherwise. */
     // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/ime/onehanded/OneHandedMode.kt#OneHandedMode
