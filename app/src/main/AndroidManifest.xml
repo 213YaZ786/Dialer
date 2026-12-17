@@ -229,7 +229,9 @@
 
         <!-- The call screen, in a task of its own so it never brings the rest of
              the app along, and out of the recent apps: the call notification
-             brings it back. -->
+             brings it back. Its orientation held (a video call alone turns, CallActivity's
+             setAllowOrientationChange) and its window resized for the keyboard, as LineageOS's InCallActivity:
+             https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/AndroidManifest.xml#InCallActivity -->
         <activity
             android:name=".feature.call.CallActivity"
             android:exported="false"
@@ -237,6 +239,8 @@
             android:taskAffinity="com.yaz.dialer.call"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:screenOrientation="nosensor"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Dialer" />
 
         <!-- Bound by Telecom while there are calls, because Dialer is the phone app.

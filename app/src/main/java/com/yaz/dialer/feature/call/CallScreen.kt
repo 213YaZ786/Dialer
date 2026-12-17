@@ -98,7 +98,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import android.app.KeyguardManager
+import android.app.KeyguardManager.KeyguardDismissCallback
+import android.view.WindowManager.LayoutParams
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -180,7 +191,9 @@ fun CallScreen(
     dialpadPresenter: DialpadPresenter = remember(actions) { DialpadPresenter(actions) },
     // Whether our SMS is there to show the encrypted chat's keys (KeysActions); a screenshot test sets it, the JVM
     // having no SMS.
-    canShowKeys: Boolean = androidx.compose.ui.platform.LocalContext.current.let { remember(it) { KeysActions.canShowKeys(it) } }
+    canShowKeys: Boolean = androidx.compose.ui.platform.LocalContext.current.let { remember(it) { KeysActions.canShowKeys(it) } },
+    // Whether the replies of a ringing call show, told to the activity's onBackPressed (the model's sheet shown).
+    onReplying: (Boolean) -> Unit = {}
 ) {
     val keysContext = androidx.compose.ui.platform.LocalContext.current
     val call = state.primary ?: return
@@ -215,6 +228,12 @@ fun CallScreen(
 
     // Writing back instead of answering: the replies replace Answer and Decline.
     var replying by remember(call.id) { mutableStateOf(false) }
+    val smsBottomSheetShown = replying && call.phase == CallPhase.RINGING
+    LaunchedEffect(smsBottomSheetShown) { onReplying(smsBottomSheetShown) }
+    // Back closes the replies as it dismisses the model's SmsBottomSheetFragment, a dialog over the answer screen
+    // (InCallActivity#onBackPressed passes it here while the call rings).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/SmsBottomSheetFragment.java#onCreateDialog
+    androidx.activity.compose.BackHandler(smsBottomSheetShown) { replying = false }
     val silenced by actions.silenced.collectAsState()
 
     // The other side picked up: felt in the hand as well as seen.
@@ -1718,56 +1737,74 @@ private fun BigButton(icon: ImageVector, label: String, roles: ColorRoles, size:
 }
 
 /**
- * Declining with a message: the usual replies as panes of glass, and one's
- * own words. The caller gets it as a text; Telecom sends it.
+ * Declining with a message, as LineageOS InCallUI's SmsBottomSheetFragment lays its options (onCreateView): one row
+ * per reply, then one more, "Write your own" (newTextViewItem(null)), a row like the others; each row's tap is
+ * AnswerFragment#smsSelected: a reply is sent at once, the last row opens the written reply
+ * (CreateCustomSmsDialogFragment), once the keyguard is dismissed when the phone is locked, as it may cause
+ * impersonation (b/137134588). The caller gets it as a text; Telecom sends it.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/SmsBottomSheetFragment.java#onCreateView
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#smsSelected
+ * not ported: onCreateView, KeyguardDismissCallback (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#Replies)
+ * (onCreateView is Replies itself; the keyguard's callback is the object passed to requestDismissKeyguard below)
+ * not ported: newTextViewItem's selectableItemBackground, blue_grey_100 and PopupMenu_Large (the rows are the call
+ * sheet's ZoneSurface panes, its glass and its colour roles)
+ * not ported: onAttach, onCreateDialog, getTheme (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
+ * (the rows are a panel of the call sheet, not a dialog of their own; Back closes them there)
+ * not ported: LogUtil (the app logs nothing of a call)
+ * not ported: textResponsesFragment, canRejectCallWithSms, rejectCall (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
+ * (the replies show only while the call rings; onSend rejects it with the text, CallStore's reply)
+ * not ported: onDismissCancelled, onDismissError (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#Replies)
+ * (the dialog stays closed; nothing logged)
  */
 @Composable
-private fun Replies(replies: List<String>, onSend: (String) -> Unit, onBack: () -> Unit) {
+internal fun Replies(replies: List<String>, onSend: (String) -> Unit, onBack: () -> Unit) {
     val haptics = rememberHaptics()
-    var own by rememberSaveable { mutableStateOf("") }
+    val activity = LocalActivity.current
+    var createCustomSmsDialogFragment by rememberSaveable { mutableStateOf(false) }
+
+    fun showCustomSmsDialog() {
+        createCustomSmsDialogFragment = true
+    }
+
+    fun smsSelected(text: String?) {
+        if (text == null) {
+            val keyguardManager = activity?.getSystemService(KeyguardManager::class.java)
+            if (activity == null || keyguardManager?.isKeyguardLocked != true) {
+                // not locked, showing dialog directly
+                showCustomSmsDialog()
+                return
+            }
+
+            // Show the custom reply dialog only after device is unlocked, as it may cause impersonation
+            // see b/137134588
+            keyguardManager.requestDismissKeyguard(
+                activity,
+                object : KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() {
+                        showCustomSmsDialog()
+                    }
+                }
+            )
+            return
+        }
+
+        onSend(text)
+    }
+
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        replies.forEachIndexed { index, reply ->
+        val items: List<String?> = replies + listOf(null)
+        items.forEachIndexed { index, item ->
             Appear(order = index) {
                 ZoneSurface(
                     shape = ShapeDefaults.ExtraLarge,
-                    onClick = { onSend(reply) },
+                    onClick = { smsSelected(item) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(reply, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
-                }
-            }
-        }
-        Appear(order = replies.size) {
-            // The field's row as FlorisBoard's ImeUi row: Send laid after the field for END (a right hand) and before it
-            // for START (Settings' Left-handed), the paddings trading sides with it.
-            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
-            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
-            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
-            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
-            ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(
-                        start = if (oneHandedMode == OneHandedMode.START) 6.dp else 20.dp,
-                        end = if (oneHandedMode == OneHandedMode.START) 20.dp else 6.dp
+                    Text(
+                        item ?: "Write your own",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                     )
-                ) {
-                    val ownField: @Composable () -> Unit = {
-                        androidx.compose.foundation.text.BasicTextField(
-                            value = own,
-                            onValueChange = { own = it },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.weight(1f).padding(vertical = 14.dp),
-                            decorationBox = { field ->
-                                if (own.isEmpty()) Text("Write your own…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                field()
-                            }
-                        )
-                    }
-                    if (oneHandedMode == OneHandedMode.END) ownField()
-                    TextButton(enabled = own.isNotBlank(), onClick = { onSend(own.trim()) }) { Text("Send") }
-                    if (oneHandedMode == OneHandedMode.START) ownField()
                 }
             }
         }
@@ -1777,6 +1814,81 @@ private fun Replies(replies: List<String>, onSend: (String) -> Unit, onBack: () 
             onBack()
         }) { Text("Back") }
     }
+
+    if (createCustomSmsDialogFragment) {
+        CreateCustomSmsDialogFragment(
+            customSmsCreated = { text ->
+                createCustomSmsDialogFragment = false
+                onSend(text)
+            },
+            customSmsDismissed = { createCustomSmsDialogFragment = false }
+        )
+    }
+}
+
+/**
+ * The written reply, as LineageOS InCallUI's CreateCustomSmsDialogFragment#onCreateDialog: a dialog over the call (the
+ * kit's ZoneAlertDialog), cancelable, one text field focused with the keyboard up as it opens
+ * (SOFT_INPUT_STATE_ALWAYS_VISIBLE), its text kept across a recreation (ARG_ENTERED_TEXT); Send disabled while the
+ * text is blank, then sending the trimmed text and closing; Cancel closing; the window shown over the lock screen.
+ * The field inside a Large pane as CallSubjectDialog's, its padding inside the field so the whole pane takes the tap.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/CreateCustomSmsDialogFragment.java#onCreateDialog
+ * not ported: newInstance, onSaveInstanceState (rememberSaveable keeps the text), onDismiss and inCallUiLock (in
+ * app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#Replies), CreateCustomSmsHolder (the two lambdas)
+ * not ported: TextWatcher, beforeTextChanged, onTextChanged, afterTextChanged (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CreateCustomSmsDialogFragment)
+ * (BasicTextField's onValueChange, the send button read from the text at each change)
+ */
+@Composable
+private fun CreateCustomSmsDialogFragment(customSmsCreated: (String) -> Unit, customSmsDismissed: () -> Unit) {
+    // ARG_ENTERED_TEXT: the text entered, saved and restored with the screen (rememberTextFieldState is saveable).
+    val editText = androidx.compose.foundation.text.input.rememberTextFieldState()
+    // afterTextChanged: sendButton enabled once the text holds more than spaces (disabled as the dialog shows).
+    val sendButton = editText.text.toString().trim().isNotEmpty()
+    val haptics = rememberHaptics()
+    ZoneAlertDialog(
+        // setCancelable(true), setOnCancelListener(dismiss)
+        onDismissRequest = customSmsDismissed,
+        title = { Text("Write your own", textAlign = TextAlign.Center) },
+        text = {
+            // customMessagePopup's window: the keyboard always shown, over the lock screen. FLAG_SHOW_WHEN_LOCKED is
+            // deprecated for activities only (setShowWhenLocked); a dialog's window keeps the flag.
+            val view = LocalView.current
+            DisposableEffect(view) {
+                val customMessagePopup = (view.parent as? DialogWindowProvider)?.window
+                customMessagePopup?.setSoftInputMode(LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                @Suppress("DEPRECATION")
+                customMessagePopup?.addFlags(LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+                onDispose { }
+            }
+            // The field focused once the dialog's window is up (its first frame passed), the keyboard shown, as the
+            // kit's DialogNameField does it.
+            val focus = remember { FocusRequester() }
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                focus.requestFocus()
+                keyboard?.show()
+            }
+            ZoneSurface(shape = ShapeDefaults.Large, modifier = Modifier.fillMaxWidth()) {
+                BasicTextField(
+                    state = editText,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    decorator = { field ->
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) { field() }
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            BoldButton(filled = true, enabled = sendButton, onClick = {
+                haptics.firm()
+                customSmsCreated(editText.text.toString().trim())
+            }) { Text("Send") }
+        },
+        dismissButton = { QuietButton(onClick = customSmsDismissed) { Text("Cancel") } }
+    )
 }
 
 /**

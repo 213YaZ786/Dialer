@@ -1,6 +1,7 @@
 package com.yaz.dialer.feature.call
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -25,6 +26,8 @@ import androidx.compose.runtime.setValue
 import com.yaz.dialer.MainActivity
 import com.yaz.dialer.core.call.AccelerometerListener
 import com.yaz.dialer.core.call.AnswerProximitySensor
+import com.yaz.dialer.core.call.AudioRoute
+import com.yaz.dialer.core.call.CallInfo
 import com.yaz.dialer.core.call.CallPhase
 import com.yaz.dialer.core.call.CallStore
 import com.yaz.dialer.core.call.CallsState
@@ -60,11 +63,20 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
     private val dialpadPresenter by lazy { DialpadPresenter(calls) }
     private val dtmfKeyListener by lazy { DtmfKeyListener(dialpadPresenter) }
 
+    // InCallActivity's isVisible (true between onStart and onStop) and allowOrientationChange (false: the manifest's
+    // nosensor holds at first).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L139-L149
+    private var isVisible = false
+    private var allowOrientationChange = false
+
+    // The replies of a ringing call shown (the model's SmsBottomSheetFragment, a dialog of its own that Back dismisses
+    // before the activity hears it): told by the call screen.
+    private var smsBottomSheetShown = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
+        setWindowFlags()
         // No other app's floating window over the call: nothing can lay a
         // false button over Answer or Hang up.
         window.setHideOverlayWindows(true)
@@ -167,7 +179,8 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
                             onKeypad = { keypad = it },
                             onAddCall = { addCall(this@CallActivity) },
                             actions = calls,
-                            dialpadPresenter = dialpadPresenter
+                            dialpadPresenter = dialpadPresenter,
+                            onReplying = { smsBottomSheetShown = it }
                         )
                     }
                     // InCallActivity's pseudoBlackScreenOverlay (incall_screen.xml: match_parent, #000000, gone, keepScreenOn):
@@ -184,13 +197,18 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
     // InCallActivity#onStart and #onStop tell InCallPresenter's onUiShowing, which tells the ProximitySensor.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L433-L435
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L523-L525
+    // Its isVisible set there too, and showMainInCallFragment run once shown, as the model's onStart does.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L420-L426
     override fun onStart() {
         super.onStart()
+        isVisible = true
+        showMainInCallFragment(calls.state.value)
         calls.screenShown(true)
         proximitySensor?.onInCallShowing(true)
     }
 
     override fun onStop() {
+        isVisible = false
         calls.screenShown(false)
         proximitySensor?.onInCallShowing(false)
         super.onStop()
@@ -216,6 +234,9 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/AnswerScreenPresenter.java#L66-L71
      */
     private fun onCallsChanged(state: CallsState) {
+        // InCallActivity#onPrimaryCallStateChanged: the screen shown for the calls again, its orientation with it.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#onPrimaryCallStateChanged
+        showMainInCallFragment(state)
         answerProximitySensor?.onDialerCallUpdate(state)
         val call = state.primary?.takeIf { it.phase == CallPhase.RINGING } ?: return
         if (call.id == answerCallId) return
@@ -267,6 +288,133 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
             return true
         }
         return super.dispatchTouchEvent(event)
+    }
+
+    /**
+     * InCallActivity#setWindowFlags: shown over the lock screen, touches "too fat" (a cheek) filtered out, and the screen
+     * turned on unless the sound goes to Bluetooth and no call rings. The audio route is CallStore's (AudioModeProvider's
+     * in the model), the incoming call its ringing one (CallList's getIncomingCall). FLAG_SHOW_WHEN_LOCKED and
+     * FLAG_TURN_SCREEN_ON are deprecated since API 27: Activity#setShowWhenLocked and Activity#setTurnScreenOn stand for
+     * them; FLAG_IGNORE_CHEEK_PRESSES is still a window flag.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#setWindowFlags
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#getAudioRoute
+     */
+    private fun setWindowFlags() {
+        // Allow the activity to be shown when the screen is locked and filter out touch events that are
+        // "too fat".
+        setShowWhenLocked(true)
+        val flags = WindowManager.LayoutParams.FLAG_IGNORE_CHEEK_PRESSES
+
+        // When the audio stream is not via Bluetooth, turn on the screen once the activity is shown.
+        // When the audio stream is via Bluetooth, turn on the screen only for an incoming call.
+        val audioRoute = getAudioRoute()
+        setTurnScreenOn(audioRoute != AudioRoute.Kind.BLUETOOTH || getIncomingCall(calls.state.value) != null)
+
+        window.addFlags(flags)
+    }
+
+    private fun getAudioRoute(): AudioRoute.Kind? = calls.state.value.route?.kind
+
+    /**
+     * InCallActivity#finish: the activity ends with its task (finishAndRemoveTask), the call screen being the only
+     * activity of its own task and out of the recent apps, so nothing is left to go back to.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#finish
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#shouldCloseActivityOnFinish
+     * not ported: LogUtil (the app logs nothing of a call)
+     * not ported: InCallPresenter's isInCallUiLocked (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
+     * (the replies and the written reply, the model's two locks, are panels of the call screen and leave with the call)
+     */
+    override fun finish() {
+        if (shouldCloseActivityOnFinish()) {
+            // When user select incall ui from recents after the call is disconnected, it tries to launch
+            // a new InCallActivity but InCallPresenter is already teared down at this point, which causes
+            // crash.
+            // By calling finishAndRemoveTask() instead of finish() the task associated with
+            // InCallActivity is cleared completely. So system won't try to create a new InCallActivity in
+            // this case.
+            super.finishAndRemoveTask()
+        }
+    }
+
+    private fun shouldCloseActivityOnFinish(): Boolean {
+        if (!isVisible) {
+            // allowing activity to be closed because it's not visible
+            return true
+        }
+
+        // activity is visible and has no locks, allowing activity to close
+        return true
+    }
+
+    /**
+     * InCallActivity#onBackPressed, in its order: nothing while the screen is not shown; the keypad hidden first (the
+     * call screen's BackHandler, as showDialpadFragment(false)); while a call rings, Back ignored, the replies closed
+     * first when they show (the model's SmsBottomSheetFragment is a dialog Back dismisses before the activity); else the
+     * default behaviour (the dispatcher: the fold into the island, else the end).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#onBackPressed
+     * not ported: LogUtil (the app logs nothing of a call)
+     * not ported: getCallCardFragmentVisible (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
+     */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!isVisible) {
+            return
+        }
+
+        if (isDialpadVisible()) {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+            return
+        }
+
+        if (getIncomingCall(calls.state.value) != null) {
+            // Ignore the press of the back key when an incoming call is ringing
+            if (smsBottomSheetShown) {
+                @Suppress("DEPRECATION")
+                super.onBackPressed()
+            }
+            return
+        }
+
+        // Nothing special to do. Fall back to the default behavior.
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
+    /**
+     * InCallActivity#setAllowOrientationChange: the requested orientation free (the user's, never upside down) while the
+     * screen may turn, else the sensor ignored.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#setAllowOrientationChange
+     * not ported: enableInCallOrientationEventListener (point 105)
+     * (InCallOrientationEventListener tells the video provider the phone's angle: a port of its own with VideoCallPresenter's)
+     */
+    fun setAllowOrientationChange(allowOrientationChange: Boolean) {
+        if (this.allowOrientationChange == allowOrientationChange) {
+            return
+        }
+        this.allowOrientationChange = allowOrientationChange
+        if (!allowOrientationChange) {
+            requestedOrientation = ACTIVITY_PREFERENCE_DISALLOW_ROTATION
+        } else {
+            requestedOrientation = ACTIVITY_PREFERENCE_ALLOW_ROTATION
+        }
+    }
+
+    /**
+     * InCallActivity#showMainInCallFragment's first steps: nothing before onStart, then "Only video call ui allows
+     * orientation change".
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#showMainInCallFragment
+     * not ported: Trace, LogUtil, isInShowMainInCallFragment (no reentrance: one call, no fragment transaction)
+     * not ported: getShouldShowAnswerUi, getShouldShowRttUi and the fragment transactions (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
+     */
+    private fun showMainInCallFragment(state: CallsState) {
+        // If the activity's onStart method hasn't been called yet then defer doing any work.
+        if (!isVisible) {
+            return
+        }
+        val shouldShowVideoUi = getShouldShowVideoUi(state)
+        // Only video call ui allows orientation change.
+        setAllowOrientationChange(shouldShowVideoUi)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -385,6 +533,62 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
     companion object {
         const val EXTRA_ANSWER = "answer"
     }
+}
+
+// InCallOrientationEventListener's two preferences: SCREEN_ORIENTATION_USER so that reverse-portrait is not allowed,
+// and the sensor ignored.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallOrientationEventListener.java#L56-L60
+// We use SCREEN_ORIENTATION_USER so that reverse-portrait is not allowed.
+internal const val ACTIVITY_PREFERENCE_ALLOW_ROTATION = ActivityInfo.SCREEN_ORIENTATION_USER
+
+internal const val ACTIVITY_PREFERENCE_DISALLOW_ROTATION = ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
+
+/**
+ * CallList#getIncomingCall over CallStore's calls: the call ringing (INCOMING and CALL_WAITING are both RINGING here).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getIncomingCall
+ * not ported: getFirstCallWithState (CallStore's list read with firstOrNull)
+ */
+internal fun getIncomingCall(state: CallsState): CallInfo? {
+    val call = state.calls.firstOrNull { it.phase == CallPhase.RINGING }
+    return call
+}
+
+/**
+ * CallList#getFirstCall over CallStore's calls: the incoming one, else the one being placed, else the active one, else
+ * the one that ended (DISCONNECTING and DISCONNECTED are both ENDED here).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getFirstCall
+ * not ported: getPendingOutgoingCall (platform: CallPendingActivity's CONNECTING state never reaches CallStore)
+ * not ported: getOutgoingCall, getDisconnectingCall, getDisconnectedCall, getFirstCallWithState (CallStore's phases read with firstOrNull)
+ */
+internal fun getFirstCall(state: CallsState): CallInfo? {
+    var result = getIncomingCall(state)
+    if (result == null) {
+        result = state.calls.firstOrNull { it.phase == CallPhase.DIALING }
+    }
+    if (result == null) {
+        result = state.calls.firstOrNull { it.phase == CallPhase.ACTIVE }
+    }
+    if (result == null) {
+        result = state.calls.firstOrNull { it.phase == CallPhase.ENDED }
+    }
+    return result
+}
+
+/**
+ * InCallActivity#getShouldShowVideoUi: the first call is a video call.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#getShouldShowVideoUi
+ * not ported: LogUtil (the app logs nothing of a call)
+ * not ported: hasSentVideoUpgradeRequest, hasReceivedVideoUpgradeRequest (platform: CallInfo carries no video upgrade request)
+ * not ported: ShouldShowUiResult (a Boolean: the call itself is not needed here)
+ */
+internal fun getShouldShowVideoUi(state: CallsState): Boolean {
+    val call = getFirstCall(state) ?: return false
+
+    if (call.video) {
+        return true
+    }
+
+    return false
 }
 
 // TelecomAdapter's key, the one the dialpad's isAddCallMode reads.

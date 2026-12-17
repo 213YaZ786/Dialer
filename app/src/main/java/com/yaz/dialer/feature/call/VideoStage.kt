@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,18 +112,24 @@ fun VideoStage(call: CallInfo, actions: CallStore, photo: String? = null, look: 
         val maxX = with(density) { maxWidth.toPx() - width.toPx() } - margin
         val maxY = with(density) { maxHeight.toPx() - height.toPx() } - margin
         var at by remember { mutableStateOf(Offset(maxX, with(density) { 230.dp.toPx() })) }
+        // The small picture kept inside the window at each layout, with the drag's own bounds (coerceIn margin..max), so
+        // a turn of the phone or a smaller window never leaves it off screen; the bounds never cross on a tiny window.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/VideoStage.kt#VideoStage
+        // not ported: VideoStage (the stage above, kept as it is; only its drag's coerceIn comes here)
+        fun inWindow(point: Offset) = Offset(point.x.coerceIn(margin, maxOf(margin, maxX)), point.y.coerceIn(margin, maxOf(margin, maxY)))
         // The small picture: moved by the finger anywhere, a tap makes it the large one.
         val small = Modifier
             .zIndex(1f)
-            .offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }
+            .offset { inWindow(at).let { shown -> IntOffset(shown.x.roundToInt(), shown.y.roundToInt()) } }
             .size(width, height)
+            .testTag(SMALL_PICTURE_TAG)
             // A picture: Material 3's large corner (ShapeDefaults,
             // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
             .clip(ShapeDefaults.Large)
-            .pointerInput(Unit) {
+            .pointerInput(maxX, maxY) {
                 detectDragGestures { change, drag ->
                     change.consume()
-                    at = Offset((at.x + drag.x).coerceIn(margin, maxX), (at.y + drag.y).coerceIn(margin, maxY))
+                    at = inWindow(inWindow(at) + drag)
                 }
             }
             .pointerInput(Unit) {
@@ -151,13 +158,14 @@ fun VideoStage(call: CallInfo, actions: CallStore, photo: String? = null, look: 
             updatePreviewOffView(
                 Modifier
                     .zIndex(1f)
-                    .offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }
+                    .offset { inWindow(at).let { shown -> IntOffset(shown.x.roundToInt(), shown.y.roundToInt()) } }
                     .size(width, height)
+                    .testTag(SMALL_PICTURE_TAG)
                     .clip(ShapeDefaults.Large)
-                    .pointerInput(Unit) {
+                    .pointerInput(maxX, maxY) {
                         detectDragGestures { change, drag ->
                             change.consume()
-                            at = Offset((at.x + drag.x).coerceIn(margin, maxX), (at.y + drag.y).coerceIn(margin, maxY))
+                            at = inWindow(inWindow(at) + drag)
                         }
                     }
                     .pointerInput(allowed) {
@@ -167,6 +175,9 @@ fun VideoStage(call: CallInfo, actions: CallStore, photo: String? = null, look: 
         }
     }
 }
+
+/** The small picture's tag, for the tests that read where it lies. */
+internal const val SMALL_PICTURE_TAG = "video_small_picture"
 
 /**
  * Whether the other side's picture is shown, as the model's presenter decides it: not paused, the call active or
