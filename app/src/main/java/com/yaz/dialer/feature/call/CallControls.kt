@@ -104,6 +104,10 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -463,6 +467,9 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
     val wash = colors.containerColor(button.enabled, checked = true)
     // incall_labeled_button_icon_size, the image inside the round icon view.
     val imageSize = 36.dp
+    // The container's shape at this moment, its morph included, as IconToggleButton resolves it (shapeForInteraction):
+    // the same Shape draws the container, the checked wash and the waves (requests.md point 88).
+    val shape = shapeForInteraction(button.on, shapes, press)
 
     Appear(order) {
         // incall_button_padding on each side.
@@ -474,9 +481,9 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                         scaleX = sink
                         scaleY = sink
                     }
-                    .then(if (button.motion == ControlMotion.WAVES && button.on) Modifier.soundWaves(accent) else Modifier)
+                    .then(if (button.motion == ControlMotion.WAVES && button.on) Modifier.soundWaves(accent, shape) else Modifier)
             ) {
-                IconToggleButton(
+                IconToggleButtonImpl(
                     checked = button.on,
                     onCheckedChange = {
                         if (button.motion == ControlMotion.TURN) {
@@ -487,7 +494,7 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                         }
                         button.onClick()
                     },
-                    shapes = shapes,
+                    shape = shape,
                     colors = colors,
                     modifier = Modifier.size(iconSize),
                     enabled = button.enabled,
@@ -500,9 +507,14 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                     },
                     label = button.label
                 ) {
+                    // The checked wash: the container's own outline growing from its centre (Outline.kt's drawOutline).
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-graphics/src/commonMain/kotlin/androidx/compose/ui/graphics/Outline.kt#drawOutline
                     Canvas(Modifier.fillMaxSize()) {
                         if (fill > 0.01f) {
-                            drawCircle(wash, radius = hypot(size.width, size.height) / 2f * fill.coerceAtMost(1.05f), alpha = fill.coerceIn(0f, 1f))
+                            val outline = shape.createOutline(size, layoutDirection, this)
+                            scale(fill.coerceAtMost(1.05f)) {
+                                drawOutline(outline, wash, alpha = fill.coerceIn(0f, 1f))
+                            }
                         }
                     }
                     // A small part: the icon's room follows on the fast spatial spring, as its scale (SizeTransform keeps
@@ -674,43 +686,16 @@ private val IconToggleButtonShapes.isStatic: Boolean
  * plus a long press.
  * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#IconToggleButton
  * (not ported: the overloads without [shapes]; the minimum 48 dp touch target, the buttons are 48 or 64 dp.)
+ * not ported: IconToggleButton's own body, shapeForInteraction called inside it (requests.md point 88: its caller
+ * resolves the shape once, so the waves and the wash draw the container's own outline), the Impl called directly
  *
  * @param checked whether this button is toggled on or off
  * @param onCheckedChange called when this icon button is clicked
- * @param shapes the shapes that the icon toggle button will morph between depending on the user's interaction
+ * @param shape the shape the container is drawn with at this moment (shapeForInteraction)
  * @param enabled controls the enabled state of this icon button
  * @param interactionSource an optional hoisted source for observing the interactions of this icon button
  * @param content the content of this icon button, typically an Icon
  */
-@Composable
-private fun IconToggleButton(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    shapes: IconToggleButtonShapes,
-    colors: IconToggleButtonColors,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    interactionSource: MutableInteractionSource? = null,
-    onLongClick: (() -> Unit)? = null,
-    label: String,
-    content: @Composable BoxScope.() -> Unit
-) {
-    @Suppress("NAME_SHADOWING")
-    val interactionSource = interactionSource ?: remember { MutableInteractionSource() }
-    IconToggleButtonImpl(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        modifier = modifier,
-        enabled = enabled,
-        colors = colors,
-        shape = shapeForInteraction(checked, shapes, interactionSource),
-        interactionSource = interactionSource,
-        onLongClick = onLongClick,
-        label = label,
-        content = content
-    )
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun IconToggleButtonImpl(
@@ -1133,6 +1118,44 @@ internal fun Modifier.soundWaves(color: Color): Modifier {
             val topLeft = Offset(center.x - radius, center.y - radius)
             drawArc(color.copy(alpha = a), -35f, 70f, false, topLeft, box, style = stroke)
             drawArc(color.copy(alpha = a), 145f, 70f, false, topLeft, box, style = stroke)
+        }
+    }
+}
+
+/**
+ * The waves of a button of the sheet (requests.md point 88): the button's own outline at this moment ([shape], its
+ * morph included) growing out of it, one after the other, drawn on its left and right sides only. The outline made as
+ * SparklePressNode makes its own (shape.createOutline at the area's size), drawn by Outline.kt's drawOutline as a stroke.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/SparklePress.kt#SparklePressNode
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-graphics/src/commonMain/kotlin/androidx/compose/ui/graphics/Outline.kt#drawOutline
+ * not ported: SparklePressNode's onAttach, its press interactions and its SparkleRipple shader (the waves loop while
+ * the speaker is on, no press), drawOutline's Brush overload (one colour)
+ */
+@Composable
+internal fun Modifier.soundWaves(color: Color, shape: Shape): Modifier {
+    // A loop, kept on its own linear clock: the scheme's specs are finite springs, the sound goes on while the speaker is.
+    val waves = rememberInfiniteTransition(label = "waves")
+    val t by waves.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "t")
+    return drawBehind {
+        val r = size.minDimension / 2f
+        for (k in 0 until 2) {
+            val p = (t + k / 2f) % 1f
+            // As the arcs: from 1.05 to 1.5 times the half side, here added around the outline.
+            val grow = r * (0.05f + 0.45f * p)
+            val a = (1f - p) * (1f - p) * 0.6f
+            val strokeWidth = 2.5.dp.toPx() * (1f - 0.5f * p)
+            val stroke = Stroke(width = strokeWidth)
+            val outer = grow + strokeWidth
+            inset(left = -grow, top = -grow, right = -grow, bottom = -grow) {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                // The left side: what lies left of the button itself; then the right side.
+                clipRect(left = -outer, top = -outer, right = grow, bottom = size.height + outer) {
+                    drawOutline(outline, color, alpha = a, style = stroke)
+                }
+                clipRect(left = size.width - grow, top = -outer, right = size.width + outer, bottom = size.height + outer) {
+                    drawOutline(outline, color, alpha = a, style = stroke)
+                }
+            }
         }
     }
 }

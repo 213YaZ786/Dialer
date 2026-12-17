@@ -885,8 +885,17 @@ class CallStore(
         // The last call gone: Telecom unbinds, InCallServiceImpl#onUnbind tears the presenter down.
         // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#tearDown
         if (calls.isEmpty()) tearDown()
+        // CallList#onUpdateCall: a DISCONNECTED call stays getDelayForDisconnect before finishDisconnectedCall; a dead
+        // one (any other state at removal) leaves at once.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getDelayForDisconnect
+        val state = call.details.state
+        val delayMs = if (state == Call.STATE_DISCONNECTED) {
+            getDelayForDisconnect(state, (call.details.disconnectCause ?: DisconnectCause(DisconnectCause.UNKNOWN)).code)
+        } else {
+            0
+        }
         scope.launch {
-            delay(ENDED_LINGER_MS)
+            delay(delayMs.toLong())
             // Its disconnect dialog still open: the ended call waits in pendingDisconnectCalls until it closes
             // (onErrorDialogDismissed), so the call screen stays under the dialog as InCallUiLock keeps InCallActivity.
             if ((_dialog.value as? CallDialog.Disconnect)?.callId == id) {
@@ -1471,7 +1480,6 @@ class CallStore(
             ?: Locale.getDefault().country
 
     private companion object {
-        const val ENDED_LINGER_MS = 1800L
         val DEFAULT_REPLIES = listOf(
             "Can't talk now. What's up?",
             "I'll call you right back.",
@@ -1479,6 +1487,39 @@ class CallStore(
             "Can't talk now. Call me later?"
         )
     }
+}
+
+// CallList's timeouts for a disconnected call kept on screen.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#L57-L59
+private const val DISCONNECTED_CALL_SHORT_TIMEOUT_MS = 200
+private const val DISCONNECTED_CALL_MEDIUM_TIMEOUT_MS = 2000
+private const val DISCONNECTED_CALL_LONG_TIMEOUT_MS = 5000
+
+/**
+ * How long an ended call stays on screen, by the cause of its disconnection. LineageOS InCallUI's
+ * CallList#getDelayForDisconnect (Apache-2.0); it reads the state and cause from its DialerCall, here passed from
+ * Telecom's Call.Details.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getDelayForDisconnect
+ */
+internal fun getDelayForDisconnect(state: Int, cause: Int): Int {
+    if (state != Call.STATE_DISCONNECTED) {
+        throw IllegalStateException()
+    }
+
+    val delay: Int
+    when (cause) {
+        DisconnectCause.LOCAL ->
+            delay = DISCONNECTED_CALL_SHORT_TIMEOUT_MS
+        DisconnectCause.REMOTE, DisconnectCause.ERROR ->
+            delay = DISCONNECTED_CALL_MEDIUM_TIMEOUT_MS
+        DisconnectCause.REJECTED, DisconnectCause.MISSED, DisconnectCause.CANCELED ->
+            // no delay for missed/rejected incoming calls and canceled outgoing calls.
+            delay = 0
+        else ->
+            delay = DISCONNECTED_CALL_LONG_TIMEOUT_MS
+    }
+
+    return delay
 }
 
 /** Between this screen and SMS's encrypted line, through Telecom (YAZ.md). */

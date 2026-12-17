@@ -1633,9 +1633,13 @@ private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit) {
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter, bottom = 12.dp)
         )
+        // In a call the twelve keys take one container, the sheet's buttons' role: Material's filled tonal icon button
+        // (requests.md point 90), read from IconButtonDefaults in the theme in place.
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#FilledTonalIconButton
         GlassKeypad(
             onPress = { key -> onPressed(key, true) },
-            onRelease = { onPressed(null, false) }
+            onRelease = { onPressed(null, false) },
+            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors()
         )
     }
 }

@@ -101,14 +101,20 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
             val primary = state.primary
 
             // Back during a call: the screen folds into the island's place at the top, then closes;
-            // the island takes it from there (it grew out of the island on the way in).
-            val fold = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+            // the island takes it from there (it grew out of the island on the way in). Its bounds 0 to 1: the
+            // spring's first arrival on 1 ends the animation with BoundReached (requests.md point 87), the screen
+            // never passes the island's size and closes without waiting for the spring's rest.
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation-core/src/commonMain/kotlin/androidx/compose/animation/core/Animatable.kt#updateBounds
+            val fold = androidx.compose.runtime.remember {
+                androidx.compose.animation.core.Animatable(0f).apply { updateBounds(lowerBound = 0f, upperBound = 1f) }
+            }
             val scope = androidx.compose.runtime.rememberCoroutineScope()
             val folding = primary != null && (primary.phase == CallPhase.ACTIVE || primary.phase == CallPhase.DIALING || primary.phase == CallPhase.HOLDING)
             DialerSurface {
                 // The fold is a move and a scale: the default spatial spring of DialerTheme's expressive motion scheme,
                 // read inside the theme.
                 // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#defaultSpatialSpec
                 val foldSpec = androidx.compose.material3.MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
                 androidx.activity.compose.BackHandler(folding && fold.value == 0f) {
                     scope.launch {
@@ -159,13 +165,7 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
                             state = state,
                             keypadOpen = keypad,
                             onKeypad = { keypad = it },
-                            onAddCall = {
-                                startActivity(
-                                    Intent(this@CallActivity, MainActivity::class.java)
-                                        .setAction(Intent.ACTION_DIAL)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            },
+                            onAddCall = { addCall(this@CallActivity) },
                             actions = calls,
                             dialpadPresenter = dialpadPresenter
                         )
@@ -384,5 +384,33 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
 
     companion object {
         const val EXTRA_ANSWER = "answer"
+    }
+}
+
+// TelecomAdapter's key, the one the dialpad's isAddCallMode reads.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/TelecomAdapter.java#L39
+private const val ADD_CALL_MODE_KEY = "add_call_mode"
+
+/**
+ * The in-call screen's Add call: the dialer brought up in add call mode. LineageOS InCallUI's TelecomAdapter#addCall
+ * (Apache-2.0); the model starts it from its InCallService, here from the call screen [context], the intent explicit to
+ * the app's own MainActivity so no other dialer answers it.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/TelecomAdapter.java#addCall
+ * not ported: the LogUtil lines (the app logs nothing of a call)
+ */
+internal fun addCall(context: android.content.Context) {
+    val intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_DIAL)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    // when we request the dialer come up, we also want to inform
+    // it that we're going through the "add call" option from the
+    // InCallScreen / PhoneUtils.
+    intent.putExtra(ADD_CALL_MODE_KEY, true)
+    try {
+        context.startActivity(intent)
+    } catch (e: android.content.ActivityNotFoundException) {
+        // This is rather rare but possible.
+        // Note: this method is used even when the phone is encrypted. At that moment
+        // the system may not find any Activity which can accept this Intent.
     }
 }

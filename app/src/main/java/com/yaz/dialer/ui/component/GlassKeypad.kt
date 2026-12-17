@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +63,8 @@ private val KeyLetters = mapOf(
  * returns true when it used it (0 gives +), and the tone stops there.
  * [voicemail] marks the 1 key with the voicemail sign, as on the dialpad
  * (not during a call, where 1 is only a tone).
+ * [colors], when given, makes every key one same container in its containerColor and contentColor, no glass per
+ * key: the call screen's keypad passes Material's filled tonal icon button colours (requests.md point 90).
  */
 @Composable
 fun GlassKeypad(
@@ -69,14 +74,15 @@ fun GlassKeypad(
     keySize: Dp = 72.dp,
     onLongPress: (Char) -> Boolean = { false },
     voicemail: Boolean = false,
-    lit: Char? = null
+    lit: Char? = null,
+    colors: IconButtonColors? = null
 ) {
     var index = 0
     val side = keypadKeySide(keySize)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         listOf("123", "456", "789", "*0#").forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                row.forEach { key -> GlassKey(key, side, onPress, onRelease, onLongPress, voicemail && key == '1', order = index++, lit = lit == key) }
+                row.forEach { key -> GlassKey(key, side, onPress, onRelease, onLongPress, voicemail && key == '1', order = index++, lit = lit == key, colors = colors) }
             }
         }
     }
@@ -106,6 +112,14 @@ fun keypadKeySide(keySize: Dp = 72.dp): Dp {
     }
 }
 
+/**
+ * One key. With [colors] (the call screen's keypad), the container is filled as Material's FilledTonalIconButton fills
+ * its own: its colors' containerColor in the [CircleShape], its content in the colors' contentColor, no glass sampled
+ * per key (requests.md point 90); without, the dialpad's glass as before.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#FilledTonalIconButton
+ * not ported: SurfaceIconButton's Surface, its ripple and minimum touch target (the key keeps its own press, haptics
+ * and long press; a key is at least 72 dp), the shapes overload (the keys stay round), the border (null in the source)
+ */
 @Composable
 private fun GlassKey(
     key: Char,
@@ -115,7 +129,8 @@ private fun GlassKey(
     onLongPress: (Char) -> Boolean,
     voicemail: Boolean,
     order: Int,
-    lit: Boolean = false
+    lit: Boolean = false,
+    colors: IconButtonColors? = null
 ) {
     // Lit by a tune played on the keys: it swells and glows in the accent.
     // The swell is a scale: the theme's fast spatial spring (Suite U19).
@@ -142,7 +157,13 @@ private fun GlassKey(
             val s = (0.6f + 0.4f * p) * (1f + 0.1f * glow)
             scaleX = s
             scaleY = s
-        }.then(if (glass != null) base.glassZone(CircleShape, glass, lens = 1f) else base.background(MaterialTheme.colorScheme.zone))
+        }.then(
+            when {
+                colors != null -> base.background(colors.containerColor, CircleShape)
+                glass != null -> base.glassZone(CircleShape, glass, lens = 1f)
+                else -> base.background(MaterialTheme.colorScheme.zone)
+            }
+        )
             .semantics {
                 role = Role.Button
                 contentDescription = key.toString()
@@ -165,19 +186,27 @@ private fun GlassKey(
             }
     ) {
         if (glow > 0.01f) androidx.compose.foundation.Canvas(Modifier.matchParentSize()) { drawCircle(accent.copy(alpha = 0.45f * glow)) }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(key.toString(), style = KeyDigitStyle)
-            KeyLetters[key]?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The filled tonal button's content in its contentColor; the dialpad's keys keep the surface's.
+        val content: @Composable () -> Unit = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(key.toString(), style = KeyDigitStyle)
+                KeyLetters[key]?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = colors?.contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (voicemail) {
+                    Icon(
+                        AppIcons.Voicemail,
+                        contentDescription = null,
+                        tint = colors?.contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
-            if (voicemail) {
-                Icon(
-                    AppIcons.Voicemail,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+        }
+        if (colors != null) {
+            CompositionLocalProvider(LocalContentColor provides colors.contentColor, content = content)
+        } else {
+            content()
         }
     }
 }
