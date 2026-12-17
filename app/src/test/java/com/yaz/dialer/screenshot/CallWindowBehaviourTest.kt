@@ -352,6 +352,41 @@ class CallWindowBehaviourTest : ScreenshotBase() {
         }
     }
 
+    // ---- Point 154: Back folds only toward an island that is there.
+
+    // An active call's screen opened as the island opens it ([fromIsland]) or as the notice does, Back pressed with the
+    // clock held, then [check] one frame later; backWhileRingingKeepsTheScreen's way of pressing Back.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallWindowBehaviourTest.kt#backWhileRingingKeepsTheScreen
+    @Suppress("DEPRECATION")
+    private fun backFrom(fromIsland: Boolean, check: (ActivityScenario<CallActivity>) -> Unit) {
+        call(Call.STATE_ACTIVE, Call.Details.DIRECTION_OUTGOING)
+        val intent = android.content.Intent(app, CallActivity::class.java)
+        if (fromIsland) intent.putExtra(CallActivity.FROM_ISLAND, true)
+        ActivityScenario.launch<CallActivity>(intent).use { scenario ->
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            scenario.onActivity { it.onBackPressed() }
+            compose.mainClock.advanceTimeByFrame()
+            check(scenario)
+        }
+    }
+
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallWindowBehaviourTest.kt#backWhileRingingKeepsTheScreen
+    @Test
+    fun backFromTheIslandFolds() = backFrom(fromIsland = true) { scenario ->
+        // The fold runs: the screen still there, closing once it reaches the island.
+        scenario.onActivity { assertFalse(it.isFinishing) }
+        repeat(120) { compose.mainClock.advanceTimeByFrame() }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        scenario.onActivity { assertTrue(it.isFinishing) }
+    }
+
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallWindowBehaviourTest.kt#backWhileRingingKeepsTheScreen
+    @Test
+    fun backFromTheNoticeClosesWithoutFolding() = backFrom(fromIsland = false) { scenario ->
+        scenario.onActivity { assertTrue(it.isFinishing) }
+    }
+
     // ---- Point 109: the window's flags by audio route.
 
     private fun window(route: AudioRoute.Kind, ringing: Boolean, check: (Activity) -> Unit) {

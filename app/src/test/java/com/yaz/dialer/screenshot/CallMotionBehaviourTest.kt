@@ -1,7 +1,22 @@
 package com.yaz.dialer.screenshot
 
+import android.Manifest
 import android.app.Application
 import android.graphics.Bitmap
+import android.telephony.SubscriptionManager
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.performSemanticsAction
+import com.yaz.dialer.core.network.CellWatch
+import com.yaz.dialer.core.network.Protocol
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSubscriptionManager
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,7 +66,9 @@ import org.robolectric.annotation.GraphicsMode
  * Requests.md points 147, 148, 149, 153 and 155, the call screen's motion, proved on the app's own screen in
  * CallActionsBehaviourTest's frame and call: Hang up's wave after an answer starts from rest; the caller's name stands
  * at one place ringing, active and ended; an icon's turn ends upright and belongs to its button; the buttons' entrance
- * plays once per call; "On hold" is still text. The clock is held and moved by hand where a frame is asserted.
+ * plays once per call; "On hold" is still text. Points 150, 151, 152 and 120: a video call's end, the keypad's entry,
+ * the 2G notice and the call's menus leave through their own transitions. The clock is held and moved by hand where a
+ * frame is asserted.
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallActionsBehaviourTest.kt#CallActionsBehaviourTest
  */
 @RunWith(AndroidJUnit4::class)
@@ -61,11 +78,11 @@ class CallMotionBehaviourTest : ScreenshotBase() {
 
     private val store: CallStore get() = GlobalContext.get().get()
 
-    private fun call(phase: CallPhase, id: Int = 1, canSwap: Boolean = false) = CallInfo(
+    private fun call(phase: CallPhase, id: Int = 1, canSwap: Boolean = false, canMerge: Boolean = false, video: Boolean = false) = CallInfo(
         id = id, phase = phase, name = "Joëlle Martin", number = "+33698765432",
         connectedAt = if (phase == CallPhase.ACTIVE || phase == CallPhase.HOLDING) FIXED_NOW - 60_000L else 0L,
-        isConference = false, canHold = true, canMute = true, canMerge = false, canSwap = canSwap,
-        endedReason = null, sims = emptyList()
+        isConference = false, canHold = true, canMute = true, canMerge = canMerge, canSwap = canSwap,
+        endedReason = null, sims = emptyList(), video = video
     )
 
     private val routes = listOf(AudioRoute(AudioRoute.Kind.EARPIECE, "Phone"), AudioRoute(AudioRoute.Kind.SPEAKER, "Speaker"))
@@ -91,11 +108,15 @@ class CallMotionBehaviourTest : ScreenshotBase() {
     }
 
     // The call screen of [shown], the clock held from its first frame (a ringing call's hint never rests).
-    private fun screen(shown: () -> CallsState, fontScale: Float = 1f) {
+    // The keypad shown as [keypad] says; [onView] given the screen's view, whose haptics Robolectric's ShadowView records.
+    private fun screen(shown: () -> CallsState, fontScale: Float = 1f, keypad: () -> Boolean = { false }, onView: (View) -> Unit = {}) {
         RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
         compose.mainClock.autoAdvance = false
         compose.activity.setContent {
-            Frame(fontScale) { CallScreen(state = shown(), keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = store) }
+            Frame(fontScale) {
+                onView(LocalView.current)
+                CallScreen(state = shown(), keypadOpen = keypad(), onKeypad = {}, onAddCall = {}, actions = store)
+            }
         }
         frames(60)
     }
@@ -217,5 +238,116 @@ class CallMotionBehaviourTest : ScreenshotBase() {
         frames(34)
         val later = compose.onAllNodesWithText("On hold", useUnmergedTree = true).onFirst().captureToImage().asAndroidBitmap()
         assertTrue("the status line moved", first.sameAs(later))
+    }
+
+    // ---- Point 150: a video call's end fades through to the voice layout.
+
+    @Test
+    fun aVideoCallsEndFadesThrough() {
+        var shown by mutableStateOf(calls(call(CallPhase.ACTIVE, video = true)))
+        screen({ shown })
+        // The video layer's Hang up, alone: the voice layout is not drawn under it.
+        compose.onAllNodesWithContentDescription("Hang up").assertCountEquals(1)
+        shown = calls(call(CallPhase.ENDED, video = true))
+        frames(3)
+        // A few frames after the end the video layer is still there, fading out.
+        compose.onAllNodesWithContentDescription("Hang up").assertCountEquals(1)
+        frames(150)
+        compose.onAllNodesWithContentDescription("Hang up").assertCountEquals(0)
+        compose.onAllNodesWithText("Joëlle Martin", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    // ---- Point 151: the keypad's entry fades the caller's block as its exit does.
+
+    @Test
+    fun theKeypadsEntryFadesTheCallerThrough() {
+        var keypad by mutableStateOf(false)
+        screen({ calls(call(CallPhase.ACTIVE)) }, keypad = { keypad })
+        val name = { compose.onAllNodesWithText("Joëlle Martin", useUnmergedTree = true) }
+        name().assertCountEquals(1)
+        keypad = true
+        frames(3)
+        // The large block still there, fading out, beside its compact line on its way in.
+        name().assertCountEquals(2)
+        frames(150)
+        name().assertCountEquals(1)
+        keypad = false
+        frames(3)
+        name().assertCountEquals(2)
+        frames(150)
+        name().assertCountEquals(1)
+    }
+
+    // ---- Point 152: the 2G notice, felt once per change, its own exit at the end.
+
+    // The call's SIM on 2G, as CallScreenshotTest#twoG puts it there, let go after.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#twoG
+    private fun onTwoG(body: () -> Unit) {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val subscriptions = compose.activity.getSystemService(SubscriptionManager::class.java)
+        shadowOf(subscriptions).setActiveSubscriptionInfos(
+            ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder().setId(1).setDisplayName("SIM").buildSubscriptionInfo()
+        )
+        CellWatch.forced.value = Protocol.G2
+        try {
+            body()
+        } finally {
+            CellWatch.forced.value = null
+        }
+    }
+
+    @Test
+    fun theTwoGNoticeIsFeltOnceAcrossTheKeypad() = onTwoG {
+        var keypad by mutableStateOf(false)
+        var view: View? = null
+        screen({ calls(call(CallPhase.ACTIVE)) }, keypad = { keypad }, onView = { view = it })
+        compose.onAllNodesWithText(TWO_G, useUnmergedTree = true).assertCountEquals(1)
+        assertEquals(HapticFeedbackConstants.REJECT, shadowOf(view!!).lastHapticFeedbackPerformed())
+        // A mark of our own after the notice's refusal: any haptic from here on replaces it.
+        view!!.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        keypad = true
+        frames(150)
+        keypad = false
+        frames(150)
+        compose.onAllNodesWithText(TWO_G, useUnmergedTree = true).assertCountEquals(1)
+        assertEquals("the notice was felt again", HapticFeedbackConstants.CLOCK_TICK, shadowOf(view!!).lastHapticFeedbackPerformed())
+    }
+
+    @Test
+    fun theTwoGNoticeFadesAtTheEnd() = onTwoG {
+        var shown by mutableStateOf(calls(call(CallPhase.ACTIVE)))
+        screen({ shown })
+        compose.onAllNodesWithText(TWO_G, useUnmergedTree = true).assertCountEquals(1)
+        shown = calls(call(CallPhase.ENDED))
+        frames(3)
+        // Still there a few frames after the end, fading and closing its room.
+        compose.onAllNodesWithText(TWO_G, useUnmergedTree = true).assertCountEquals(1)
+        frames(150)
+        compose.onAllNodesWithText(TWO_G, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    // ---- Point 120: the call's menus leave with Material's transition.
+
+    // Material's own close action on the menu's scrim (GlassMenu's onClickLabel), acted on without a touch, which the
+    // menu in the middle of the scrim would take.
+    private val closeAction = SemanticsMatcher("closes the menu") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Close" }
+
+    @Test
+    fun aClosedMenuStaysUntilItsTransitionEnds() {
+        // A conference line that swaps and merges: More takes the grid's last cell (CallScreenshotTest#more).
+        screen({ calls(call(CallPhase.ACTIVE, canSwap = true, canMerge = true)) })
+        compose.onAllNodesWithContentDescription("More").onFirst().performClick()
+        frames(60)
+        compose.onAllNodes(isPopup()).assertCountEquals(1)
+        compose.onAllNodes(closeAction).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        frames(2)
+        // Closed, yet still composed while the scale and the fade run.
+        compose.onAllNodes(isPopup()).assertCountEquals(1)
+        frames(60)
+        compose.onAllNodes(isPopup()).assertCountEquals(0)
+    }
+
+    private companion object {
+        const val TWO_G = "2G, this call can be listened to"
     }
 }

@@ -275,9 +275,10 @@ private val SmallButton = 52.dp
  */
 @Composable
 private fun EffectChoices(expanded: Boolean, onPick: (ScreenKind) -> Unit, onDismissRequest: () -> Unit) {
-    if (!expanded) return
+    // The open state given to GlassMenu, whose MutableTransitionState keeps the menu while it leaves (point 120).
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuPopup
     MenuAbove {
-        GlassMenu(expanded = true, onDismissRequest = onDismissRequest, contentOffset = MenuAboveOffset) {
+        GlassMenu(expanded = expanded, onDismissRequest = onDismissRequest, contentOffset = MenuAboveOffset) {
             DropdownMenuGroup(index = 0, count = 1) {
                 EFFECTS.forEach { kind ->
                     DropdownMenuItem(

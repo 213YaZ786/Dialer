@@ -779,5 +779,12 @@ fun openCallScreen(context: Context, from: IslandSpot? = null) {
     val options = from?.takeIf { it.bounds.width > 0f }?.let {
         android.app.ActivityOptions.makeClipRevealAnimation(it.view, it.bounds.left.toInt(), it.bounds.top.toInt(), it.bounds.width.toInt(), it.bounds.height.toInt()).toBundle()
     }
-    context.startActivity(Intent(context, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options)
+    // The intent says where the screen comes from, as the model's getIntent puts its extras: from the island, so Back
+    // folds the screen back into it (point 154).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#getIntent
+    // not ported: SHOW_DIALPAD, NEW_OUTGOING_CALL, FOR_FULL_SCREEN, FLAG_ACTIVITY_NO_USER_ACTION, ACTION_MAIN (platform: the island asks nothing more)
+    val intent = Intent(context, CallActivity::class.java)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    intent.putExtra(CallActivity.FROM_ISLAND, from != null)
+    context.startActivity(intent, options)
 }

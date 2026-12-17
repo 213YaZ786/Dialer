@@ -2,6 +2,12 @@ package com.yaz.dialer.screenshot
 
 import android.Manifest
 import androidx.activity.compose.setContent
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.LocalContentColor
@@ -77,7 +83,8 @@ import org.robolectric.annotation.GraphicsMode
  * the one tapped (DisambigDialog's insertOptions), one number taken at once; a search action's icon bare, no container
  * of its own (search_action_layout.xml's search_action_image), the match rows centred in their column on a wide window;
  * a tap on the dock's ring selecting the tab under it (NavigationBarItem's item reaching the bar's edge); the tabs'
- * title drawn as FloatingTop's (bold, the accent); SOS's word in the error role at rest.
+ * title drawn as FloatingTop's (bold, the accent); SOS's word in the error role at rest; point 163, the dock's new dot
+ * at its icon's top end in both directions of text.
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/DialpadLayoutBehaviourTest.kt
  * not ported: DialpadLayoutBehaviourTest's point 113, 114, 115 and 118 tests (in app/src/test/java/com/yaz/dialer/screenshot/DialpadLayoutBehaviourTest.kt#DialpadLayoutBehaviourTest)
  */
@@ -303,6 +310,60 @@ class DialpadRowsBehaviourTest : ScreenshotBase() {
         compose.onRoot().performTouchInput { click(Offset(last.x + px(32.dp) + px(4.dp), last.y)) }
         compose.waitForIdle()
         assertEquals(2, selected)
+    }
+
+    // ---- Point 163: the dock's new dot at its icon's top end, as BadgedBox places a badge.
+
+    // The centre of the accent's pixels around the Recents tab (the dot, the one thing in the accent there with glass
+    // off) and the centre of its icon, Recents marked new, in [direction]; dockRingAboveATabSelectsIt's dock and icon.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/DialpadRowsBehaviourTest.kt#dockRingAboveATabSelectsIt
+    private fun dotAndIcon(direction: LayoutDirection): Pair<Offset, Offset> {
+        val marked = tabs.mapIndexed { index, item -> if (index == 1) item.copy(dot = true) else item }
+        firstFrame(glass = false) {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    FloatingDock(marked, position = 0f, onSelect = {})
+                }
+            }
+        }
+        val icon = iconCentre("Recents")
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val accent = primary.toArgb()
+        val reach = px(40.dp).toInt()
+        var sumX = 0f
+        var sumY = 0f
+        var count = 0
+        for (y in (icon.y.toInt() - reach).coerceAtLeast(0) until (icon.y.toInt() + reach).coerceAtMost(image.height)) {
+            for (x in (icon.x.toInt() - reach).coerceAtLeast(0) until (icon.x.toInt() + reach).coerceAtMost(image.width)) {
+                val pixel = image.getPixel(x, y)
+                val distance = abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(accent)) +
+                    abs(android.graphics.Color.green(pixel) - android.graphics.Color.green(accent)) +
+                    abs(android.graphics.Color.blue(pixel) - android.graphics.Color.blue(accent))
+                if (distance < 24) {
+                    sumX += x
+                    sumY += y
+                    count++
+                }
+            }
+        }
+        assertTrue("no dot drawn", count > 0)
+        return Offset(sumX / count, sumY / count) to icon
+    }
+
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/DialpadRowsBehaviourTest.kt#dockRingAboveATabSelectsIt
+    @Test
+    fun dockDotAtTheIconsTopEnd() {
+        val (dot, icon) = dotAndIcon(LayoutDirection.Ltr)
+        assertTrue("the dot at $dot is not above the icon at $icon", dot.y < icon.y)
+        assertTrue("the dot at $dot is not after the icon at $icon", dot.x > icon.x)
+    }
+
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/DialpadRowsBehaviourTest.kt#dockRingAboveATabSelectsIt
+    @Test
+    fun dockDotAtTheIconsTopEndRightToLeft() {
+        val (dot, icon) = dotAndIcon(LayoutDirection.Rtl)
+        assertTrue("the dot at $dot is not above the icon at $icon", dot.y < icon.y)
+        assertTrue("the dot at $dot is not after the icon at $icon", dot.x < icon.x)
     }
 
     @Test

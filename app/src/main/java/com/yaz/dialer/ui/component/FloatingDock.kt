@@ -200,11 +200,14 @@ fun FloatingDock(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(item.icon, contentDescription = item.label, tint = tint)
-                            if (item.dotColor == Color.Unspecified) NewDot(item.dot, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp))
-                            else if (item.dot) Box(
-                                Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp)
-                                    .size(10.dp).background(item.dotColor, CircleShape)
-                            )
+                            // The badge's place as BadgedBox gives it: a box of the anchor's own layout, at its top end
+                            // (placeRelative, mirrored right to left), the badge inside it; NewDot's own box sits inside
+                            // its AnimatedVisibility, where an alignment never reaches the pill (point 163).
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Badge.kt#BadgedBox
+                            // not ported: BadgedBox's Layout, its anchor and badge measured apart, BadgeEndRuler and BadgeTopRuler, the offsets by content (platform: the pill already holds the anchor)
+                            val badge = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp)
+                            if (item.dotColor == Color.Unspecified) Box(modifier = badge) { NewDot(item.dot) }
+                            else if (item.dot) Box(modifier = badge.size(10.dp).background(item.dotColor, CircleShape))
                         }
                     }
                 }

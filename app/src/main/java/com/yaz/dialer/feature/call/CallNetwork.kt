@@ -81,17 +81,18 @@ fun rememberNetworkChange(call: CallInfo, protocol: Protocol?, onChange: (Networ
  * not ported: its timed close (10 s, 2.5 s) and the green "Back on" notice: the notice stays while the call is on 2G
  * not ported: its slide, scale and AnimatedContent between two alerts (one notice in the column now)
  * not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
+ * The banner as it was, its change watcher held by the screen that shows it (CallScreen, once per call, point 152):
+ * composed all call, it closes through its own exit when the call ends (the protocol null then) and while [visible]
+ * is false (the keypad open), never leaving the composition, so closing the keypad brings it back with no new haptic.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallNetwork.kt#NetworkAlertBanner
+ * not ported: rememberNetworkChange (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
  */
 @Composable
-fun NetworkAlertBanner(call: CallInfo, protocol: Protocol?, modifier: Modifier = Modifier) {
-    val haptics = rememberHaptics()
-    rememberNetworkChange(call, protocol) {
-        if (it == NetworkAlert.Change.DOWN) haptics.reject() else haptics.done()
-    }
+fun NetworkAlertBanner(call: CallInfo, protocol: Protocol?, modifier: Modifier = Modifier, visible: Boolean = true) {
     val down = protocol?.let(CellProtection::protectionOf) == Protection.UNPROTECTED
     val motionScheme = MaterialTheme.motionScheme
     AnimatedVisibility(
-        visible = down,
+        visible = down && visible,
         modifier = modifier,
         enter = fadeIn(motionScheme.defaultEffectsSpec()) + expandVertically(motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Top),
         exit = fadeOut(motionScheme.fastEffectsSpec()) + shrinkVertically(motionScheme.defaultSpatialSpec())

@@ -73,6 +73,9 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
     // before the activity hears it): told by the call screen.
     private var smsBottomSheetShown = false
 
+    // The screen opened from the call island, as its opener's intent says (FROM_ISLAND): Back folds into it then only.
+    private var fromIsland by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -84,6 +87,7 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
         // Mihon's setSecureScreen, ported into core/system/AdvancedProtection.kt
         // https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/util/view/WindowExtensions.kt#setSecureScreen
         window.setSecureScreen(true)
+        fromIsland = intent?.getBooleanExtra(FROM_ISLAND, false) == true
         answerFrom(intent)
 
         val sensor = ProximitySensor(this, AccelerometerListener(this))
@@ -121,7 +125,11 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
                 androidx.compose.animation.core.Animatable(0f).apply { updateBounds(lowerBound = 0f, upperBound = 1f) }
             }
             val scope = androidx.compose.runtime.rememberCoroutineScope()
-            val folding = primary != null && (primary.phase == CallPhase.ACTIVE || primary.phase == CallPhase.DIALING || primary.phase == CallPhase.HOLDING)
+            // Only toward an island that is there: the screen opened from it, as its opener says in the intent
+            // (FROM_ISLAND, read from getIntent as the model reads its extras, again on each new intent); opened from the
+            // lock screen, the notice or another app, Back is the model's default, super.onBackPressed (point 154).
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#onBackPressed
+            val folding = fromIsland && primary != null && (primary.phase == CallPhase.ACTIVE || primary.phase == CallPhase.DIALING || primary.phase == CallPhase.HOLDING)
             DialerSurface {
                 // The fold is a move and a scale: the default spatial spring of DialerTheme's expressive motion scheme,
                 // read inside the theme.
@@ -420,6 +428,9 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // The intent stashed so that getIntent gives the new one: whether this showing came from the island (point 154).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#onNewIntent
+        fromIsland = intent.getBooleanExtra(FROM_ISLAND, false)
         answerFrom(intent)
     }
 
@@ -532,6 +543,10 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
 
     companion object {
         const val EXTRA_ANSWER = "answer"
+
+        // The island's opener says the screen comes from it, as the model's getIntent puts its own IntentExtraNames.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#getIntent
+        const val FROM_ISLAND = "from_island"
     }
 }
 

@@ -1396,9 +1396,10 @@ internal val MenuAboveOffset = DpOffset(0.dp, (-8).dp)
  */
 @Composable
 internal fun RouteMenu(expanded: Boolean, state: CallsState, onPick: (AudioRoute) -> Unit, onDismissRequest: () -> Unit) {
-    if (!expanded) return
+    // The open state given to GlassMenu, whose MutableTransitionState keeps the menu while it leaves (point 120).
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuPopup
     MenuAbove {
-        GlassMenu(expanded = true, onDismissRequest = onDismissRequest, contentOffset = MenuAboveOffset) {
+        GlassMenu(expanded = expanded, onDismissRequest = onDismissRequest, contentOffset = MenuAboveOffset) {
             DropdownMenuGroup(index = 0, count = 1) {
                 state.routes.forEach { option ->
                     SelectableDropdownMenuItem(
@@ -1422,9 +1423,10 @@ internal fun RouteMenu(expanded: Boolean, state: CallsState, onPick: (AudioRoute
  */
 @Composable
 private fun MoreMenu(expanded: Boolean, groups: List<List<CallButton>>, onDismissRequest: () -> Unit) {
-    if (!expanded) return
+    // The open state given to GlassMenu, whose MutableTransitionState keeps the menu while it leaves (point 120).
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuPopup
     MenuAbove {
-        GlassMenu(expanded = true, onDismissRequest = onDismissRequest, contentOffset = MenuAboveOffset) {
+        GlassMenu(expanded = expanded, onDismissRequest = onDismissRequest, contentOffset = MenuAboveOffset) {
             val shown = groups.filter { it.isNotEmpty() }
             shown.forEachIndexed { index, group ->
                 DropdownMenuGroup(index = index, count = shown.size) {

@@ -33,6 +33,7 @@ import com.yaz.dialer.ui.component.drawGlassWave
 import androidx.compose.ui.draw.drawWithContent
 
 import androidx.compose.animation.AnimatedContent
+import com.yaz.dialer.core.network.NetworkAlert
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.SizeTransform
@@ -194,16 +195,21 @@ fun CallScreen(
 ) {
     val keysContext = androidx.compose.ui.platform.LocalContext.current
     val call = state.primary ?: return
-    val wantsCompact = keypadOpen && call.phase != CallPhase.ENDED
-    // The name grows back only once the keypad has faded out (the panel's fade through below: 90 ms out,
-    // then in), never while the keys still show. Compose's AnimatedContent timing,
-    // https://developer.android.com/develop/ui/compose/animation/composables-modifiers#animatedcontent
-    var compact by remember { mutableStateOf(wantsCompact) }
-    LaunchedEffect(wantsCompact) {
-        if (!wantsCompact && call.phase != CallPhase.ENDED) kotlinx.coroutines.delay(90)
-        compact = wantsCompact
-    }
+    // The keypad shown or hidden at once, as showDialpadFragment(show, animate) changes it in the tap: the caller's large
+    // block and its compact line trade places in the same frame as the keypad's panel, each through the panel's own
+    // fade through (the old one fading out, the new one fading in after it), so neither is cut on the way in nor
+    // kept on the way out (point 151).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#showDialpadFragment
+    val compact = keypadOpen && call.phase != CallPhase.ENDED
     val haptics = rememberHaptics()
+    // The call's network watched by the screen, once per call, whatever shows: the 2G notice is felt once per change,
+    // never again when the keypad closes or the video gives way to the voice layout (point 152). As the banner felt it.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallNetwork.kt#NetworkAlertBanner
+    // not ported: NetworkAlertBanner's AnimatedVisibility and Alert (in app/src/main/java/com/yaz/dialer/feature/call/CallNetwork.kt#NetworkAlertBanner)
+    val protocol = callProtocol(call)
+    rememberNetworkChange(call, protocol) {
+        if (it == NetworkAlert.Change.DOWN) haptics.reject() else haptics.done()
+    }
 
     // The contact's photo when the number is saved with one: on the
     // caller's drop of glass, and blurred behind the whole screen.
@@ -285,8 +291,30 @@ fun CallScreen(
         if (w.color == custom.answerFill.accent) waveAlpha.animateTo(0f, motionScheme.defaultEffectsSpec())
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
+    // The video call's layer and the voice layout trade places through the screen's own fade through, the one its
+    // panels use (the old one fading out on the fast effects spec, the new one fading in after it on the default
+    // effects spec), never both drawn at once: at a video call's end the picture fades out before the voice layout and
+    // "Call ended" fade in (point 150). Only the end swaps the content (contentKey: a video call ended); the keypad or a
+    // second call over a live video call change it in place in one frame as before, so two VideoStages never hold the
+    // call's surfaces at once (the one leaving would hand them back null).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen
+    // not ported: scaleIn, SizeTransform (platform: the whole window never resizes)
+    // The window's height read here: BoxWithConstraints' scope is not the fade's.
+    val maxHeight = this.maxHeight
+    val videoCallShown = call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING) && state.secondary == null && !keypadOpen
+    AnimatedContent(
+        targetState = videoCallShown to (call.video && call.phase == CallPhase.ENDED),
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = {
+            fadeIn(tween(motionScheme.defaultEffectsSpec<Float>().getDurationMillis(), delayMillis = PanelFadeThroughDelayMillis))
+                .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
+        },
+        contentKey = { it.second },
+        label = "video call"
+    ) { (videoShown, _) ->
+    Box(Modifier.fillMaxSize()) {
     // Seeing the person: their picture, one line at the top, the controls folded at the bottom right.
-    if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING) && state.secondary == null && !keypadOpen) {
+    if (videoShown) {
         VideoStage(call, actions, photo = photo, look = entry?.look)
         // Its buttons rise once per call too (Appear, kept in the call's store).
         CompositionLocalProvider(LocalAppearPanel provides Triple(actions, call.id, "VIDEO")) {
@@ -298,8 +326,7 @@ fun CallScreen(
         wave?.let { w ->
             Canvas(Modifier.matchParentSize()) { drawGlassWave(w, waveProgress.value, waveAlpha.value) }
         }
-        return@BoxWithConstraints
-    }
+    } else {
     // A video call: the pictures behind the glass; otherwise the photo, blurred.
     // With the keypad open the screen behind blurs and dims, as under the long press menu: the keys read over it.
     val behind by animateFloatAsState(if (compact) 1f else 0f, motionScheme.defaultEffectsSpec(), label = "behind")
@@ -368,10 +395,11 @@ fun CallScreen(
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
         // The call's network is on the number line, else on the status line (networkOnNumberLine).
         // The call on 2G: its notice first in the column, under the status bar, so what follows moves down and nothing
-        // is covered; none with the keypad open (its room is the keys') nor on an encrypted or ended call.
-        if (!call.encrypted && call.phase != CallPhase.ENDED && !compact) {
-            NetworkAlertBanner(call, callProtocol(call))
-        }
+        // is covered; none on an encrypted call (callProtocol null). Kept in the column all call: hidden while the keypad
+        // is open (its room is the keys'), its own exit when the call ends (callProtocol null then), the watcher above
+        // (point 152).
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallNetwork.kt#NetworkAlertBanner
+        NetworkAlertBanner(call, protocol, visible = !compact)
         // incall_on_hold_banner: the call behind, at the top. While the primary call rings this is the model's answer
         // screen, whose setSecondary is empty: no banner over a call that is still live. On the in-call screen,
         // InCallFragment#setSecondary puts OnHoldFragment in the banner only when secondaryInfo.shouldShow(), which
@@ -386,7 +414,28 @@ fun CallScreen(
         if (secondaryInfo != null && secondaryInfo.phase == CallPhase.HOLDING) {
             OnHoldFragment(secondaryInfo, rowStyle.copy(color = MaterialTheme.colorScheme.onSurface))
         }
-        if (compact || (call.video && call.phase == CallPhase.ACTIVE)) {
+        // The caller's large block and its compact line in one room, the room the grid had, trading places through the
+        // panel's fade through in the same frame as the keypad's panel (showDialpadFragment's show): the old one fades
+        // out on the fast effects spec, the new one fades in after it, both ways (point 151).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#showDialpadFragment
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen
+        // not ported: getDialpadFragmentManager, beginTransaction, commitAllowingStateLoss, executePendingTransactions, setUserVisibleHint (platform: Compose has no fragment transactions)
+        // not ported: hideDialpadFragment, isDialpadVisible, getDialpadFragment (platform: Compose has no fragment transactions)
+        // not ported: animateShowDialpad, setShouldShowEndCallSpace (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#InCallKeypad)
+        // not ported: onInCallScreenDialpadVisibilityChange (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CallControls)
+        // not ported: onDialpadVisible (in app/src/main/java/com/yaz/dialer/feature/call/CallActivity.kt#CallActivity)
+        // not ported: scaleIn, SizeTransform (platform: both fill one room)
+        AnimatedContent(
+            targetState = compact || (call.video && call.phase == CallPhase.ACTIVE),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                fadeIn(tween(motionScheme.defaultEffectsSpec<Float>().getDurationMillis(), delayMillis = PanelFadeThroughDelayMillis))
+                    .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
+            },
+            label = "caller"
+        ) { show ->
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (show) {
             Column(Modifier.padding(horizontal = IncallWindowMarginHorizontal), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(12.dp))
             // A video call: the picture speaks for itself, the caller stays small (no zone: it does nothing when touched).
@@ -410,6 +459,8 @@ fun CallScreen(
                 // handoffs asks one).
                 onShowKeys = if (canShowKeys) { { KeysActions.showKeys(keysContext, call.number) } } else null
             )
+        }
+        }
         }
 
         val sheetPanel = when {
@@ -588,6 +639,9 @@ fun CallScreen(
     androidx.activity.compose.BackHandler(keypadOpen && call.phase != CallPhase.ENDED && call.phase != CallPhase.RINGING) { onKeypad(false) }
     wave?.let { w ->
         Canvas(Modifier.matchParentSize()) { drawGlassWave(w, waveProgress.value, waveAlpha.value) }
+    }
+    }
+    }
     }
     }
     // A call whose wait ";" holds digits back asks for them over every panel, a video call's too, in the screen's own
