@@ -235,8 +235,24 @@ private fun DialerNavHost(navController: NavHostController) {
         }
         composable(Routes.SETTINGS) {
             ReadableScroll {
-                SettingsScreen(onBack = { navController.popBackStack() })
+                SettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenHelplines = { navController.navigate(Routes.HELPLINES) }
+                )
             }
+        }
+        // The helplines of the SIM's country, opened from Settings. Leaving pops this page only (popBackStack of its own
+        // route, which does nothing once it is gone, so a pause during its exit never pops Settings too). A call that
+        // cannot be placed waits in the dialpad, in front: the pages are popped back to the tabs, as onDial above.
+        // https://developer.android.com/guide/navigation/backstack#pop
+        composable(Routes.HELPLINES) {
+            com.yaz.dialer.feature.helplines.HelplinesRoute(
+                onLeave = { navController.popBackStack(Routes.HELPLINES, inclusive = true) },
+                onDial = { number ->
+                    dial.open(number)
+                    navController.popBackStack(Routes.MAIN, inclusive = false)
+                }
+            )
         }
     }
     // After the NavHost, so it takes the back gesture before the NavHost's

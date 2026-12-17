@@ -156,7 +156,7 @@ private fun sectionTiles(
  * press does its tap, no pane of text), dockRoom and dockPadding (Settings is no tab of a dock here).
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewModel()) {
+fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, viewModel: SettingsViewModel = koinViewModel()) {
     val settings by viewModel.settings.collectAsState()
     val prefixes by viewModel.prefixes.collectAsState()
     val setup = rememberSetup()
@@ -300,6 +300,15 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
                 value = if (prefixes.isEmpty()) "None" else "${prefixes.size} prefix" + (if (prefixes.size > 1) "es" else ""),
                 summary = "The start of numbers you block or silence",
                 onClick = { dialog = OpenDialog.PREFIXES }
+            ),
+            // LineageOS's helplines of the SIM's country, a page of their own (the model's HelplineActivity, opened from
+            // its Dialer's settings).
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/helplines/HelplineActivity.java#HelplineActivity
+            // not ported: HelplineActivity (feature/helplines/HelplinesScreen.kt ports it; here only its way in)
+            SettingsActionTile(
+                id = "helplines", name = "Helplines", title = "Helplines", icon = AppIcons.Call,
+                value = "", summary = "",
+                onClick = onOpenHelplines
             ),
             SettingsActionTile(
                 id = "announce", name = "Announce caller", title = "Announce caller", icon = AppIcons.Speaker,
