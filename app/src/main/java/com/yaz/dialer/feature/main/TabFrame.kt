@@ -3,6 +3,16 @@ package com.yaz.dialer.feature.main
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -35,7 +45,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,10 +52,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -108,6 +113,8 @@ fun TabFrame(
     /** Whether [controls] are shown; closed, the magnifier ([onSearch]) stands beside Settings in their place. */
     searchOpen: Boolean = true,
     onSearch: (() -> Unit)? = null,
+    /** Told of each touch down on the content, never consuming it (NewSearchFragment's onTouch); null: nothing told. */
+    onListTouch: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val handUp = LocalTabScroll.current
@@ -133,9 +140,16 @@ fun TabFrame(
             if (!leftHanded) FloatingAction(AppIcons.Settings, "Settings", onOpenSettings)
         }
     }
+    // The lists end above the keyboard: their bottom is at least the keyboard's height, WindowInsets.ime as imePadding pads
+    // by it (its imeLambda), so the last result scrolls up above the keyboard; with no keyboard the list's end stays
+    // LocalListEnd. The activity is edge to edge with adjustResize, so the insets reach Compose.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation-layout/src/androidMain/kotlin/androidx/compose/foundation/layout/WindowInsetsPadding.android.kt#imePadding
+    // not ported: imePadding's windowInsetsPadding and debugInspectorInfo (platform: the padding goes to the lists' content padding)
+    val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     TabFrameLayout(
         scroll = scroll,
-        bottom = LocalListEnd.current,
+        bottom = maxOf(LocalListEnd.current, ime),
+        onListTouch = onListTouch,
         top = {
             // While a call goes on, the way back to it takes the name's place.
             val call = ongoingCall()
@@ -238,6 +252,7 @@ private fun TabFrameLayout(
     bottom: Dp,
     top: @Composable ColumnScope.() -> Unit,
     scroll: ScrollableState? = null,
+    onListTouch: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val density = LocalDensity.current
@@ -264,21 +279,31 @@ private fun TabFrameLayout(
             override fun calculateBottomPadding(): Dp = paddingHolder.calculateBottomPadding()
         }
     }
-    // How far the content has scrolled from its top, in px; read only when drawing (FloatingFrame's scrolledConnection,
-    // from Material 3's ExitUntilCollapsedScrollBehavior onPostScroll, keeping only the sum).
-    val scrolled = remember { mutableFloatStateOf(0f) }
-    val scrolledConnection = remember(scrolled) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                scrolled.floatValue = (scrolled.floatValue - consumed.y).coerceAtLeast(0f)
-                return Offset.Zero
-            }
-        }
-    }
+    // The fade's strength read when drawing from the list the frame covers now, its own state ([scroll], the current
+    // tab's), as softTopEdge takes its strength from the list under it: a tab at rest shows no fade whatever another tab
+    // scrolled, and a list a query shortens back to its top loses it (topFadingEdgeStrength below).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#softTopEdge
+    // not ported: FloatingFrame's scrolledConnection and its sum (point 103: one sum served the three tabs)
     val edgeStrength: () -> Float = {
         val fade = with(density) { headerNow().toPx() }
-        if (fade <= 0f) 0f else (scrolled.floatValue / fade).coerceIn(0f, 1f)
+        topFadingEdgeStrength(scroll, fade)
     }
+    // NewSearchFragment's onTouch, the list's touch listener: a touch down anywhere on the content tells onListTouch, never
+    // consumed (it returns false), so the list still scrolls and a row still takes its tap; seen on the Initial pass, before
+    // the rows, as the dialpad's Suggestions sees it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onTouch
+    // not ported: performClick on ACTION_UP (platform: Compose rows click on their own up)
+    val currentOnListTouch by rememberUpdatedState(onListTouch)
+    val onTouch: Modifier = if (onListTouch != null) {
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.any { it.changedToDownIgnoreConsumed() }) {
+                    currentOnListTouch?.invoke()
+                }
+            }
+        }
+    } else Modifier
     // A drag on the header drives the content's own state, as a drag on the content does (Scrollable.kt's
     // ScrollableDefaults.reverseDirection and flingBehavior, as FloatingFrame's dragScroll).
     val dragScroll: Modifier = if (scroll != null) {
@@ -305,6 +330,7 @@ private fun TabFrameLayout(
         // The fade is outside glassSource: the backdrop records the content whole.
         Box(
             Modifier.fillMaxSize()
+                .then(onTouch)
                 .softTopEdge(headerNow, edgeStrength)
                 .then(if (look != null) Modifier.glassSource(backdrop, look) else Modifier)
         ) {
@@ -312,7 +338,7 @@ private fun TabFrameLayout(
         }
     }
 
-    SubcomposeLayout(Modifier.fillMaxSize().nestedScroll(scrolledConnection)) { constraints ->
+    SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
         val layoutWidth = constraints.maxWidth
         val layoutHeight = constraints.maxHeight
         val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
@@ -332,6 +358,32 @@ private fun TabFrameLayout(
             bodyContentPlaceables.forEach { it.place(0, 0, zIndex = ContentZIndex) }
         }
     }
+}
+
+/**
+ * How strong the top fade is over [scroll], 0 to 1: ScrollView's getTopFadingEdgeStrength, its steps kept, the scroll
+ * read from the list's own state: nothing to fade (no list) 0; scrolled less than the fade's [length] the scroll over the
+ * length; else 1. A lazy list past its first item has scrolled at least that item, counted as past the length, as
+ * AbsListView's own strength is 1 once its first position is not the first item.
+ * https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/core/java/android/widget/ScrollView.java#getTopFadingEdgeStrength
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#softTopEdge
+ * not ported: getVerticalFadingEdgeLength (platform: the length is the header's height, as softTopEdge fades down to it)
+ */
+internal fun topFadingEdgeStrength(scroll: ScrollableState?, length: Float): Float {
+    if (scroll == null || length <= 0f) {
+        return 0.0f
+    }
+    val scrollY: Float = when (scroll) {
+        is ScrollState -> scroll.value.toFloat()
+        is LazyListState -> if (scroll.firstVisibleItemIndex > 0) length else scroll.firstVisibleItemScrollOffset.toFloat()
+        is LazyGridState -> if (scroll.firstVisibleItemIndex > 0) length else scroll.firstVisibleItemScrollOffset.toFloat()
+        // A state that gives no offset: under the top or not.
+        else -> if (scroll.canScrollBackward) length else 0f
+    }
+    if (scrollY < length) {
+        return scrollY / length
+    }
+    return 1.0f
 }
 
 // The gap between the two round actions of the top bar's trailing slot.

@@ -1841,7 +1841,8 @@ private fun Suggestions(
     // NewSearchFragment's onTouch, the list's touch listener: a touch down anywhere on the list tells
     // onSearchListTouch, never consumed (false), so the list still scrolls and a row still takes its tap; seen on the
     // Initial pass, before the rows. Its ACTION_UP performClick is the rows' own click. The hint with no digits stands
-    // where the list is and takes the same touch; the permission's pane (the model's EmptyContentView) does not.
+    // where the list is and takes the same touch; the permission's pane alone (the model's EmptyContentView, no digits)
+    // does not, its row inside the list (digits typed) does, as any row of the list.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onTouch
     // not ported: performClick (platform: Compose rows click on their own up)
     val currentOnSearchListTouch by rememberUpdatedState(onSearchListTouch)
@@ -1853,11 +1854,18 @@ private fun Suggestions(
             }
         }
     }
-    if (!contactsAllowed) {
-        Box(modifier, contentAlignment = Alignment.BottomCenter) {
+    // NewSearchFragment's onCreateView sets its search actions (adapter.setSearchActions(getActions())) whatever the
+    // permission, then, contacts refused, shows its emptyContentView with the permission's ask (new_permission_no_search,
+    // permission_single_turn_on) instead of starting its loaders. Here the ask is one row of the same list as the actions,
+    // drawn above them, once digits are typed; with no digits, no action: the ask alone, as before.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onCreateView
+    // not ported: setQuery, showLocationPermission, setLayoutManager, setAdapter, initLoaders, the saved instance's query,
+    // updatePositionRunnable (platform: Compose's state and LazyColumn hold them), setImage (platform: no picture
+    // in an empty state, Suite U2)
+    val emptyContentView: @Composable (Modifier) -> Unit = { emptyModifier ->
             // A zone on the page: Material 3's extra large corner (ShapeDefaults,
             // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
-            ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
+            ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = emptyModifier.widthIn(max = 520.dp).fillMaxWidth()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1877,6 +1885,10 @@ private fun Suggestions(
                     BoldButton(onClick = onAllowContacts) { Text("Allow contacts") }
                 }
             }
+    }
+    if (!contactsAllowed && typed.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.BottomCenter) {
+            emptyContentView(Modifier)
         }
         return
     }
@@ -1920,6 +1932,11 @@ private fun Suggestions(
         verticalArrangement = Arrangement.spacedBy(10.dp, if (wide) Alignment.Top else Alignment.Bottom),
         contentPadding = PaddingValues(vertical = 8.dp)
     ) {
+        // Contacts refused: the permission's ask above the actions, first of the list on a wide window (top down), last
+        // of the phone's reversed list (drawn bottom up, so above the rows before it).
+        if (!contactsAllowed && wide) {
+            item(key = "permission") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { emptyContentView(Modifier) } }
+        }
         // Each match bound with its phone book row at its position, as SearchAdapter's onBindViewHolder binds a
         // SearchContactViewHolder; the lookup keys in the matches' order for shouldShowPhoto's look at the row before
         // (a number from the call log, or a row not read yet, keyed by its own contact). The model's list runs top down,
@@ -1946,6 +1963,9 @@ private fun Suggestions(
         // not ported: getSearchAction, getRowType (LazyColumn's items give each action its place after the matches)
         itemsIndexed(searchActions, key = { _, action -> "action/$action" }) { index, action ->
             SearchActionViewHolder(action, position = matches.size + index, query = actionQuery, listener = rowClickListener)
+        }
+        if (!contactsAllowed && !wide) {
+            item(key = "permission") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { emptyContentView(Modifier) } }
         }
     }
 }

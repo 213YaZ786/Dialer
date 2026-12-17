@@ -425,10 +425,14 @@ private class PillPlay(private val scope: kotlinx.coroutines.CoroutineScope) {
  * longer language, the 200 % font) and a single word too wide for the row shrinks last (TextAutoSize.StepBased).
  * A choice ([PillItem.selected] not null) as Menu.kt's DropdownMenuItemContent with selected: Surface(selected, onClick), that
  * is Modifier.selectable, with Role.RadioButton as SelectableDropdownMenuItem; isSelected, the selected container and its
- * content colour; with no selectedLeadingIcon the leadingIcon stays. An action (selected null) keeps Role.Button.
+ * content colour, and the selectedLeadingIcon in the leadingIcon's place: the check, as SelectableDropdownMenuItem draws
+ * MenuIcons.Check for its chosen row (DropdownMenuItem's `if (selected && selectedLeadingIcon != null) selectedLeadingIcon
+ * else leadingIcon`). An action (selected null) keeps Role.Button.
  * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuItem
- * not ported: supportingText, trailingContent, selectedLeadingIcon, enabled, shapes, colors, contentPadding (platform: the glass
- * group draws its own row), the container colour (in ui/component/GlassMenu.kt#DropdownMenuItemContent)
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassMenu.kt#SelectableDropdownMenuItem
+ * not ported: supportingText, trailingContent, enabled, shapes, colors, contentPadding (platform: the glass group draws its
+ * own row), the container colour (in ui/component/GlassMenu.kt#DropdownMenuItemContent), SelectableDropdownMenuItem's
+ * count badge (platform: menu rows carry no count)
  */
 @Composable
 private fun PillRow(item: PillItem, onClick: () -> Unit) {
@@ -458,8 +462,9 @@ private fun PillRow(item: PillItem, onClick: () -> Unit) {
             Modifier.clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button, onClick = onItemClick)
         }
     ) {
+        // The chosen row's selectedLeadingIcon, the check, in place of its own icon.
         Icon(
-            item.icon,
+            if (isSelected) MenuIcons.Check else item.icon,
             contentDescription = null,
             tint = if (item.danger || isSelected) ink else item.tint ?: ink,
             modifier = Modifier.size(24.dp).graphicsLayer {

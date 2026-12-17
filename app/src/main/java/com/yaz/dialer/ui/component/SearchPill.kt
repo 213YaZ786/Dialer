@@ -83,7 +83,7 @@ fun SearchPill(
     // text) lands on the field, focuses it and shows the keyboard.
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/SearchBar.kt#InputField
     // not ported: state (platform: our callers hold a String, the value overload's BasicTextField kept), onExpandedChange and
-    // expanded (in navigation/DialerApp.kt#MainTabs), enabled, readOnly, prefix, suffix, inputTransformation,
+    // expanded (platform: the caller holds whether its search is open), enabled, readOnly, prefix, suffix, inputTransformation,
     // outputTransformation, scrollState, shape, colors and the container (platform: the glass pane draws the pill), sizeIn's
     // SearchBarMinWidth and SearchBarMaxWidth (platform: the caller's row sets the width), the clearFocus delay (point 94)
     val searchSemantics = "Search"

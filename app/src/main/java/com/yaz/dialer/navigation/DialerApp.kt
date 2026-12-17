@@ -39,6 +39,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import android.text.TextUtils
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -378,6 +384,58 @@ internal fun MainTabs(
     // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ListTopRow
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
+    // The search is visible while searching or while a query is typed (the model's isSearchVisible).
+    val searchOpen = searching || query.isNotEmpty()
+    val focusManager = LocalFocusManager.current
+    // The model's openSearch hides the FAB and the bottom nav (fab.hide(), hideBottomNav: View.GONE) and closeSearch shows
+    // them again (fab.show(), showBottomNav): the round dialpad button and the dock below, out while the search is open.
+    // They leave and come back on the theme's specs as the rest of this screen: the dock slides out to its edge and fades,
+    // the button's face shrinks as a FAB's hide does and fades.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#hideBottomNav
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#openSearch
+    // not ported: openSearch's toolbar.expand, showKeyboard and its fragment transaction (in feature/main/TabFrame.kt#TabFrame),
+    // updateStatusBarColor (platform: the status bar is drawn over the glass), notifyListenersOnSearchOpen (platform:
+    // nothing else listens here), View.GONE's instant leave (platform: the scheme's specs move this screen)
+    val bottomNavVisible = !searchOpen
+    val fabShown = !searchOpen
+
+    // The model's closeKeyboard: the keyboard leaves, the field loses its focus (SearchBarView.hideKeyboard), the query
+    // and the search stay.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#closeKeyboard
+    fun closeKeyboard() {
+        if (searchOpen) {
+            focusManager.clearFocus()
+        }
+    }
+
+    // The model's closeSearch: the search hidden, its query cleared, the bottom nav and the FAB shown again (the dock and
+    // the dialpad button below come back when searchOpen turns false).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#closeSearch
+    // not ported: hideDialpad (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#hideDialpad), clearDialpad
+    // (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#clearDialpad),
+    // updateStatusBarColor (platform: the status bar is drawn over the glass), toolbar.collapse's animation (in
+    // feature/main/TabFrame.kt#TabFrame), notifyListenersOnSearchClose (platform: nothing else listens here)
+    fun closeSearch() {
+        if (!searchOpen) {
+            return
+        }
+        searching = false
+        query = ""
+    }
+
+    // A touch down on the tabs' list while the search is open, sent by TabFrame as NewSearchFragment's onTouch sends it:
+    // the model's onSearchListTouch, its search branch: no query, the search closes; a query typed, the keyboard closes.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#onSearchListTouch
+    // not ported: the dialpad branch, isDialpadVisible with hideDialpad (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#onSearchListTouch)
+    fun onSearchListTouch() {
+        if (searchOpen) {
+            if (TextUtils.isEmpty(query)) {
+                closeSearch()
+            } else {
+                closeKeyboard()
+            }
+        }
+    }
 
     // The missed call notification and the phone's "call history" links
     // open Recents.
@@ -449,9 +507,10 @@ internal fun MainTabs(
         val motionScheme = MaterialTheme.motionScheme
 
         fun go(index: Int) {
-            // Firm: moving to another tab is taking the whole screen
-            // somewhere else, not pressing a button on the one in sight.
-            if (index != pager.currentPage) haptics.firm()
+            // One haptic per dock tap, the dock's own (FloatingDock's clickable plays the firm one before onSelect); the
+            // app's second one is gone (point 103). Back to the first tab keeps its firm one in its handler below.
+            // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingDock.kt#FloatingDock
+            // not ported: FloatingDock (the kit's own, called as it is)
             // Tabs slide on every width, as Contacts' (the user, 2026-10-30): pages are swiped there too.
             // Compose Pager's animateScrollToPage, https://developer.android.com/develop/ui/compose/layouts/pager
             scope.launch { pager.animateScrollToPage(index, animationSpec = motionScheme.defaultSpatialSpec()) }
@@ -465,6 +524,8 @@ internal fun MainTabs(
             try {
                 events.collect { event -> backProgress = event.progress }
                 backProgress = 0f
+                // Firm: moving to another tab is taking the whole screen somewhere else (go's haptic before point 103).
+                haptics.firm()
                 go(0)
             } catch (cancelled: CancellationException) {
                 backProgress = 0f
@@ -532,7 +593,6 @@ internal fun MainTabs(
             // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/toolbar/SearchBarView.java#expand
             // not ported: expand's margins animator and crossFadeViews (in feature/main/TabFrame.kt#TabFrame), its text
             // (platform: the query is kept in state), setBackgroundResource (platform: the glass pane draws the bar)
-            val searchOpen = searching || query.isNotEmpty()
             Box(
                 modifier.graphicsLayer {
                     val shrink = 1f - 0.08f * backProgress
@@ -547,6 +607,7 @@ internal fun MainTabs(
                         scroll = tabScroll[pager.currentPage],
                         searchOpen = searchOpen,
                         onSearch = { searching = true },
+                        onListTouch = if (searchOpen) ::onSearchListTouch else null,
                         controls = {
                             Row(
                                 horizontalArrangement = Arrangement.Center,
@@ -633,8 +694,14 @@ internal fun MainTabs(
             // width), the portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
             val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
             val clearance = if (clearsPill) 0.dp else SideDockClearance
+            // With the bottom nav and the FAB hidden nothing floats at the bottom: the lists end at the navigation bar.
+            val listEndNow by animateDpAsState(
+                if (bottomNavVisible) listEnd(navigationBar, buttonAbove) else navigationBar,
+                motionScheme.defaultSpatialSpec(),
+                label = "listEnd"
+            )
             Box(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalListEnd provides listEnd(navigationBar, buttonAbove)) {
+                CompositionLocalProvider(LocalListEnd provides listEndNow.coerceAtLeast(0.dp)) {
                     pages(
                         Modifier
                             .fillMaxSize()
@@ -647,41 +714,75 @@ internal fun MainTabs(
                 }
                 CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
                     CompositionLocalProvider(LocalFrameScroll provides dockDrag) {
-                        FloatingDock(
-                            items = items,
-                            position = position,
-                            onSelect = ::go,
-                            vertical = true,
-                            modifier = if (oneHandedMode == OneHandedMode.START) {
-                                Modifier.align(Alignment.CenterEnd).padding(end = PageGutter)
-                            } else {
-                                Modifier.align(Alignment.CenterStart).padding(start = PageGutter)
-                            }
-                        )
+                        // Hidden while the search is open (hideBottomNav), sliding out to its own edge.
+                        val onTheRight = (oneHandedMode == OneHandedMode.START) != (LocalLayoutDirection.current == LayoutDirection.Rtl)
+                        val toEdge = if (onTheRight) 1 else -1
+                        AnimatedVisibility(
+                            visible = bottomNavVisible,
+                            modifier = if (oneHandedMode == OneHandedMode.START) Modifier.align(Alignment.CenterEnd) else Modifier.align(Alignment.CenterStart),
+                            enter = slideInHorizontally(motionScheme.defaultSpatialSpec()) { it * toEdge } + fadeIn(motionScheme.defaultEffectsSpec()),
+                            exit = slideOutHorizontally(motionScheme.defaultSpatialSpec()) { it * toEdge } + fadeOut(motionScheme.defaultEffectsSpec())
+                        ) {
+                            FloatingDock(
+                                items = items,
+                                position = position,
+                                onSelect = ::go,
+                                vertical = true,
+                                modifier = if (oneHandedMode == OneHandedMode.START) {
+                                    Modifier.padding(end = PageGutter)
+                                } else {
+                                    Modifier.padding(start = PageGutter)
+                                }
+                            )
+                        }
                     }
                     HintDim(hint)
-                    MovableDialpadButton(onClick = { dialpad = "" }, above = buttonAbove, demo = hint)
+                    AnimatedVisibility(visible = fabShown, enter = fadeIn(motionScheme.defaultEffectsSpec()), exit = fadeOut(motionScheme.defaultEffectsSpec())) {
+                        MovableDialpadButton(
+                            onClick = { dialpad = "" }, above = buttonAbove, demo = hint,
+                            face = Modifier.animateEnterExit(enter = scaleIn(motionScheme.defaultSpatialSpec()), exit = scaleOut(motionScheme.defaultSpatialSpec()))
+                        )
+                    }
                 }
             }
         } else {
             // The dialpad button rests just above the dock until moved; the lists end over it, so over the dock too (listEnd).
             val buttonAbove = DockClearance + 4.dp
+            // With the bottom nav and the FAB hidden nothing floats at the bottom: the lists end at the navigation bar.
+            val listEndNow by animateDpAsState(
+                if (bottomNavVisible) listEnd(navigationBar, buttonAbove) else navigationBar,
+                motionScheme.defaultSpatialSpec(),
+                label = "listEnd"
+            )
             Box(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalListEnd provides listEnd(navigationBar, buttonAbove)) {
+                CompositionLocalProvider(LocalListEnd provides listEndNow.coerceAtLeast(0.dp)) {
                     pages(Modifier.fillMaxSize().then(tabsSource))
                 }
                 CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
                     CompositionLocalProvider(LocalFrameScroll provides dockDrag) {
-                        FloatingDock(
-                            items = items,
-                            position = position,
-                            onSelect = ::go,
-                            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)
-                        )
+                        // Hidden while the search is open (hideBottomNav), sliding down out of sight.
+                        AnimatedVisibility(
+                            visible = bottomNavVisible,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            enter = slideInVertically(motionScheme.defaultSpatialSpec()) { it } + fadeIn(motionScheme.defaultEffectsSpec()),
+                            exit = slideOutVertically(motionScheme.defaultSpatialSpec()) { it } + fadeOut(motionScheme.defaultEffectsSpec())
+                        ) {
+                            FloatingDock(
+                                items = items,
+                                position = position,
+                                onSelect = ::go,
+                                modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp)
+                            )
+                        }
                     }
                     HintDim(hint)
                     // At the thumb's side, just above the dock, until moved.
-                    MovableDialpadButton(onClick = { dialpad = "" }, above = buttonAbove, demo = hint)
+                    AnimatedVisibility(visible = fabShown, enter = fadeIn(motionScheme.defaultEffectsSpec()), exit = fadeOut(motionScheme.defaultEffectsSpec())) {
+                        MovableDialpadButton(
+                            onClick = { dialpad = "" }, above = buttonAbove, demo = hint,
+                            face = Modifier.animateEnterExit(enter = scaleIn(motionScheme.defaultSpatialSpec()), exit = scaleOut(motionScheme.defaultSpatialSpec()))
+                        )
+                    }
                 }
             }
         }
@@ -775,7 +876,7 @@ internal fun DialpadButtonFace(base: Modifier, input: Modifier) {
  * Until moved it sits at the thumb's side, [above] the bottom edge.
  */
 @Composable
-private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean = false) {
+private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean = false, face: Modifier = Modifier) {
     val haptics = rememberHaptics()
     val store: SettingsStore = koinInject()
     val settings by store.settings.collectAsState()
@@ -822,6 +923,7 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
         val base = Modifier
             .offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }
             .size(ButtonSize)
+            .then(face)
             .graphicsLayer {
                 scaleX = lift
                 scaleY = lift

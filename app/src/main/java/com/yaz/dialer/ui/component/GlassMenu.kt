@@ -521,7 +521,7 @@ internal fun MenuPill(
 // https://github.com/213YaZ786/LinkedOut/blob/main/app/src/main/java/com/linkedout/app/ui/icon/LinkedOutIcons.kt#build
 // https://github.com/google/material-design-icons/blob/master/symbols/android/chevron_right/materialsymbolsoutlined/chevron_right_24px.xml
 // not ported: the icon set's other icons (the menu does not draw them)
-private object MenuIcons {
+internal object MenuIcons {
     val Check: ImageVector by lazy {
         build(
             "Check",
