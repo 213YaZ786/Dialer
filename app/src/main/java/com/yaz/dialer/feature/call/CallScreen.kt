@@ -327,9 +327,7 @@ fun CallScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
-        // The call's network at the top end corner, under the status bar's own network icons; an active video call
-        // fills the screen with its picture (VideoControls has its own top line).
-        if (!(call.video && call.phase == CallPhase.ACTIVE)) updateConnectionIcon(call, rowStyle)
+        // The call's network is on the number line, else on the status line (networkOnNumberLine).
         // The call on 2G: its notice first in the column, under the status bar, so what follows moves down and nothing
         // is covered; none with the keypad open (its room is the keys') nor on an encrypted or ended call.
         if (!call.encrypted && call.phase != CallPhase.ENDED && !compact) {
@@ -600,7 +598,7 @@ private data class PrimaryInfo(
  * not ported: simSuggestionReason, FREQUENT, INTRA_CARRIER (the SIM suggestion is Dialer's own preference service)
  * not ported: isAssistedDialed, assistedDialingExtras (the model's assisted dialing is a stub, none here)
  * not ported: gatewayNumber (Telecom's gateway is a system dialer's)
- * not ported: connectionIcon (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#updateConnectionIcon)
+ * not ported: connectionIcon (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#updateNumberRow)
  * not ported: labelIsSingleLine (platform: Compose text wraps whole words)
  * not ported: spanDisplayNumber, createTtsSpannable, unicodeWrap (the number's text direction is set LTR where it is drawn)
  * HOLDING and CHOOSE_SIM, which Telecom tells an app and the model's grid never sees, keep the words they had:
@@ -784,7 +782,8 @@ private object BottomRow {
  * choice, 2026-12-13), in the screen's column, every line centred inside the window's margins, one colour each, 12 dp
  * apart (normal_margin): activity_margin (16 dp) under the status bar, caller_avatar as large as the room allows (168 dp
  * at most, shrinking, gone under 64 dp), caller_name_label 16 dp below it, caller_number with the marks beside it,
- * call_status_label, then the SIM and the network (call_sim_image, call_sim_id); 16 dp above the sheet. The grid is
+ * call_status_label, then the SIM (call_sim_image, call_sim_id); the network beside the number, else beside the status
+ * (networkOnNumberLine); 16 dp above the sheet. The grid is
  * LineageOS's incall_contact_grid of fragment_incoming_call.xml: the whole room above the answer method (match_parent),
  * its rows in this order, incall_data_container's room for the face; the group, face and rows together, centred in that
  * room in every phase (ringing, dialing, active, held, ended), so it never jumps when the call is answered. A poster
@@ -862,64 +861,77 @@ private fun ColumnScope.ContactGrid(
  * "Incoming call", "Calling", "On hold"; while the call is active, the bottom row's timer instead (BottomRow's
  * isTimerVisible). Nothing to say keeps the line's room (INVISIBLE), so the lines never move. On hold the words breathe
  * as the old status did (a loop on its own clock: the scheme's springs are finite). One colour, the row's.
+ * The call's network (the model's connectionIconImageView: ContactGridTopRow, "4G", "5G", the Wi-Fi icon and "Wi-Fi
+ * calling", an old or unprotected network in its protection's colour) comes after the words or the timer when the
+ * number line shows nothing (networkOnNumberLine), set apart by a 12 dp gap only when there are words (topRowSpace
+ * VISIBLE only beside a status text); none on an encrypted or ended call (callProtocol). The line wraps whole at a
+ * large font (a FlowRow, as the SIM line) and keeps one line's room, so the mark coming or going moves nothing.
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updateTopRow
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallStatus
  * not ported: CallStatus (its words are TopRow's now, its timer the status line's)
  * not ported: setSingleLine, setSelected (the marquee: the words wrap whole here)
- * not ported: connectionIconImageView, topRowSpace (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#updateConnectionIcon)
+ * not ported: ContactGridTopRow, contactgrid_top_row (in app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow)
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextView: TextStyle) {
     val info = TopRow.getInfo(call.copy(connectionLabel = null), primaryInfo.copy(number = null), statusTextView.color)
-    val isTimerVisible = BottomRow.getInfo(call, primaryInfo).isTimerVisible
+    val bottom = BottomRow.getInfo(call, primaryInfo)
+    val isTimerVisible = bottom.isTimerVisible
+    // info.icon: the call's network, here only when the number line has nothing to carry it.
+    val icon = callProtocol(call)?.takeUnless {
+        networkOnNumberLine(bottom.label, bottom.isWorkIconVisible, bottom.isHdIconVisible, bottom.isForwardIconVisible)
+    }
     val breathing = rememberInfiniteTransition(label = "hold")
     val breath by breathing.animateFloat(1f, 0.55f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "breath")
     val lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { statusTextView.lineHeight.toDp() }
-    Box(
-        Modifier.heightIn(min = lineHeight).graphicsLayer { alpha = if (call.phase == CallPhase.HOLDING) breath else 1f },
-        contentAlignment = Alignment.Center
+    // statusTextView VISIBLE when there is something to say; INVISIBLE (the room kept) otherwise.
+    val statusVisible = isTimerVisible || !TextUtils.isEmpty(info.label)
+    FlowRow(
+        Modifier.fillMaxWidth().heightIn(min = lineHeight),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        if (isTimerVisible) {
-            RollingText(elapsed(call.connectedAt), statusTextView)
-        } else if (call.phase == CallPhase.RINGING && !TextUtils.isEmpty(call.shownCallSubject())) {
-            // A subject is text from outside of any length: four lines at most, so it never pushes the caller off screen.
-            Text(info.label!!.text, style = statusTextView, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
-        } else if (!TextUtils.isEmpty(info.label)) {
-            Text(info.label!!.text, style = statusTextView, textAlign = TextAlign.Center)
+        if (statusVisible) {
+            Box(
+                Modifier.graphicsLayer { alpha = if (call.phase == CallPhase.HOLDING) breath else 1f },
+                contentAlignment = Alignment.Center
+            ) {
+                if (isTimerVisible) {
+                    RollingText(elapsed(call.connectedAt), statusTextView)
+                } else if (call.phase == CallPhase.RINGING && !TextUtils.isEmpty(call.shownCallSubject())) {
+                    // A subject is text from outside of any length: four lines at most, so it never pushes the caller off screen.
+                    Text(info.label!!.text, style = statusTextView, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(info.label!!.text, style = statusTextView, textAlign = TextAlign.Center)
+                }
+            }
         }
+        // connectionIconImageView VISIBLE with info.icon, GONE without; topRowSpace is the row's 12 dp gap.
+        icon?.let { ContactGridTopRow(it, CellProtection.protectionOf(it), statusTextView) }
     }
 }
 
 /**
- * The call's network, TopRow.getInfo's connection icon (the Wi-Fi icon when the call goes over Wi-Fi) with the words the
- * app's mark gives it ("4G", "5G", the Wi-Fi icon and "Wi-Fi calling", an old or unprotected network in its protection's
- * colour), laid alone at the top end corner of the call screen, inside the window's margins, straight on the page (no
- * zone, no tap). The row keeps one line of [style] whenever a call is shown, so nothing moves when the network becomes
- * known or the call ends; on an encrypted call (over the internet) and an ended one the mark is not drawn.
- * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getInfo
- * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/res/layout/incall_contactgrid_top_row.xml#contactgrid_connection_icon
- * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow
- * not ported: getInfo's label, getLabelForIncoming, getLabelForDialing, getConnectionLabel, shouldShowNumber, spanDisplayNumber (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#TopRow)
- * not ported: contactgrid_top_row_space, contactgrid_status_text (in app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow)
- * not ported: ContactGridTopRow, contactgrid_top_row (in app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow)
+ * Which line carries the call's network: the number line when it shows something (its label, the work, HD or forward
+ * mark: updateBottomRow's bottomTextView and icons, the test updateNumberRow returns on), else the status line
+ * (updateTopRow's connection icon beside the status text). One answer, read by both lines, so the mark is never on two.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updateBottomRow
+ * not ported: updateBottomRow (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#updateBottomRow)
  */
-@Composable
-private fun updateConnectionIcon(state: CallInfo, style: TextStyle) {
-    // state.connectionIcon(), else the Wi-Fi icon when state.isWifi(): the call's own network (callProtocol gives none
-    // for an encrypted or ended call).
-    val protocol = callProtocol(state)
-    val lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { style.lineHeight.toDp() }
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = IncallWindowMarginHorizontal).heightIn(min = lineHeight),
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        protocol?.let { ContactGridTopRow(it, CellProtection.protectionOf(it), style) }
-    }
-}
+internal fun networkOnNumberLine(
+    label: String?,
+    isWorkIconVisible: Boolean,
+    isHdIconVisible: Boolean,
+    isForwardIconVisible: Boolean
+): Boolean = label != null || isWorkIconVisible || isHdIconVisible || isForwardIconVisible
 
 /**
  * The SIM line: the SIM the call came on or goes out on (the connection label, TopRow's isAccount), then the
- * encrypted line's mark, as the old status row laid them; the network is at the top corner (updateConnectionIcon).
+ * encrypted line's mark, as the old status row laid them; the network is on the number line, else the status line
+ * (networkOnNumberLine).
  * Drawn only when it has something to say; the words wrap whole.
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#isAccount
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#L242-L409
@@ -957,10 +969,17 @@ private fun updateSimRow(call: CallInfo, style: TextStyle, onShowKeys: (() -> Un
 /**
  * The number line: BottomRow's label (the location, or the number when the name is not it, the call's end, or
  * "Suspected spam caller" in the error colour with its icon), centred, the work, HD and forward icons beside it. The
- * number reads left to right in every language.
+ * number reads left to right in every language. After the label and its marks, the call's network (ContactGridTopRow:
+ * "4G", "5G", the Wi-Fi icon and "Wi-Fi calling", an old or unprotected network in its protection's colour), as the
+ * model's bottom row carries its marks beside the label, set apart by a 12 dp gap (the SIM line's), never a dot; none
+ * on an encrypted or ended call (callProtocol). The line wraps whole at a large font (a FlowRow, as the SIM line). A
+ * line with nothing to show is not drawn, and the network then goes on the status line (networkOnNumberLine).
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updateBottomRow
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow
  * not ported: updateBottomRow (its timer goes to the status line, updateTopRow; its label and marks come here)
+ * not ported: ContactGridTopRow (in app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow)
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun updateNumberRow(call: CallInfo, primaryInfo: PrimaryInfo, style: TextStyle) {
     val info = BottomRow.getInfo(call, primaryInfo)
@@ -968,17 +987,27 @@ private fun updateNumberRow(call: CallInfo, primaryInfo: PrimaryInfo, style: Tex
     val isWorkIconVisible = info.isWorkIconVisible
     val isHdIconVisible = info.isHdIconVisible
     val isForwardIconVisible = info.isForwardIconVisible
-    if (label == null && !isWorkIconVisible && !isHdIconVisible && !isForwardIconVisible) return
+    // The call's own network (callProtocol gives none for an encrypted or ended call).
+    val connectionIcon = callProtocol(call)
+    if (!networkOnNumberLine(label, isWorkIconVisible, isHdIconVisible, isForwardIconVisible)) return
     val bottomTextView = if (info.isSpamIconVisible) style.copy(color = MaterialTheme.colorScheme.error) else style
     val lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { style.lineHeight.toDp() }
-    ContactGridBottomRow(isWorkIconVisible, isHdIconVisible, isForwardIconVisible, style) {
-        if (info.isSpamIconVisible) {
-            Icon(AppIcons.Report, contentDescription = null, tint = bottomTextView.color, modifier = Modifier.padding(end = 8.dp).size(lineHeight))
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        ContactGridBottomRow(isWorkIconVisible, isHdIconVisible, isForwardIconVisible, style) {
+            if (info.isSpamIconVisible) {
+                Icon(AppIcons.Report, contentDescription = null, tint = bottomTextView.color, modifier = Modifier.padding(end = 8.dp).size(lineHeight))
+            }
+            label?.let {
+                val textStyle = if (it == primaryInfo.number) bottomTextView.copy(textDirection = TextDirection.Ltr) else bottomTextView
+                Text(it, style = textStyle, textAlign = TextAlign.Center)
+            }
         }
-        label?.let {
-            val textStyle = if (it == primaryInfo.number) bottomTextView.copy(textDirection = TextDirection.Ltr) else bottomTextView
-            Text(it, style = textStyle, textAlign = TextAlign.Center)
-        }
+        connectionIcon?.let { ContactGridTopRow(it, CellProtection.protectionOf(it), style) }
     }
 }
 
@@ -986,24 +1015,38 @@ private fun updateNumberRow(call: CallInfo, primaryInfo: PrimaryInfo, style: Tex
  * The bottom row on the page, LineageOS's ContactGridManager.updateBottomRow: the marks (work, HD, forward;
  * ContactGridBottomRow), the spam icon and the label in the error colour on a spam caller, then the text switcher:
  * the timer while the call is active, else the label. A forwarded call shows its label beside the timer (the model's
- * forwardedNumberView), set apart by a gap, never a dot.
+ * forwardedNumberView), set apart by a gap, never a dot. This compact row (the keypad open) is the number line and
+ * the status line at once, so the call's network (ContactGridTopRow, as updateNumberRow and updateTopRow draw it) comes
+ * after its words or its timer, set apart by a 12 dp gap; none on an encrypted or ended call (callProtocol). It wraps
+ * whole at a large font (a FlowRow, as the SIM line).
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updateBottomRow
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow
  * not ported: setAllCaps (the suite's plain text: the error colour and the icon mark the warning)
  * not ported: asd_hd_icon, setActivated, isRunning (the HD attempting animation: not ported in BottomRow)
  * not ported: setBase, elapsedRealtime, isTimerStarted (the timer is elapsed(), from the call's connect time)
  * not ported: getLayoutDirection, LAYOUT_DIRECTION_LTR (a Row lays the label and the timer in the page's direction)
+ * not ported: ContactGridTopRow (in app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow)
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun updateBottomRow(call: CallInfo, primaryInfo: PrimaryInfo, style: TextStyle) {
     val info = BottomRow.getInfo(call, primaryInfo)
     val motionScheme = MaterialTheme.motionScheme
     val labelStyle = if (info.isSpamIconVisible) style.copy(color = MaterialTheme.colorScheme.error) else style
     val lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { style.lineHeight.toDp() }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.heightIn(min = lineHeight).animateContentSize(motionScheme.defaultSpatialSpec())
+    // The call's own network (callProtocol gives none for an encrypted or ended call).
+    val connectionIcon = callProtocol(call)
+    // bottomTextSwitcher with something in it: the timer, or a label or a mark (networkOnNumberLine's test); an empty
+    // one is left out so the network alone stays centred.
+    val bottomTextVisible = info.isTimerVisible ||
+        networkOnNumberLine(info.label, info.isWorkIconVisible, info.isHdIconVisible, info.isForwardIconVisible)
+    FlowRow(
+        Modifier.heightIn(min = lineHeight).animateContentSize(motionScheme.defaultSpatialSpec()),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        ContactGridBottomRow(
+        if (bottomTextVisible) ContactGridBottomRow(
             isWorkIconVisible = info.isWorkIconVisible,
             isHdIconVisible = info.isHdIconVisible,
             isForwardIconVisible = info.isForwardIconVisible,
@@ -1037,6 +1080,7 @@ private fun updateBottomRow(call: CallInfo, primaryInfo: PrimaryInfo, style: Tex
                 }
             }
         }
+        connectionIcon?.let { ContactGridTopRow(it, CellProtection.protectionOf(it), style) }
     }
 }
 

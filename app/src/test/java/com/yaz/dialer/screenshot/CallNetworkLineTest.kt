@@ -1,25 +1,21 @@
 package com.yaz.dialer.screenshot
 
 import android.Manifest
+import android.telecom.TelecomManager
 import android.telephony.SubscriptionManager
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.core.call.AudioRoute
 import com.yaz.dialer.core.call.CallInfo
@@ -29,6 +25,7 @@ import com.yaz.dialer.core.call.CallsState
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
 import com.yaz.dialer.feature.call.CallScreen
+import com.yaz.dialer.feature.call.networkOnNumberLine
 import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassGround
@@ -36,6 +33,7 @@ import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -48,18 +46,19 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSubscriptionManager
 
 /**
- * Requests.md point 111: the call's network at the top end corner of the call screen, proved on its nodes, drawn on the
- * app's own CallScreen in DialpadBehaviourTest's frame (the theme, look and ground, the status bar's bottom read), the
- * SIM put on 4G as CallScreenshotTest's set-up puts it: the mark at the end margin under the status bar, above the
- * name, at the start margin right to left, none on an encrypted or ended call, the name still when the network goes.
+ * Requests.md point 112: the call's network on the number line beside the country, else on the status line beside the
+ * timer, proved on its nodes, drawn on the app's own CallScreen in DialpadBehaviourTest's frame (the theme, look and
+ * ground), the SIM put on 4G as CallScreenshotTest's set-up puts it: "4G" on France's line, after it (before it right
+ * to left); on the timer's line for a hidden number (no country, no number on the number line); none on an encrypted
+ * or ended call; the name still when the network goes; the rule itself (networkOnNumberLine) asked directly.
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/DialpadBehaviourTest.kt#firstFrame
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#twoG
- * not ported: twoG's picture and its 2G (platform: the corner's nodes are asserted here)
+ * not ported: twoG's picture and its 2G (platform: the lines' nodes are asserted here)
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = android.app.Application::class, sdk = [36])
-class CallNetworkCornerTest : ScreenshotBase() {
+class CallNetworkLineTest : ScreenshotBase() {
 
     // One SIM (Robolectric's ShadowSubscriptionManager) on 4G, as the debug build's DebugNetworkReceiver puts it.
     @Before
@@ -77,15 +76,22 @@ class CallNetworkCornerTest : ScreenshotBase() {
         CellWatch.forced.value = null
     }
 
-    // The status bar's bottom as the frame reads it, in px.
-    private var statusBarBottom = -1
-
-    private fun call(phase: CallPhase, encrypted: Boolean = false) = CallInfo(
-        id = 1, phase = phase, name = NAME, number = NUMBER,
+    private fun call(
+        phase: CallPhase,
+        name: String? = NAME,
+        number: String = NUMBER,
+        encrypted: Boolean = false,
+        numberPresentation: Int = TelecomManager.PRESENTATION_ALLOWED
+    ) = CallInfo(
+        id = 1, phase = phase, name = name, number = number,
         connectedAt = if (phase == CallPhase.ACTIVE) FIXED_NOW - 60_000L else 0L,
         isConference = false, canHold = true, canMute = true, canMerge = false, canSwap = false,
-        endedReason = null, sims = emptyList(), encrypted = encrypted
+        endedReason = null, sims = emptyList(), encrypted = encrypted, numberPresentation = numberPresentation
     )
+
+    // A hidden number as CallStore names it (numberOf: PRESENTATION_RESTRICTED reads "Private number", no name): the
+    // name line says it, the number line has no country and no number (BottomRow's label null).
+    private fun hidden() = call(CallPhase.ACTIVE, name = null, number = HIDDEN, numberPresentation = TelecomManager.PRESENTATION_RESTRICTED)
 
     // firstFrame's frame around the call screen over [shown], in [direction].
     private fun firstFrame(shown: CallInfo, direction: LayoutDirection = LayoutDirection.Ltr) {
@@ -97,7 +103,6 @@ class CallNetworkCornerTest : ScreenshotBase() {
             CompositionLocalProvider(LocalInspectionMode provides true, LocalLayoutDirection provides direction) {
                 DialerTheme(darkTheme = false, dynamicColor = false) {
                     val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true, liquidZones = true)
-                    statusBarBottom = WindowInsets.statusBars.getTop(LocalDensity.current)
                     CompositionLocalProvider(
                         LocalGlass provides look,
                         LocalContentColor provides MaterialTheme.colorScheme.onBackground,
@@ -113,29 +118,46 @@ class CallNetworkCornerTest : ScreenshotBase() {
         compose.waitForIdle()
     }
 
+    // The country is worked out off the main thread (rememberPlace): waited for.
+    private fun waitForCountry() {
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(COUNTRY, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     private fun bounds(text: String): Rect =
         compose.onAllNodesWithText(text, useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
 
-    private val margin: Float get() = with(compose.density) { 24.dp.toPx() }
-
     @Test
-    fun fourGAtTheEndCorner() {
+    fun fourGBesideTheCountry() {
         firstFrame(call(CallPhase.ACTIVE))
+        waitForCountry()
         compose.onAllNodesWithText(G4, useUnmergedTree = true).assertCountEquals(1)
         val mark = bounds(G4)
-        val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
-        assertTrue("right ${mark.right} within the end margin of $width", mark.right <= width - margin + 1f && mark.right >= width - margin - 1f)
-        assertTrue("above the name", mark.bottom <= bounds(NAME).top)
-        assertTrue("under the status bar", mark.top >= statusBarBottom)
+        val country = bounds(COUNTRY)
+        assertEquals("on France's line", country.center.y, mark.center.y, 1f)
+        assertTrue("after France", mark.left >= country.right)
     }
 
     @Test
-    fun fourGAtTheStartRightToLeft() {
+    fun fourGBeforeTheCountryRightToLeft() {
         firstFrame(call(CallPhase.ACTIVE), LayoutDirection.Rtl)
+        waitForCountry()
         compose.onAllNodesWithText(G4, useUnmergedTree = true).assertCountEquals(1)
         val mark = bounds(G4)
-        assertTrue("left ${mark.left} at the start margin", mark.left >= margin - 1f && mark.left <= margin + 1f)
-        assertTrue("above the name", mark.bottom <= bounds(NAME).top)
+        val country = bounds(COUNTRY)
+        assertEquals("on France's line", country.center.y, mark.center.y, 1f)
+        assertTrue("before France", mark.right <= country.left)
+    }
+
+    @Test
+    fun fourGBesideTheTimerWithoutCountry() {
+        firstFrame(hidden())
+        compose.onAllNodesWithText(G4, useUnmergedTree = true).assertCountEquals(1)
+        val mark = bounds(G4)
+        // The timer "1:00", each character on its wheel (RollingText): its colon is a node of its own.
+        val timer = bounds(":")
+        assertEquals("on the timer's line", timer.center.y, mark.center.y, 1f)
+        assertTrue("after the timer", mark.left >= timer.right)
+        assertTrue("under the name", mark.top >= bounds(HIDDEN).bottom)
     }
 
     @Test
@@ -150,10 +172,11 @@ class CallNetworkCornerTest : ScreenshotBase() {
         compose.onAllNodesWithText(G4, useUnmergedTree = true).assertCountEquals(0)
     }
 
-    // The network let go on the same screen: the mark leaves, its room stays, the name does not move.
+    // The network let go on the same screen: the mark leaves, the name does not move.
     @Test
-    fun roomKeptWithoutNetwork() {
+    fun nameStillWithoutNetwork() {
         firstFrame(call(CallPhase.ACTIVE))
+        waitForCountry()
         compose.onAllNodesWithText(G4, useUnmergedTree = true).assertCountEquals(1)
         val withNetwork = bounds(NAME).top
         CellWatch.forced.value = null
@@ -162,9 +185,19 @@ class CallNetworkCornerTest : ScreenshotBase() {
         assertEquals(withNetwork, bounds(NAME).top, 0.5f)
     }
 
+    // The rule both lines read: the number line while it shows a label or a mark, else the status line.
+    @Test
+    fun oneLineDecides() {
+        assertTrue(networkOnNumberLine(COUNTRY, isWorkIconVisible = false, isHdIconVisible = false, isForwardIconVisible = false))
+        assertTrue(networkOnNumberLine(null, isWorkIconVisible = false, isHdIconVisible = true, isForwardIconVisible = false))
+        assertFalse(networkOnNumberLine(null, isWorkIconVisible = false, isHdIconVisible = false, isForwardIconVisible = false))
+    }
+
     private companion object {
-        const val NAME = "Ada Lovelace"
-        const val NUMBER = "+33 6 12 34 56 78"
+        const val NAME = "Joëlle Martin"
+        const val NUMBER = "+33698765432"
+        const val COUNTRY = "France"
+        const val HIDDEN = "Private number"
         const val G4 = "4G"
     }
 }
