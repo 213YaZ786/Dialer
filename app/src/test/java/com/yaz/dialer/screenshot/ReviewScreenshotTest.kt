@@ -134,6 +134,13 @@ class ReviewScreenshotTest : ScreenshotBase() {
     // Now in Android's DefaultTestDevices, the phone alone, in ScreenshotBase's qualifiers.
     private val devices = listOf("phone" to "w411dp-h914dp-420dpi")
 
+    // The SIM's network callContacts puts on, let go after each test as CallScreenshotTest#twoG lets its 2G go.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#twoG
+    @org.junit.After
+    fun oneSimLetGo() {
+        com.yaz.dialer.core.network.CellWatch.forced.value = null
+    }
+
     // Now in Android's DefaultRoborazziOptions: pixel-perfect matching, the PNGs at half scale.
     private val defaultRoborazziOptions = RoborazziOptions(
         compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f),
@@ -291,8 +298,19 @@ class ReviewScreenshotTest : ScreenshotBase() {
 
     private val store: CallStore get() = GlobalContext.get().get()
 
-    // The call screen's people, read through Android's contacts as CallScreenshotTest reads them.
+    // The call screen's people, read through Android's contacts as CallScreenshotTest reads them; one SIM on 4G, as
+    // CallScreenshotTest's set-up puts it, so every call picture shows its network at the top corner (a picture already
+    // on a network of its own, onNetwork's, keeps it); let go after each test (oneSimLetGo).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#twoG
     private fun callContacts(contacts: Class<out ContentProvider> = CallScreenshotTest.TestContacts::class.java) {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val subscriptions = compose.activity.getSystemService(android.telephony.SubscriptionManager::class.java)
+        shadowOf(subscriptions).setActiveSubscriptionInfos(
+            org.robolectric.shadows.ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder().setId(1).setDisplayName("SIM").buildSubscriptionInfo()
+        )
+        if (com.yaz.dialer.core.network.CellWatch.forced.value == null) {
+            com.yaz.dialer.core.network.CellWatch.forced.value = com.yaz.dialer.core.network.Protocol.LTE
+        }
         shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA)
         Robolectric.buildContentProvider(contacts).create(ContactsContract.AUTHORITY)
         val book: PhoneBook = GlobalContext.get().get()

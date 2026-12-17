@@ -35,7 +35,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.layout.onSizeChanged
-import com.yaz.dialer.core.network.Protocol
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
@@ -328,6 +327,9 @@ fun CallScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+        // The call's network at the top end corner, under the status bar's own network icons; an active video call
+        // fills the screen with its picture (VideoControls has its own top line).
+        if (!(call.video && call.phase == CallPhase.ACTIVE)) updateConnectionIcon(call, rowStyle)
         // The call on 2G: its notice first in the column, under the status bar, so what follows moves down and nothing
         // is covered; none with the keypad open (its room is the keys') nor on an encrypted or ended call.
         if (!call.encrypted && call.phase != CallPhase.ENDED && !compact) {
@@ -598,7 +600,8 @@ private data class PrimaryInfo(
  * not ported: simSuggestionReason, FREQUENT, INTRA_CARRIER (the SIM suggestion is Dialer's own preference service)
  * not ported: isAssistedDialed, assistedDialingExtras (the model's assisted dialing is a stub, none here)
  * not ported: gatewayNumber (Telecom's gateway is a system dialer's)
- * not ported: connectionIcon, labelIsSingleLine (the statusHints' icon: the line's network words carry the Wi-Fi icon; the words wrap whole)
+ * not ported: connectionIcon (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#updateConnectionIcon)
+ * not ported: labelIsSingleLine (platform: Compose text wraps whole words)
  * not ported: spanDisplayNumber, createTtsSpannable, unicodeWrap (the number's text direction is set LTR where it is drawn)
  * HOLDING and CHOOSE_SIM, which Telecom tells an app and the model's grid never sees, keep the words they had:
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallStatus
@@ -863,7 +866,7 @@ private fun ColumnScope.ContactGrid(
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallStatus
  * not ported: CallStatus (its words are TopRow's now, its timer the status line's)
  * not ported: setSingleLine, setSelected (the marquee: the words wrap whole here)
- * not ported: connectionIconImageView, topRowSpace (the network's icon is on the SIM line, updateSimRow)
+ * not ported: connectionIconImageView, topRowSpace (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#updateConnectionIcon)
  */
 @Composable
 private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextView: TextStyle) {
@@ -888,13 +891,39 @@ private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextVie
 }
 
 /**
- * The SIM line: the SIM the call came on or goes out on (the connection label, TopRow's isAccount), then the network
- * the call goes over (ContactGridTopRow: the Wi-Fi icon and words, an old network in its protection's colour) or the
- * encrypted line's mark, as the old status row laid them. Drawn only when it has something to say; the words wrap
- * whole.
+ * The call's network, TopRow.getInfo's connection icon (the Wi-Fi icon when the call goes over Wi-Fi) with the words the
+ * app's mark gives it ("4G", "5G", the Wi-Fi icon and "Wi-Fi calling", an old or unprotected network in its protection's
+ * colour), laid alone at the top end corner of the call screen, inside the window's margins, straight on the page (no
+ * zone, no tap). The row keeps one line of [style] whenever a call is shown, so nothing moves when the network becomes
+ * known or the call ends; on an encrypted call (over the internet) and an ended one the mark is not drawn.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#getInfo
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/res/layout/incall_contactgrid_top_row.xml#contactgrid_connection_icon
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow
+ * not ported: getInfo's label, getLabelForIncoming, getLabelForDialing, getConnectionLabel, shouldShowNumber, spanDisplayNumber (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#TopRow)
+ * not ported: contactgrid_top_row_space, contactgrid_status_text (in app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow)
+ * not ported: ContactGridTopRow, contactgrid_top_row (in app/src/main/java/com/yaz/dialer/ui/component/NetworkChip.kt#ContactGridTopRow)
+ */
+@Composable
+private fun updateConnectionIcon(state: CallInfo, style: TextStyle) {
+    // state.connectionIcon(), else the Wi-Fi icon when state.isWifi(): the call's own network (callProtocol gives none
+    // for an encrypted or ended call).
+    val protocol = callProtocol(state)
+    val lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { style.lineHeight.toDp() }
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = IncallWindowMarginHorizontal).heightIn(min = lineHeight),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        protocol?.let { ContactGridTopRow(it, CellProtection.protectionOf(it), style) }
+    }
+}
+
+/**
+ * The SIM line: the SIM the call came on or goes out on (the connection label, TopRow's isAccount), then the
+ * encrypted line's mark, as the old status row laid them; the network is at the top corner (updateConnectionIcon).
+ * Drawn only when it has something to say; the words wrap whole.
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/TopRow.java#isAccount
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#L242-L409
- * not ported: CallStatus, RollingText, elapsed, Panel (the range's calls: only its status row's network and lock come here)
+ * not ported: CallStatus, RollingText, elapsed, Panel (the range's calls: only its status row's lock comes here)
  * not ported: isAccount (TopRow's, its test written here on the connection label)
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -903,17 +932,13 @@ private fun updateSimRow(call: CallInfo, style: TextStyle, onShowKeys: (() -> Un
     val ended = call.phase == CallPhase.ENDED
     // Once the call has ended the line keeps its room, its last words unseen, so the name and the reason above it
     // stay where they were during the call (the sheet's room below does the same).
-    val lastProtocol = remember(call.id) { mutableStateOf<Protocol?>(null) }
     val lastEncrypted = remember(call.id) { mutableStateOf(false) }
-    val live = if (call.encrypted || ended) null else callProtocol(call)
     if (!ended) {
-        if (lastProtocol.value != live) lastProtocol.value = live
         if (lastEncrypted.value != call.encrypted) lastEncrypted.value = call.encrypted
     }
     val connectionLabel = call.connectionLabel?.takeIf { it.isNotEmpty() }
-    val protocol = if (ended) lastProtocol.value else live
     val encrypted = if (ended) lastEncrypted.value else call.encrypted
-    if (connectionLabel == null && protocol == null && !encrypted) return
+    if (connectionLabel == null && !encrypted) return
     FlowRow(
         Modifier.fillMaxWidth().graphicsLayer { alpha = if (ended) 0f else 1f },
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -925,8 +950,6 @@ private fun updateSimRow(call: CallInfo, style: TextStyle, onShowKeys: (() -> Un
             // Over the messaging app's encrypted line: the phone network has nothing to do with it.
             // Once the call has ended the capsule keeps its room unseen and does nothing.
             EncryptedChip(style, onShowKeys = onShowKeys?.let { show -> { if (!ended) show() } })
-        } else {
-            protocol?.let { ContactGridTopRow(it, CellProtection.protectionOf(it), style) }
         }
     }
 }

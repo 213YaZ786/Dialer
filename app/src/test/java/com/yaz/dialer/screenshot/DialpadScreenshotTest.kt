@@ -24,7 +24,12 @@ import android.telephony.CarrierConfigManager
 import android.telephony.ServiceState
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.yaz.dialer.ui.glass.glassGround
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -88,6 +93,51 @@ class DialpadScreenshotTest : ScreenshotBase() {
 
     @Test
     fun emptyPlain() = pad("dialpad", "", plain = true)
+
+    // The 5 held down, on the phone by day: its press (Clickable's press interaction, emitted on the down) morphs the
+    // key to the large icon button's pressed shape. DialpadBehaviourTest's firstFrame around the dialpad, the picture
+    // taken as ScreenshotBase's capture takes it, pixel for pixel at half scale.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/DialpadBehaviourTest.kt#heldKeyHoldsAPress
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ScreenshotBase.kt#capture
+    // not ported: capture's tablet and night pictures (point 111's brief: the phone by day alone)
+    @Test
+    fun heldKey() {
+        val log = Calls.log(compose.activity.packageName)
+        org.robolectric.RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
+        compose.activity.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                com.yaz.dialer.ui.theme.DialerTheme(darkTheme = false, dynamicColor = false) {
+                    val look = com.yaz.dialer.ui.glass.rememberGlassLook(
+                        androidx.compose.material3.MaterialTheme.colorScheme, true, quiet = true, liquidZones = true
+                    )
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.yaz.dialer.ui.glass.LocalGlass provides look,
+                        androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+                        com.yaz.dialer.ui.component.LocalLeftHanded provides false
+                    ) {
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier.fillMaxSize()
+                                .glassGround(look, androidx.compose.material3.MaterialTheme.colorScheme.background)
+                        ) {
+                            DialpadScreen(initial = "", onClose = {}, entries = Calls.people, calls = log)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val five = androidx.compose.ui.test.hasContentDescription("5") and androidx.compose.ui.test.hasClickAction()
+        compose.onNode(five).performTouchInput { down(center) }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage(
+            "src/test/screenshots/dialpad_key_held_phone_light.png",
+            roborazziOptions = com.github.takahirom.roborazzi.RoborazziOptions(
+                compareOptions = com.github.takahirom.roborazzi.RoborazziOptions.CompareOptions(changeThreshold = 0f),
+                recordOptions = com.github.takahirom.roborazzi.RoborazziOptions.RecordOptions(resizeScale = 0.5)
+            )
+        )
+        compose.onNode(five).performTouchInput { up() }
+    }
 
     // "56" spells "Jo" (J on 5, o on 6): Joëlle Martin by her name, and the numbers holding 56.
     @Test

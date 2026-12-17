@@ -193,7 +193,7 @@ fun keypadKeySide(keySize: Dp = 72.dp): Dp {
 
 /**
  * One key, Material's FilledTonalIconButton's shapes overload: [interactionSource] (hoisted, else its own) carries the
- * press, the container's shape morphs from IconButtonDefaults.shapes()'s shape to its pressedShape
+ * press, the container's shape morphs from IconButtonDefaults.shapes()'s shape to the large icon button's pressed shape
  * (shapeForInteraction below), Material's ripple (LocalIndication) drawn from the same source. With [colors] (the call
  * screen's keypad) the container is filled with its colors' containerColor, its content in the colors' contentColor,
  * no glass sampled per key (requests.md point 90); without, the dialpad's glass as before.
@@ -246,7 +246,10 @@ internal fun GlassKey(
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButton.kt#SurfaceIconButton
     @Suppress("NAME_SHADOWING")
     val interactionSource = interactionSource ?: remember { MutableInteractionSource() }
-    val shape = shapeForInteraction(IconButtonDefaults.shapes(), interactionSource)
+    // The round shape held, the press morphing to the large icon button's pressed shape (a 72 dp key is a large one):
+    // the library's own largePressedShape, IconButtonLargeTokens.PressedContainerShape, passed through shapes().
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/IconButtonDefaults.kt#largePressedShape
+    val shape = shapeForInteraction(IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.largePressedShape), interactionSource)
     // Clickable's pressInteraction: the press emitted on the down, released on the up; no delay (delayPressInteraction
     // is false: a key is never in a scrolling container).
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/Clickable.kt#handlePressInteractionStart

@@ -105,6 +105,24 @@ class CallScreenshotTest : ScreenshotBase() {
         }
     }
 
+    // One SIM on 4G for every call picture, as twoG puts its SIM on 2G (twoG keeps its 2G, a Wi-Fi call its Wi-Fi, an
+    // encrypted call none); let go after each test.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#twoG
+    @Before
+    fun oneSim() {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val subscriptions = compose.activity.getSystemService(SubscriptionManager::class.java)
+        shadowOf(subscriptions).setActiveSubscriptionInfos(
+            ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder().setId(1).setDisplayName("SIM").buildSubscriptionInfo()
+        )
+        CellWatch.forced.value = Protocol.LTE
+    }
+
+    @org.junit.After
+    fun oneSimLetGo() {
+        CellWatch.forced.value = null
+    }
+
     private val routes = listOf(AudioRoute(AudioRoute.Kind.EARPIECE, "Phone"), AudioRoute(AudioRoute.Kind.SPEAKER, "Speaker"))
 
     private fun call(
