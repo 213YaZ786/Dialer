@@ -10,6 +10,8 @@ import android.telecom.CallEndpoint
 import android.telecom.CallEndpointException
 import android.telecom.InCallService
 import androidx.annotation.RequiresApi
+import com.yaz.dialer.core.helplines.SensitiveCallLog
+import com.yaz.dialer.core.helplines.SensitivePhoneNumbers
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.feature.call.CallActivity
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +52,9 @@ class DialerInCallService : InCallService(), KoinComponent, CallStore.Controls {
 
     override fun onCreate() {
         super.onCreate()
+        // The helplines' list read once off the main thread, before CallStore tests the first call's number on it.
+        val app = applicationContext
+        DialerExecutor.executeSerial(null) { SensitivePhoneNumbers.getInstance(app).getSensitivePnInfosForMcc(null) }
         // The notification built again once the caller's photo and reference are looked up.
         notifier = CallNotifier(this) { show(store.state.value, store.screenShown.value) }
         store.controls = this
@@ -87,6 +92,16 @@ class DialerInCallService : InCallService(), KoinComponent, CallStore.Controls {
 
     override fun onCallRemoved(call: Call) {
         store.remove(call)
+        // A helpline's call leaves no row in the log (Telecom's CallLogManager#okayToLogCall on LineageOS): Android's
+        // Telecom writes it, the log's owner takes it out, off the main thread as the missed calls' work below.
+        val removedNumber = call.details.handle?.schemeSpecificPart
+        val removedAccount = call.details.accountHandle
+        val logContext = applicationContext
+        DialerExecutor.executeSerial(null) {
+            if (!SensitiveCallLog(logContext).okayToLogCall(removedAccount, removedNumber)) {
+                SensitiveCallLog.deleteSensitiveCalls(logContext)
+            }
+        }
         // An encrypted call is logged by Android when its line asks, else written in here. Missed, it is one more notice of
         // the missed calls' group, read back from the log off the main thread.
         if (EncryptedCalls.isEncrypted(this, call) && EncryptedCalls.log(this, call)) {

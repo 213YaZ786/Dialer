@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.yaz.dialer.core.call.MissedCallNotificationCanceller
 import com.yaz.dialer.core.calllog.CallEntry
 import com.yaz.dialer.core.calllog.CallKind
+import com.yaz.dialer.core.helplines.SensitiveCallLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -144,10 +145,14 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
             Calls.BLOCK_REASON, Calls.CALL_SCREENING_COMPONENT_NAME, Calls.PHONE_ACCOUNT_ID, Calls.FEATURES,
             Calls.VIA_NUMBER
         )
+        // A helpline's rows taken out of the log first (SensitiveCallLog, CallLogManager#okayToLogCall's test), and left
+        // out of what is shown even when the delete is refused, so none flashes in Recents.
+        val sensitiveIds = SensitiveCallLog.deleteSensitiveCalls(context)
         val uri = Calls.CONTENT_URI.buildUpon().appendQueryParameter(Calls.LIMIT_PARAM_KEY, LIMIT.toString()).build()
         context.contentResolver.query(uri, columns, null, null, "${Calls.DATE} DESC")?.use { c ->
             buildList {
                 while (c.moveToNext()) {
+                    if (c.getLong(0) in sensitiveIds) continue
                     val kind = when (c.getInt(3)) {
                         Calls.OUTGOING_TYPE -> CallKind.OUTGOING
                         Calls.MISSED_TYPE -> CallKind.MISSED

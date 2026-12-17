@@ -37,6 +37,8 @@ import androidx.core.os.UserManagerCompat
 import com.yaz.dialer.R
 import com.yaz.dialer.core.dial.ContactLookup
 import com.yaz.dialer.core.dial.Numbers
+import com.yaz.dialer.core.helplines.SensitiveCallLog
+import com.yaz.dialer.data.calllog.TelecomUtil
 
 /**
  * Helper class operating on call log notifications. LineageOS Dialer's CallLogNotificationsQueryHelper, ported as it
@@ -262,8 +264,15 @@ class CallLogNotificationsQueryHelper internal constructor(
                     Calls.DEFAULT_SORT_ORDER
                 )?.use { cursor ->
                     val newCalls = mutableListOf<NewCall>()
+                    // A helpline's call is never notified: the row Telecom's CallLogManager#okayToLogCall would not have
+                    // written is left out (SensitiveCallLog), as if it were not in the log.
+                    val sensitiveCallLog = SensitiveCallLog(context)
                     while (cursor.moveToNext()) {
-                        newCalls.add(createNewCallsFromCursor(cursor))
+                        val newCall = createNewCallsFromCursor(cursor)
+                        val accountHandle = TelecomUtil.composePhoneAccountHandle(newCall.accountComponentName, newCall.accountId)
+                        if (sensitiveCallLog.okayToLogCall(accountHandle, newCall.number)) {
+                            newCalls.add(newCall)
+                        }
                     }
                     newCalls
                 }

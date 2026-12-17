@@ -12,7 +12,10 @@ import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.telephony.PhoneNumberUtils
+import android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
 import android.telephony.TelephonyManager
+import com.yaz.dialer.R
+import com.yaz.dialer.core.helplines.SensitivePhoneNumbers
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -196,6 +199,9 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     private val callSubject = HashMap<Int, String?>()
     private val phoneAccountHandle = HashMap<Int, PhoneAccountHandle?>()
     private val isCallSubjectSupported = HashMap<Int, Boolean>()
+    // Each call's number and whether it is a helpline's, tested once per number: isSensitiveNumber asks the SIMs, and
+    // info() runs on the main thread at each change of the call.
+    private val sensitiveNumbers = HashMap<Int, Pair<String, Boolean>>()
     var controls: Controls? = null
 
     // InCallPresenter's listeners, a set as the model's (a single shard), and what its setUp makes while Telecom is
@@ -504,6 +510,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         callSubject.remove(id)
         phoneAccountHandle.remove(id)
         isCallSubjectSupported.remove(id)
+        sensitiveNumbers.remove(id)
         calls.remove(id)
         publish()
         // The last call gone: Telecom unbinds, InCallServiceImpl#onUnbind tears the presenter down.
@@ -796,7 +803,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             ?: details.handle?.takeIf { it.scheme == "tel" && details.handlePresentation == TelecomManager.PRESENTATION_ALLOWED }
                 ?.schemeSpecificPart?.let { com.yaz.dialer.core.dial.PrivateNames.cached(it)?.name })
             ?.takeUnless { nameIsNumber(it) }
-        return CallInfo(
+        val info = CallInfo(
             id = id,
             phase = phase,
             name = if (call.children.isNotEmpty()) "Conference call" else name,
@@ -840,12 +847,55 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
                 val d = child.details
                 Participant(
                     id = childId,
-                    title = d.contactDisplayName?.toString()?.takeIf { it.isNotBlank() } ?: numberOf(d),
+                    // A participant is its own DialerCall in the model, its CallerInfo through the same test.
+                    title = if (isSensitiveNumber(childId, getNumber(child))) context.getString(R.string.unknown)
+                    else d.contactDisplayName?.toString()?.takeIf { it.isNotBlank() } ?: numberOf(d),
                     canSplit = d.can(Call.Details.CAPABILITY_SEPARATE_FROM_CONFERENCE),
                     canHangUp = d.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE)
                 )
             }
         )
+        return modifyPossibleSensitiveNumber(id, info, getNumber(call))
+    }
+
+    /**
+     * A helpline's number leaves no trace on the call's screens: CallerInfoUtils#modifyPossibleSensitiveNumber, the
+     * number replaced by "Unknown" and its presentation made PRESENTATION_UNKNOWN, so the call screen, the island and
+     * the notification look nothing up (CallerInfoUtils starts no contact query for a presentation other than allowed;
+     * here Telecom's contactDisplayName, its own lookup, and a private name are dropped likewise). The Telecom call is
+     * left as it is.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallerInfoUtils.java#modifyPossibleSensitiveNumber
+     */
+    private fun modifyPossibleSensitiveNumber(id: Int, ci: CallInfo, number: String?): CallInfo {
+        if (number == null) {
+            return ci
+        }
+        val isSensitiveNumber = isSensitiveNumber(id, number)
+        if (isSensitiveNumber) {
+            return ci.copy(
+                name = if (ci.isConference) ci.name else null,
+                number = context.getString(R.string.unknown),
+                numberPresentation = TelecomManager.PRESENTATION_UNKNOWN
+            )
+        }
+        return ci
+    }
+
+    /**
+     * SensitivePhoneNumbers#isSensitiveNumber with INVALID_SUBSCRIPTION_ID, as CallerInfoUtils asks it, kept per call
+     * while its number stays the same.
+     */
+    private fun isSensitiveNumber(id: Int, number: String?): Boolean {
+        if (number == null) {
+            return false
+        }
+        sensitiveNumbers[id]?.let { (checked, isSensitiveNumber) -> if (checked == number) return isSensitiveNumber }
+        // A telephony service that fails never takes the call screen down: the number then reads as not sensitive.
+        val isSensitiveNumber = runCatching {
+            SensitivePhoneNumbers.getInstance(context).isSensitiveNumber(context, number, INVALID_SUBSCRIPTION_ID)
+        }.getOrDefault(false)
+        sensitiveNumbers[id] = number to isSensitiveNumber
+        return isSensitiveNumber
     }
 
     private fun numberOf(details: Call.Details): String {

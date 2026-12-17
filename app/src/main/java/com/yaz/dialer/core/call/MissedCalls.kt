@@ -51,6 +51,7 @@ import androidx.core.os.UserManagerCompat
 import com.yaz.dialer.MainActivity
 import com.yaz.dialer.R
 import com.yaz.dialer.core.call.CallLogNotificationsQueryHelper.NewCall
+import com.yaz.dialer.core.helplines.SensitiveCallLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -178,6 +179,12 @@ class MissedCallNotifier private constructor(
 
         val groupSummary = createNotificationBuilder()
         val useCallList = newCalls != null
+
+        // Without the log's rows, Telecom's own number: a helpline's call is never notified (SensitiveCallLog, as
+        // CallLogNotificationsQueryHelper's query leaves its row out).
+        if (count == 1 && !useCallList && !SensitiveCallLog(context).okayToLogCall(null, number)) {
+            return
+        }
 
         if (count == 1) {
             // The model's null callsUri: the log's own URI stands for it, only the number is read of this call.
