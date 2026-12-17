@@ -12,17 +12,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.PathParser
 import com.yaz.dialer.feature.dialpad.CallIntentBuilder
 import com.yaz.dialer.feature.dialpad.CallSubjectDialog
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import com.yaz.dialer.core.calllog.CallLogQueryHandler
 import com.yaz.dialer.data.calllog.PhoneAccountUtils
 import com.yaz.dialer.data.calllog.TelecomUtil
-import com.yaz.dialer.ui.component.DropdownMenuGroup
-import com.yaz.dialer.ui.component.DropdownMenuItemContent
-import com.yaz.dialer.ui.component.GlassMenu
 import com.yaz.dialer.ui.component.MenuPill
-import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +34,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -568,7 +562,7 @@ private fun createAccountAdapter(context: Context): List<AccountItem> {
 
 /**
  * The filters at the head of the list, LineageOS Dialer's FilterSpinnerHelper drawn as pills: All and Missed, the types
- * the list is opened with most, as two pills; the other types and the accounts in the kit's GlassMenu behind a third
+ * the list is opened with most, as two pills; the other types and the accounts in the kit's PillMenu behind a third
  * pill, the kit's MenuPill, named by the choice it holds (the type first) and in the accent while one is set. A choice
  * picked again is cleared; All clears both, Missed keeps the account. Each change hands both to [onFilterChanged], as
  * onItemSelected gives the listener the account and the type. The pills wrap to a second line where three do not fit.
@@ -587,10 +581,10 @@ private fun Filters(
 ) {
     val haptics = rememberHaptics()
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
+    val menu = rememberPillMenu()
     val typeItems = remember { createTypeAdapter() }
     // Read again each time the menu opens or closes: a SIM added or READ_PHONE_STATE given shows at once.
-    val accountItems = remember(context, expanded) { createAccountAdapter(context) }
+    val accountItems = remember(context, menu.shown) { createAccountAdapter(context) }
     val pillItems = typeItems.filter { it.value == CallLogQueryHandler.CALL_TYPE_ALL || it.value == CallKind.MISSED }
     val menuItems = typeItems.filter { it !in pillItems }
     val menuType = menuItems.firstOrNull { it.value == selectedType }
@@ -614,83 +608,37 @@ private fun Filters(
                 Text(item.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
             }
         }
-        Box {
+        // The pill opens the kit's PillMenu as a card's long press does (CallLine below: rememberPillMenu, its tracker on
+        // the item's box, menu.open(), PillMenu inside that box): the pill lifted to the middle over the blurred page, the
+        // types of call one group, the accounts a second, the chosen ones selected (point 93).
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PillMenu.kt#PillMenu
+        // not ported: PillMenu (the kit's, called as it is), the BESIDE placement (platform: a home screen's own
+        // placement), columns (platform: kept only for older callers)
+        Box(Modifier.then(menu.tracker)) {
             MenuPill(
                 icon = menuType?.value?.let(::kindIcon) ?: if (menuAccount != null) AppIcons.Smartphone else AppIcons.Recents,
                 label = menuType?.label ?: menuAccount?.label ?: "More",
-                expanded = expanded,
-                onClick = {
-                    haptics.tick()
-                    expanded = true
-                },
+                expanded = menu.shown,
+                onClick = { menu.open() },
                 accent = menuType != null || selectedAccount != null,
                 trailingIcon = AppIcons.ExpandMore
             )
-            GlassMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                val count = if (accountItems.isEmpty()) 1 else 2
-                DropdownMenuGroup(index = 0, count = count) {
+            PillMenu(
+                menu,
+                buildList {
                     menuItems.forEach { item ->
-                        KindDropdownMenuItem(
-                            selected = selectedType == item.value,
-                            icon = kindIcon(item.value!!),
-                            text = item.label,
-                            onClick = {
-                                expanded = false
-                                onFilterChanged(selectedAccount, if (selectedType == item.value) CallLogQueryHandler.CALL_TYPE_ALL else item.value)
-                            }
-                        )
+                        add(PillItem(kindIcon(item.value!!), item.label, PillMotion.BOUNCE, selected = selectedType == item.value, group = 0) {
+                            onFilterChanged(selectedAccount, if (selectedType == item.value) CallLogQueryHandler.CALL_TYPE_ALL else item.value)
+                        })
+                    }
+                    accountItems.forEach { item ->
+                        add(PillItem(AppIcons.Smartphone, item.label, PillMotion.BOUNCE, selected = selectedAccount == item.account, group = 1) {
+                            onFilterChanged(if (selectedAccount == item.account) null else item.account, selectedType)
+                        })
                     }
                 }
-                if (accountItems.isNotEmpty()) {
-                    DropdownMenuGroup(index = 1, count = count) {
-                        accountItems.forEach { item ->
-                            SelectableDropdownMenuItem(
-                                selected = selectedAccount == item.account,
-                                onClick = {
-                                    expanded = false
-                                    onFilterChanged(if (selectedAccount == item.account) null else item.account, selectedType)
-                                },
-                                text = item.label
-                            )
-                        }
-                    }
-                }
-            }
+            )
         }
-    }
-}
-
-/**
- * The kit's SelectableDropdownMenuItem with the kind's glyph before its label, as the cards draw the kind: the chosen
- * row in the selected container, Role.RadioButton, the pick ticking.
- * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassMenu.kt#SelectableDropdownMenuItem
- * not ported: SelectableDropdownMenuItem's check (MenuIcons is private to the kit; the kind's glyph takes its slot and
- * the selected container marks the row), its count and badge (no count on a filter), DropdownMenuItemContent (the
- * kit's row, called as it is)
- */
-@Composable
-private fun KindDropdownMenuItem(selected: Boolean, icon: ImageVector, onClick: () -> Unit, text: String) {
-    val haptics = rememberHaptics()
-    val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-    DropdownMenuItemContent(
-        selected = selected,
-        interaction = Modifier.selectable(
-            selected = selected,
-            role = Role.RadioButton,
-            onClick = {
-                haptics.tick()
-                onClick()
-            }
-        )
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = content)
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyLarge,
-            color = content,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f, fill = false)
-        )
     }
 }
 
@@ -1100,7 +1048,7 @@ internal fun isCallWithNoteButtonVisible(
  * The model's Call with a note icon (Material Symbols' call note, 960 grid), drawn as the app's icons are.
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contacts/resources/res/drawable/ic_call_note_white_24dp.xml
  */
-private val CallNote: ImageVector by lazy {
+internal val CallNote: ImageVector by lazy {
     ImageVector.Builder(
         name = "CallNote",
         defaultWidth = 24.dp,

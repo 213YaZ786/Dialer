@@ -1,7 +1,13 @@
 package com.yaz.dialer.feature.main
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.wrapContentWidth
+import com.yaz.dialer.ui.component.LocalLeftHanded
+import com.yaz.dialer.ui.component.TopActionSize
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.Orientation
@@ -99,10 +105,34 @@ fun TabFrame(
     controls: (@Composable () -> Unit)? = null,
     /** The content's own scroll state: a drag on the header scrolls it (FloatingFrame's `scroll`). */
     scroll: ScrollableState? = null,
+    /** Whether [controls] are shown; closed, the magnifier ([onSearch]) stands beside Settings in their place. */
+    searchOpen: Boolean = true,
+    onSearch: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val handUp = LocalTabScroll.current
     LaunchedEffect(scroll) { if (scroll != null) handUp?.invoke(scroll) }
+    // The magnifier while the search is closed, beside Settings in the top bar's trailing slot, wrapped in a Row as a top
+    // app bar's actionsRow (Arrangement.End: Settings at the edge, the magnifier toward the title). Left-handed the kit lays
+    // the slot at the start, so the row turns to Arrangement.Start with Settings first, still at the edge. The slot is one
+    // action wide: the row overflows it toward the title (wrapContentWidth unbounded), and the title keeps that room on
+    // both sides so it stays centred and clear.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt#SingleRowTopAppBar
+    // not ported: the rest of SingleRowTopAppBar, its colours, scroll behaviour, drag and title layout (in ui/component/FloatingPane.kt#FloatingTop)
+    val leftHanded = LocalLeftHanded.current
+    val magnifier = onSearch != null && !searchOpen
+    val actionsRoom = if (magnifier) TopActionSize + ActionsSpacing else 0.dp
+    val actionsRow: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.wrapContentWidth(align = if (leftHanded) Alignment.Start else Alignment.End, unbounded = true),
+            horizontalArrangement = Arrangement.spacedBy(ActionsSpacing, if (leftHanded) Alignment.Start else Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leftHanded) FloatingAction(AppIcons.Settings, "Settings", onOpenSettings)
+            if (magnifier) FloatingAction(AppIcons.Search, "Search", onSearch)
+            if (!leftHanded) FloatingAction(AppIcons.Settings, "Settings", onOpenSettings)
+        }
+    }
     TabFrameLayout(
         scroll = scroll,
         bottom = LocalListEnd.current,
@@ -124,9 +154,9 @@ fun TabFrame(
             FloatingTop(
                 title = title,
                 modifier = Modifier.zIndex(1f),
-                trailing = { FloatingAction(AppIcons.Settings, "Settings", onOpenSettings) },
+                trailing = actionsRow,
                 center = {
-                    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = actionsRoom), contentAlignment = Alignment.Center) {
                         val small = islandSmall(maxWidth)
                         // fixed size: the island's small height, taller than the name's one line at every font scale
                         // (two of its lines and their room), so the row never changes height
@@ -161,7 +191,22 @@ fun TabFrame(
                     }
                 }
             )
-            controls?.invoke()
+            // The controls' row appears and leaves as SMS's ListTopRow swaps its two states: a fade on the theme's default
+            // effects spec, the size on its default spatial spec, so the lists under it glide instead of jumping.
+            // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ListTopRow
+            // not ported: ListTopRow's capsule state and its rowHeight (point 94: closed, the tabs show no row at all),
+            // AppBarWithSearch (platform: the magnifier stands in FloatingTop's slot instead)
+            if (controls != null) AnimatedContent(
+                searchOpen,
+                transitionSpec = {
+                    (fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.defaultEffectsSpec()))
+                        .using(SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() })
+                },
+                contentAlignment = Alignment.Center,
+                label = "search"
+            ) { isVisible ->
+                if (isVisible) controls() else Box(Modifier.fillMaxWidth())
+            }
         }
     ) { padding ->
         // The content takes the whole width, as SMS's TabFrame (feature/main/TabFrame.kt): Recents' grid of
@@ -288,6 +333,9 @@ private fun TabFrameLayout(
         }
     }
 }
+
+// The gap between the two round actions of the top bar's trailing slot.
+private val ActionsSpacing = 8.dp
 
 // Z-indices for the different parts of the frame, as ScaffoldLayout's.
 private const val ContentZIndex = 0f

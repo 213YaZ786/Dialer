@@ -102,7 +102,6 @@ import com.yaz.dialer.feature.favorites.FavoritesScreen
 import com.yaz.dialer.feature.recents.NumberScreen
 import com.yaz.dialer.feature.recents.RecentsScreen
 import com.yaz.dialer.core.calllog.CallKind
-import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.feature.main.TabFrame
 import com.yaz.dialer.ui.component.SearchPill
@@ -374,9 +373,11 @@ internal fun MainTabs(
     // Phone's single search menu over its ViewPager, whose query goes to the current tab (activity_main.xml
     // main_menu; MainActivity.kt onSearchTextChangedListener and the page change,
     // https://github.com/FossifyOrg/Phone), and as our Contacts' ListScreen (one TabFrame around the pager).
-    // The pill shows on every tab, whatever the tab holds.
+    // The search is behind a magnifier in the top bar, opened into the field (point 94), held as SMS's list holds it:
+    // [searching] saved, the field shown while searching or while a query is typed.
+    // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ListTopRow
     var query by rememberSaveable { mutableStateOf("") }
-    val people = remember(contacts) { People.of(contacts.orEmpty()) }
+    var searching by rememberSaveable { mutableStateOf(false) }
 
     // The missed call notification and the phone's "call history" links
     // open Recents.
@@ -471,6 +472,20 @@ internal fun MainTabs(
             }
         }
 
+        // Back with the search open closes it and empties the query, before the tab goes back to the first one (declared
+        // after the tab's handler, so it is asked first), as the model's onBackPressed: search visible, closeSearch.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#onBackPressed
+        // not ported: the dialpad branch, isDialpadVisible with a query and hideDialpad (point 100)
+        PredictiveBackHandler(enabled = searching || query.isNotEmpty()) { events ->
+            try {
+                events.collect { }
+                searching = false
+                query = ""
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            }
+        }
+
         // Declared after the tab one, so back closes the page first.
         PredictiveBackHandler(enabled = showWelcome) { events ->
             try {
@@ -507,19 +522,17 @@ internal fun MainTabs(
         } else Modifier
 
         // One TabFrame around the pager, as Contacts' ListScreen (feature/list/ListScreen.kt): the title, the
-        // settings button and the search stay still, only the lists slide. The title and the search hint follow
-        // the current page. Compose Pager, https://developer.android.com/develop/ui/compose/layouts/pager
+        // settings button and the search stay still, only the lists slide. The title follows the current page.
+        // Compose Pager, https://developer.android.com/develop/ui/compose/layouts/pager
         val pages: @Composable (Modifier) -> Unit = { modifier ->
             val tab = tabs[pager.currentPage]
-            // The search row stands on every tab whatever its page holds, as LineageOS Dialer's MainToolbar keeps its
-            // searchBar on every tab and only changes its hint (Apache-2.0, The Android Open Source Project): no list
-            // moves when a tab fills, nor at half a swipe.
-            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/main/impl/toolbar/MainToolbar.java#searchBar
-            val searchHint: String = when (tab) {
-                TopDestination.FAVORITES -> "Search favorites"
-                TopDestination.RECENTS -> "Search calls"
-                TopDestination.CONTACTS -> if (people.isEmpty()) "Search contacts" else "Search ${people.size} contacts"
-            }
+            // The search collapsed is a magnifier beside Settings (the user, point 94), its whole surface the click, as the
+            // model's collapsed searchBar; opened, the field in the controls' row, focused with the keyboard up, as the
+            // model's expand(animate, text, requestFocus): showInputMethod, then requestFocus (SearchPill's autoFocus).
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/toolbar/SearchBarView.java#expand
+            // not ported: expand's margins animator and crossFadeViews (in feature/main/TabFrame.kt#TabFrame), its text
+            // (platform: the query is kept in state), setBackgroundResource (platform: the glass pane draws the bar)
+            val searchOpen = searching || query.isNotEmpty()
             Box(
                 modifier.graphicsLayer {
                     val shrink = 1f - 0.08f * backProgress
@@ -532,6 +545,8 @@ internal fun MainTabs(
                         title = tab.label,
                         onOpenSettings = onOpenSettings,
                         scroll = tabScroll[pager.currentPage],
+                        searchOpen = searchOpen,
+                        onSearch = { searching = true },
                         controls = {
                             Row(
                                 horizontalArrangement = Arrangement.Center,
@@ -539,9 +554,14 @@ internal fun MainTabs(
                             ) {
                                 SearchPill(
                                     query, { query = it },
-                                    hint = searchHint,
+                                    hint = "",
                                     modifier = Modifier.widthIn(max = 560.dp).weight(1f, fill = false).fillMaxWidth(),
-                                    floating = true
+                                    floating = true,
+                                    autoFocus = searching && query.isEmpty(),
+                                    onClose = {
+                                        searching = false
+                                        query = ""
+                                    }
                                 )
                             }
                         }

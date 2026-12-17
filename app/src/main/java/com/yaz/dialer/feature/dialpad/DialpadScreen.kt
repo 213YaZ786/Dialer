@@ -32,23 +32,15 @@ import android.telecom.VideoProfile
 import android.view.Menu
 import android.widget.Toast
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.IntentCompat
-import com.yaz.dialer.feature.call.LocalMenuPane
-import com.yaz.dialer.feature.call.MenuAbove
-import com.yaz.dialer.feature.call.MenuAboveOffset
-import com.yaz.dialer.feature.call.MenuPane
-import com.yaz.dialer.feature.call.menuPane
 import com.yaz.dialer.ui.component.BoldIconButton
-import com.yaz.dialer.ui.component.DropdownMenuGroup
-import com.yaz.dialer.ui.component.DropdownMenuItem
-import com.yaz.dialer.ui.component.DropdownMenuItemContent
-import com.yaz.dialer.ui.component.GlassMenu
-import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
-import com.yaz.dialer.ui.component.SubmenuHeader
-import com.yaz.dialer.ui.component.ValueMenuItem
+import com.yaz.dialer.ui.component.PillItem
+import com.yaz.dialer.ui.component.PillMenu
+import com.yaz.dialer.ui.component.PillMenuState
+import com.yaz.dialer.ui.component.PillMotion
+import com.yaz.dialer.ui.component.rememberPillMenu
+import com.yaz.dialer.feature.recents.CallNote
 import android.telephony.CarrierConfigManager
 import android.telephony.PhoneNumberFormattingTextWatcher
 import android.telephony.PhoneNumberUtils
@@ -527,9 +519,9 @@ fun DialpadScreen(
     LaunchedEffect(digitsWidget) { onHiddenChanged(false) }
 
     // The overflow's menu (buildOptionsMenu below), built once as the model builds it when the dialpad shows; shown
-    // while overflowPopupMenuShown (its show and dismiss).
+    // by the kit's PillMenu (its open and close, point 95).
     val overflowPopupMenu = remember { buildOptionsMenu() }
-    var overflowPopupMenuShown by remember { mutableStateOf(false) }
+    val overflowMenu = rememberPillMenu()
     // The note's dialog, started with its arguments (CallSubjectDialog.start), shown while they are set.
     var callSubjectDialog by remember { mutableStateOf<Bundle?>(null) }
 
@@ -537,7 +529,7 @@ fun DialpadScreen(
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onPause
     // not ported: onPause (its tone, last number and codes steps are the resume effects above and KeyTones')
     LifecycleResumeEffect(overflowPopupMenu) {
-        onPauseOrDispose { overflowPopupMenuShown = false }
+        onPauseOrDispose { overflowMenu.close() }
     }
 
     // LineageOS's onClick: the call button calls (handleDialButtonPressed, after its haptic), Delete takes the digit
@@ -558,7 +550,8 @@ fun DialpadScreen(
             }
         } else if (resId == DIALPAD_OVERFLOW) {
             overflowPopupMenu.show(context, isDigitsEmpty(), selectedAccount)
-            overflowPopupMenuShown = true
+            // The button already ticked (BoldIconButton): the menu opens with no second haptic.
+            overflowMenu.open(haptic = false)
         }
     }
 
@@ -785,7 +778,7 @@ fun DialpadScreen(
     // at its start, the digits across the rest; the model's Delete at its end is under the keys here (Keys), its room
     // kept, so the digits stay centred as the model's sit between its two buttons. The overflow's fade
     // (updateMenuOverflowButton): faded out, it is neither drawn nor tapped, its place kept (INVISIBLE). Its menu is
-    // composed beside it (DialpadOptionsMenu), shown while overflowPopupMenuShown.
+    // composed beside it (DialpadOptionsMenu), the button the item it lifts.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad_view_unthemed.xml#L94-L155
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/values/strings.xml#description_dialpad_overflow
     // The fade as the digits' emergency line fades (its alpha on the effects spec, drawn while above 0), the button the
@@ -821,22 +814,26 @@ fun DialpadScreen(
             // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
             // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
             val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
-            if (overflowAlpha > 0f) {
-                BoldIconButton(
-                    onClick = { onClick(DIALPAD_OVERFLOW) },
-                    enabled = overflowMenuButtonVisible,
-                    modifier = Modifier
-                        .align(if (oneHandedMode == OneHandedMode.START) Alignment.CenterEnd else Alignment.CenterStart)
-                        .graphicsLayer { alpha = overflowAlpha }
-                ) {
-                    Icon(AppIcons.MoreVert, contentDescription = "More options")
+            // The menu belongs to its button, as the model's new PopupMenu(getActivity(), invoker): the kit's tracker on
+            // the button's box, so the menu lifts the button itself to the middle over the blurred page.
+            Box(
+                Modifier
+                    .align(if (oneHandedMode == OneHandedMode.START) Alignment.CenterEnd else Alignment.CenterStart)
+                    .then(overflowMenu.tracker)
+            ) {
+                if (overflowAlpha > 0f) {
+                    BoldIconButton(
+                        onClick = { onClick(DIALPAD_OVERFLOW) },
+                        enabled = overflowMenuButtonVisible,
+                        modifier = Modifier.graphicsLayer { alpha = overflowAlpha }
+                    ) {
+                        Icon(AppIcons.MoreVert, contentDescription = "More options")
+                    }
                 }
-            }
-            if (overflowPopupMenuShown) {
                 DialpadOptionsMenu(
+                    menu = overflowMenu,
                     popupMenu = overflowPopupMenu,
-                    onMenuItemClick = { onMenuItemClick(it) },
-                    onDismissRequest = { overflowPopupMenuShown = false }
+                    onMenuItemClick = { onMenuItemClick(it) }
                 )
             }
         }
@@ -889,10 +886,6 @@ fun DialpadScreen(
         )
     }
 
-    // The pane the overflow's menu opens above (MenuAbove): the keys with their digits, as a call's menus open above
-    // their sheet (CallControls' MenuPane).
-    val menuPane = remember { MenuPane() }
-
     BoxWithConstraints(Modifier.fillMaxSize()) {
         wide = maxWidth > 760.dp && maxWidth > maxHeight
         Column(Modifier.fillMaxSize()) {
@@ -929,9 +922,7 @@ fun DialpadScreen(
                 val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
                 Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter), verticalAlignment = Alignment.CenterVertically) {
                     val keypad: @Composable () -> Unit = {
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Box(Modifier.menuPane(menuPane)) { CompositionLocalProvider(LocalMenuPane provides menuPane) { keys() } }
-                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { keys() }
                     }
                     if (oneHandedMode == OneHandedMode.START) {
                         keypad()
@@ -945,9 +936,7 @@ fun DialpadScreen(
                 }
             } else {
                 suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter).then(soft))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Box(Modifier.menuPane(menuPane)) { CompositionLocalProvider(LocalMenuPane provides menuPane) { keys() } }
-                }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { keys() }
             }
             Spacer(Modifier.height(16.dp))
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -2567,83 +2556,44 @@ private fun SearchActionViewHolder(action: Int, position: Int, query: String, li
 }
 
 /**
- * The overflow's menu shown, as the model's PopupMenu shows dialpad_options: the kit's GlassMenu above the dialpad's
- * pane (MenuAbove, as the call screen's menus open above their sheet), its visible items in their order in one group;
- * an item disabled (no digits) drawn as Material's DropdownMenuItemContent draws one, its click off and its label in
- * MenuItemColors' disabled text colour; Call via opening its submenu in place, the kit's way (ValueMenuItem's row, then
- * SubmenuHeader with Back over the accounts as selectable rows, the checked one selected, Back to the menu); a click on
- * an item handed to onMenuItemClick, then the menu closed, as a PopupMenu closes once an item is clicked.
- * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/GlassMenu.kt#GlassMenu
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuItemContent
- * not ported: GlassMenu (the kit's copy in ui/component, called as it is), DropdownMenuItemContent (the kit's row, called as it is: only enabled and the disabled colour come over)
+ * The overflow's menu shown, as the model's PopupMenu shows dialpad_options anchored on its button (new
+ * PopupMenu(getActivity(), invoker)), drawn as the app's menus (point 93's word): the kit's PillMenu, the three-dot button
+ * lifted to the middle over the blurred page, its rows under it. The visible items in their order (show() sets which):
+ * Add 2-sec pause, Add wait and Call with a note as actions in a first group; Call via's submenu, its accounts
+ * (setGroupCheckable(Menu.FIRST, true, true)), as a second group, the checked one selected. A click hands the item to
+ * onMenuItemClick and the menu closes, as a PopupMenu closes once an item is clicked.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#buildOptionsMenu
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PillMenu.kt#PillMenu
+ * not ported: PillMenu (the kit's, called as it is), popupMenu.inflate and setOnMenuItemClickListener (platform: the
+ * items are OptionsPopupMenu's list, the click their row's action), Call via's own row opening its submenu (point 95:
+ * its accounts are the second group), an item disabled with no digits (platform: the button is faded out and not
+ * tapped without digits, so show() enables every item it opens with; a disabled one stays out)
  */
 @Composable
 private fun DialpadOptionsMenu(
+    menu: PillMenuState,
     popupMenu: OptionsPopupMenu,
-    onMenuItemClick: (OptionsMenuItem) -> Boolean,
-    onDismissRequest: () -> Unit
+    onMenuItemClick: (OptionsMenuItem) -> Boolean
 ) {
-    var callWithMenuShown by remember { mutableStateOf(false) }
+    // The rows read once show() has set them, each time the menu opens (menu.shown read here, so this recomposes then).
+    if (!menu.shown) return
     val callWithItem = popupMenu.menu.first { it.itemId == CALL_WITH }
-    MenuAbove {
-        GlassMenu(
-            expanded = true,
-            onDismissRequest = onDismissRequest,
-            onBack = { if (callWithMenuShown) callWithMenuShown = false else onDismissRequest() },
-            contentOffset = MenuAboveOffset
-        ) {
-            if (callWithMenuShown) {
-                DropdownMenuGroup(index = 0, count = 2) {
-                    SubmenuHeader(title = callWithItem.title.toString(), onBack = { callWithMenuShown = false })
+    PillMenu(
+        menu,
+        buildList {
+            popupMenu.menu.filter { it.isVisible && it.isEnabled && it.itemId != CALL_WITH }.forEach { item ->
+                val icon = when (item.itemId) {
+                    MENU_2S_PAUSE -> AppIcons.Hold
+                    MENU_ADD_WAIT -> AppIcons.Recents
+                    else -> CallNote
                 }
-                DropdownMenuGroup(index = 1, count = 2) {
-                    callWithItem.subMenu.filter { it.isVisible }.forEach { item ->
-                        SelectableDropdownMenuItem(
-                            selected = item.isChecked,
-                            onClick = {
-                                onMenuItemClick(item)
-                                onDismissRequest()
-                            },
-                            text = item.title.toString()
-                        )
-                    }
-                }
-            } else {
-                DropdownMenuGroup(index = 0, count = 1) {
-                    popupMenu.menu.filter { it.isVisible }.forEach { item ->
-                        when {
-                            !item.isEnabled -> DisabledMenuItem(item.title.toString())
-                            item.itemId == CALL_WITH -> ValueMenuItem(
-                                item.title.toString(),
-                                item.subMenu.firstOrNull { it.isChecked }?.title?.toString().orEmpty()
-                            ) { callWithMenuShown = true }
-                            else -> DropdownMenuItem(
-                                text = item.title.toString(),
-                                onClick = {
-                                    onMenuItemClick(item)
-                                    onDismissRequest()
-                                }
-                            )
-                        }
-                    }
+                add(PillItem(icon, item.title.toString(), PillMotion.BOUNCE, group = 0) { onMenuItemClick(item) })
+            }
+            if (callWithItem.isVisible && callWithItem.isEnabled) {
+                callWithItem.subMenu.filter { it.isVisible }.forEach { item ->
+                    add(PillItem(AppIcons.Smartphone, item.title.toString(), PillMotion.BOUNCE, selected = item.isChecked, group = 1) { onMenuItemClick(item) })
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun DisabledMenuItem(text: String) {
-    DropdownMenuItemContent(
-        selected = false,
-        interaction = Modifier.clickable(enabled = false, role = Role.Button, onClick = {})
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MenuDefaults.itemColors().disabledTextColor,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-    }
+    )
 }

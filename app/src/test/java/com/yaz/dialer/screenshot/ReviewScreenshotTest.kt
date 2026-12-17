@@ -43,6 +43,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -854,7 +855,10 @@ class ReviewScreenshotTest : ScreenshotBase() {
         compose.onAllNodes(clickLabel("Call") and hasText("Lina Haddad")).onFirst().performClick()
     }
 
+    // The search opened from its magnifier first (point 94: closed, the tabs show no field), then typed in.
     private fun search(text: String) {
+        compose.onAllNodes(hasContentDescription("Search") and hasClickAction()).onFirst().performClick()
+        frames()
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(text)
     }
 
@@ -1028,7 +1032,8 @@ class ReviewScreenshotTest : ScreenshotBase() {
     private fun openMenu() = tapDescribed("More options")
 
     @Test
-    fun dialpadCallVia() = twoSims { pad("dialpad_call_via", "0612345678") { openMenu(); tapText("Call via") } }
+    // Point 95: Call via's accounts are the menu's second group; the other account picked there.
+    fun dialpadCallVia() = twoSims { pad("dialpad_call_via", "0612345678") { openMenu(); tapText("Orange") } }
 
     @Test
     fun dialpadPause() = twoSims { pad("dialpad_pause", "0612345678") { openMenu(); tapText("Add 2-sec pause") } }

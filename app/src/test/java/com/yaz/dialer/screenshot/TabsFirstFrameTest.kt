@@ -75,10 +75,11 @@ class TabsFirstFrameTest : ScreenshotBase() {
         }
     }
 
-    // The header's bottom: the lowest of its Settings button and its search field.
+    // The header's bottom: the lowest of its Settings button and its search field, the field only while it is open
+    // (point 94: closed, the tabs show the magnifier beside Settings and no search row).
     private fun headerBottom(): Float =
         listOf(hasContentDescription("Settings"), hasSetTextAction()).maxOf { matcher ->
-            compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().maxOf { it.boundsInRoot.bottom }
+            compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().maxOfOrNull { it.boundsInRoot.bottom } ?: 0f
         }
 
     // The top of the highest of the rows named, those of them on screen: the pager keeps the other two tabs composed
