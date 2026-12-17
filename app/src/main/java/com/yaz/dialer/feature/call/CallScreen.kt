@@ -616,10 +616,12 @@ private object TopRow {
             // Call from
             // [Wi-Fi icon] Video call from
             // Hey Jake, pick up!
-            // The subject in place of the words when there is one, the model's check alone (not empty; TopRow does
-            // not ask isCallSubjectSupported), plain text wrapping whole as the model's labelIsSingleLine = false.
-            if (!TextUtils.isEmpty(state.callSubject)) {
-                label = AnnotatedString(state.callSubject!!)
+            // The subject in place of the words when there is one, plain text wrapping whole as the model's
+            // labelIsSingleLine = false; shown under the notification's test (CallInfo's shownCallSubject: the
+            // account's isCallSubjectSupported, the number shown), wrapped by BidiFormatter.
+            val callSubject = state.shownCallSubject()
+            if (!TextUtils.isEmpty(callSubject)) {
+                label = AnnotatedString(callSubject!!)
             } else {
                 label = getLabelForIncoming(state, primaryColor)
                 // Show phone number if it's not displayed in name (center row) or location field (bottom row).
@@ -876,7 +878,7 @@ private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextVie
     ) {
         if (isTimerVisible) {
             RollingText(elapsed(call.connectedAt), statusTextView)
-        } else if (call.phase == CallPhase.RINGING && !TextUtils.isEmpty(call.callSubject)) {
+        } else if (call.phase == CallPhase.RINGING && !TextUtils.isEmpty(call.shownCallSubject())) {
             // A subject is text from outside of any length: four lines at most, so it never pushes the caller off screen.
             Text(info.label!!.text, style = statusTextView, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
         } else if (!TextUtils.isEmpty(info.label)) {

@@ -120,6 +120,22 @@ data class CallInfo(
 ) {
     /** What the screen shows big: the name, else the number. */
     val title: String get() = name?.takeIf { it.isNotBlank() } ?: number
+
+    /**
+     * The call subject as the call screen and the notification show it, one test for both: there is one, the call's
+     * account supports call subjects (DialerCall's isCallSubjectSupported, CallStore's) and the number is shown
+     * (StatusBarNotifier's PRESENTATION_ALLOWED); wrapped by BidiFormatter's unicodeWrap, so its own direction marks
+     * stay inside it. Null when nothing is to be shown.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#isCallSubjectSupported
+     */
+    fun shownCallSubject(): String? {
+        if (android.text.TextUtils.isEmpty(callSubject) || !isCallSubjectSupported ||
+            numberPresentation != TelecomManager.PRESENTATION_ALLOWED
+        ) {
+            return null
+        }
+        return android.text.BidiFormatter.getInstance().unicodeWrap(callSubject)
+    }
 }
 
 /** One person in a conference: they can be talked to alone, or let go. */
@@ -619,10 +635,16 @@ class CallStore(
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/telecomeventui/InternationalCallOnWifiDialogActivity.java#onDisconnect
      * not ported: the LogUtil line and isFinishing (the call screen is drawn from this state), the InCallUiLock (the
      * ended call is kept while its dialog is open: remove's pendingDisconnectCalls)
+     * A self-managed call (PROPERTY_SELF_MANAGED) gets no dialog and no toast: the model's InCallUI never sees one,
+     * this app does (INCLUDE_SELF_MANAGED_CALLS), and its cause's words are the calling app's own text; that app tells
+     * its user itself.
      */
     internal fun showDialogOrToastForDisconnectedCall(id: Int, call: Call) {
         onDisconnect(id)
         if (call.details.state != Call.STATE_DISCONNECTED) {
+            return
+        }
+        if (call.details.hasProperty(Call.Details.PROPERTY_SELF_MANAGED)) {
             return
         }
 
@@ -1146,8 +1168,11 @@ class CallStore(
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#updateFromCallExtras
      * not ported: childNumber, onDialerCallChildNumberChange (the child address: CallInfo carries none, no screen shows it)
      * not ported: onDialerCallLastForwardedNumberChange (publish() tells every listener)
+     * The subject is kept cut to the account's limit, CallSubjectDialog's loadConfiguration (the account's
+     * EXTRA_CALL_SUBJECT_MAX_LENGTH, else CALL_SUBJECT_LIMIT): the model keeps it whole, this app also sees the
+     * self-managed calls of other apps.
      */
-    private fun updateFromCallExtras(id: Int, callExtras: Bundle?) {
+    private fun updateFromCallExtras(id: Int, callExtras: Bundle?, phoneAccountHandle: PhoneAccountHandle?) {
         if (callExtras == null || areCallExtrasCorrupted(callExtras)) {
             // If the bundle is corrupted, abandon information update: not critical for the dialer to function.
             return
@@ -1168,7 +1193,15 @@ class CallStore(
         // DialerCall subject is present in the extras at the start of call, so we do not need to notify any other
         // listeners of this.
         if (callExtras.containsKey(Connection.EXTRA_CALL_SUBJECT)) {
-            val callSubject = callExtras.getString(Connection.EXTRA_CALL_SUBJECT)
+            val (limit, _) = com.yaz.dialer.feature.dialpad.CallSubjectDialog.loadConfiguration(context, phoneAccountHandle)
+            val callSubject = callExtras.getString(Connection.EXTRA_CALL_SUBJECT)?.let { subject ->
+                if (subject.length <= limit) subject else {
+                    var end = limit.coerceAtLeast(0)
+                    // Never half of a surrogate pair.
+                    if (end > 0 && Character.isHighSurrogate(subject[end - 1])) end--
+                    subject.substring(0, end)
+                }
+            }
             if (callSubject != this.callSubject[id]) {
                 this.callSubject[id] = callSubject
             }
@@ -1205,6 +1238,20 @@ class CallStore(
     }
 
     /**
+     * @return true if the call's phone account supports call subjects, false otherwise: DialerCall's
+     * isCallSubjectSupported, the bit cached by updatePhoneAccountHandle. A self-managed call's account is any app's:
+     * only SMS's encrypted line, verified by EncryptedCalls (PROPERTY_SELF_MANAGED and signed as this app), carries a
+     * note, its own capability or not.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#isCallSubjectSupported
+     */
+    private fun isCallSubjectSupported(id: Int, details: Call.Details, encrypted: Boolean): Boolean {
+        if (details.hasProperty(Call.Details.PROPERTY_SELF_MANAGED)) {
+            return encrypted
+        }
+        return isCallSubjectSupported[id] == true
+    }
+
+    /**
      * The last forwarded number for the call, or null if none specified; and whether the network said it was
      * forwarded.
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#getLastForwardedNumber
@@ -1216,8 +1263,10 @@ class CallStore(
 
     private fun info(id: Int, call: Call): CallInfo {
         val details = call.details
-        updateFromCallExtras(id, details.extras)
+        updateFromCallExtras(id, details.extras, details.accountHandle)
         updatePhoneAccountHandle(id, details)
+        val encrypted = EncryptedCalls.isEncrypted(context, call)
+        val isCallSubjectSupported = isCallSubjectSupported(id, details, encrypted)
         // Telecom reports a call answered but not yet connected (a self-managed line that calls
         // setActive() only when its media connects) as STATE_RINGING: its ANSWERED state is mapped so
         // (AOSP ParcelableCallUtils.java, https://android.googlesource.com/platform/packages/services/Telecomm/+/refs/heads/main/src/com/android/server/telecom/ParcelableCallUtils.java).
@@ -1268,15 +1317,18 @@ class CallStore(
             // USER_TYPE_WORK, is left out: PhoneBook reads no work profile.
             work = details.hasProperty(Call.Details.PROPERTY_ENTERPRISE_CALL),
             forwarded = !getLastForwardedNumber(id).isNullOrEmpty() || isCallForwarded(id),
-            encrypted = EncryptedCalls.isEncrypted(context, call),
+            encrypted = encrypted,
             video = android.telecom.VideoProfile.isVideo(details.videoState) && call.videoCall != null,
             videoState = details.videoState,
             isActiveRttCall = call.isRttActive,
             connecting = connecting,
             postDialWait = postDialWaits[id],
             connectionLabel = getConnectionLabel(details),
-            callSubject = getCallSubject(id),
-            isCallSubjectSupported = isCallSubjectSupported[id] == true,
+            // Kept only where it is shown (shownCallSubject): a supporting account and a number shown.
+            callSubject = getCallSubject(id).takeIf {
+                isCallSubjectSupported && details.handlePresentation == TelecomManager.PRESENTATION_ALLOWED
+            },
+            isCallSubjectSupported = isCallSubjectSupported,
             numberPresentation = details.handlePresentation,
             subId = details.accountHandle?.let { handle ->
                 runCatching { context.getSystemService(android.telephony.TelephonyManager::class.java).getSubscriptionId(handle) }.getOrNull()

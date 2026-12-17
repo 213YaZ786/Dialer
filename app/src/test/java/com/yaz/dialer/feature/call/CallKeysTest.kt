@@ -186,6 +186,39 @@ class CallKeysTest {
         }
     }
 
+    // Point 84: a second call ringing in front of the first, the first one's answer sensor is cleaned up before the new
+    // one replaces it (AnswerProximitySensor's cleanup: its lock released). The display off and the proximity sensor
+    // as ProximitySensorTest sets them; the state handed to the activity's onCallsChanged as its collector does.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answerproximitysensor/AnswerProximitySensor.java#cleanup
+    @Test
+    fun theAnswerSensorReplacedIsCleanedUp() {
+        val power = app.getSystemService(android.os.PowerManager::class.java)
+        shadowOf(power).setIsWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, true)
+        val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
+        shadowOf(sensors).addSensor(
+            org.robolectric.shadows.SensorBuilder.newBuilder().setType(android.hardware.Sensor.TYPE_PROXIMITY).setMaximumRange(5f).build()
+        )
+        val display = app.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        Shadow.extract<org.robolectric.shadows.ShadowDisplay>(display).setState(android.view.Display.STATE_OFF)
+        call(Call.STATE_RINGING, Call.Details.DIRECTION_INCOMING)
+        ActivityScenario.launch(CallActivity::class.java).use { scenario ->
+            compose.waitForIdle()
+            scenario.onActivity { activity ->
+                val first = ReflectionHelpers.getField<com.yaz.dialer.core.call.AnswerProximitySensor?>(activity, "answerProximitySensor")!!
+                assertTrue(first.isHeld)
+                val ringing = store.state.value.calls.single()
+                val second = ringing.copy(id = ringing.id + 100)
+                val onCallsChanged = CallActivity::class.java.getDeclaredMethod("onCallsChanged", com.yaz.dialer.core.call.CallsState::class.java)
+                onCallsChanged.isAccessible = true
+                onCallsChanged.invoke(activity, com.yaz.dialer.core.call.CallsState(calls = listOf(second, ringing)))
+                val replaced = ReflectionHelpers.getField<com.yaz.dialer.core.call.AnswerProximitySensor?>(activity, "answerProximitySensor")!!
+                assertTrue(replaced !== first)
+                org.junit.Assert.assertFalse(first.isHeld)
+                assertTrue(replaced.isHeld)
+            }
+        }
+    }
+
     @Test
     fun cameraIsConsumed() {
         call(Call.STATE_ACTIVE, Call.Details.DIRECTION_OUTGOING)

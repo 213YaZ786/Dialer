@@ -282,8 +282,10 @@ class CallNotifier(private val context: Context, private val buildAndSendNotific
         val isIncomingOrWaiting = call.phase == CallPhase.RINGING
 
         if (isIncomingOrWaiting && call.numberPresentation == TelecomManager.PRESENTATION_ALLOWED) {
-            if (!TextUtils.isEmpty(call.callSubject) && call.isCallSubjectSupported) {
-                return call.callSubject
+            // CallInfo's shownCallSubject: the same test as the call screen's, the subject wrapped.
+            val callSubject = call.shownCallSubject()
+            if (!TextUtils.isEmpty(callSubject)) {
+                return callSubject
             }
         }
 

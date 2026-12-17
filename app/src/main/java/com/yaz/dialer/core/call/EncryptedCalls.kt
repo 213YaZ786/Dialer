@@ -24,16 +24,26 @@ object EncryptedCalls {
         call.details.hasProperty(Call.Details.PROPERTY_SELF_MANAGED) &&
             isLine(context, call.details.accountHandle?.componentName?.packageName)
 
-    /** The log's mark of a call that went over the encrypted line: SMS's package exactly, or its old one. */
+    /**
+     * The log's mark of a call that went over the encrypted line: SMS's package, or its old one, installed and signed
+     * as this app (isLine); a name alone never counts, any app can take a free package name.
+     */
     fun isEncrypted(context: Context, componentName: String?): Boolean {
         val pkg = componentName?.substringBefore('/') ?: return false
-        return pkg == OLD_PACKAGE || isLine(context, pkg)
+        return isLine(context, pkg)
     }
 
-    // The package must be SMS's and signed as this app, as PackageManager.checkSignatures
+    // The package must be SMS's (or its old one) and signed as this app, as PackageManager.checkSignatures
     // (https://developer.android.com/reference/android/content/pm/PackageManager#checkSignatures(java.lang.String,%20java.lang.String)),
-    // through the phone kit's Sisters.
-    private fun isLine(context: Context, pkg: String?): Boolean = pkg != null && pkg in Sisters.packages("sms") && Sisters.isOurs(context, pkg)
+    // through the phone kit's Sisters; the old package, not one of Sisters' names, by the same comparison.
+    private fun isLine(context: Context, pkg: String?): Boolean {
+        if (pkg == null) return false
+        if (pkg in Sisters.packages("sms")) return Sisters.isOurs(context, pkg)
+        if (pkg != OLD_PACKAGE) return false
+        return runCatching {
+            context.packageManager.checkSignatures(context.packageName, pkg) == android.content.pm.PackageManager.SIGNATURE_MATCH
+        }.getOrDefault(false)
+    }
 
     /**
      * Whether Telecom writes this call into the call log itself: managed calls always, a self-managed call only when

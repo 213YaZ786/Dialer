@@ -258,18 +258,26 @@ class SystemProximityWakeLock(private val context: Context) : AnswerProximityWak
 
     private var listener: AnswerProximityWakeLock.ScreenOnListener? = null
 
+    // The display listener stays registered after the wake lock's timeout (RING_MS) lets it go: the lock counts as held
+    // until release() has unregistered it, so AnswerProximitySensor's cleanup still reaches release().
+    private var displayListenerRegistered = false
+
     override fun acquire() {
         // A ringing call's bound, far beyond Telecom's ring timeout.
         wakeLock.acquire(RING_MS)
         context.getSystemService(DisplayManager::class.java).registerDisplayListener(this, null)
+        displayListenerRegistered = true
     }
 
     override fun release() {
-        wakeLock.release()
+        if (wakeLock.isHeld) {
+            wakeLock.release()
+        }
         context.getSystemService(DisplayManager::class.java).unregisterDisplayListener(this)
+        displayListenerRegistered = false
     }
 
-    override fun isHeld(): Boolean = wakeLock.isHeld
+    override fun isHeld(): Boolean = wakeLock.isHeld || displayListenerRegistered
 
     override fun setScreenOnListener(listener: AnswerProximityWakeLock.ScreenOnListener?) {
         this.listener = listener

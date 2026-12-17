@@ -94,6 +94,26 @@ class SensitivePhoneNumbersTest {
         assertTrue("3919 (fr)" in names)
     }
 
+    // Point 84: a German SIM, its helpline 0800 1110111. The whole number matches, as dialled or in +49 form; seven
+    // digits only ending like it (the model's PhoneNumberUtils.compare matched them) do not: libphonenumber's
+    // isNumberMatch, its SHORT_NSN_MATCH refused.
+    // https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/src/com/google/i18n/phonenumbers/PhoneNumberUtil.java#isNumberMatch
+    @Test
+    fun aHelplineMatchesWholeNeverByItsLastSevenDigits() {
+        shadowOf(context).grantPermissions(Manifest.permission.READ_PHONE_STATE)
+        val subs = context.getSystemService(SubscriptionManager::class.java)
+        val sim = SubscriptionInfoBuilder.newBuilder().setId(1).setMcc("262").setCountryIso("de").buildSubscriptionInfo()
+        shadowOf(subs).setActiveSubscriptionInfos(sim)
+        // The SIM's own TelephonyManager, read once no SIM's list matched (its network and SIM operator).
+        val telephony = context.getSystemService(android.telephony.TelephonyManager::class.java)
+        shadowOf(telephony).setTelephonyManagerForSubscriptionId(1, telephony)
+        val helplines = SensitivePhoneNumbers.getInstance(context)
+        assertTrue(helplines.getSensitivePnInfosForMcc("262").any { it.number == "08001110111" })
+        assertTrue(helplines.isSensitiveNumber(context, "08001110111", 1))
+        assertTrue(helplines.isSensitiveNumber(context, "0800 1110111", 1))
+        assertTrue(helplines.isSensitiveNumber(context, "+49 800 1110111", 1))
+        org.junit.Assert.assertFalse(helplines.isSensitiveNumber(context, "1110111", 1))    }
+
     @Test
     fun noPhoneStatePermissionGivesNothing() {
         shadowOf(context).denyPermissions(Manifest.permission.READ_PHONE_STATE)

@@ -220,6 +220,10 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
         val call = state.primary?.takeIf { it.phase == CallPhase.RINGING } ?: return
         if (call.id == answerCallId) return
         answerCallId = call.id
+        // The answer screen of the call before goes with its sensor: AnswerProximitySensor's cleanup, its lock released
+        // and its call no longer followed, before the new one takes its place.
+        answerProximitySensor?.cleanup()
+        answerProximitySensor = null
         if (AnswerProximitySensor.shouldUse(this, call)) {
             answerProximitySensor = AnswerProximitySensor(this, call.id, pseudoScreenState)
         } else {

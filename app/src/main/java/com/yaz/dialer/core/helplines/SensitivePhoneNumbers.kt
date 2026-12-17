@@ -128,8 +128,12 @@ object XmlParser {
 /**
  * The helplines of each network (MCC), read once from LineageOS's sensitive_pn.xml, and whether a number is one of them.
  * The list rides in the app's assets (assets/helplines/sensitive_pn.xml, the file as LineageOS ships it in
- * /product/etc); everything else as the model.
+ * /product/etc); everything else as the model, except the comparison of two numbers: the model's
+ * PhoneNumberUtils.compare is loose (it matches on the last 7 digits), so a 7-digit private number ending as a helpline
+ * read Unknown and lost its log rows. Here libphonenumber's isNumberMatch, only EXACT_MATCH or NSN_MATCH (never
+ * SHORT_NSN_MATCH, one number the tail of the other); a string it cannot read as a number matches only by equal digits.
  * https://raw.githubusercontent.com/LineageOS/android_lineage-sdk/lineage-23.0/lib/src/java/org/lineageos/lib/phone/SensitivePhoneNumbers.java#SensitivePhoneNumbers
+ * https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/src/com/google/i18n/phonenumbers/PhoneNumberUtil.java#isNumberMatch
  */
 class SensitivePhoneNumbers private constructor(private val assets: AssetManager) {
     private val LOG_TAG = "SensitivePhoneNumbers"
@@ -234,11 +238,25 @@ class SensitivePhoneNumbers private constructor(private val assets: AssetManager
     private fun isSensitiveNumber(numberToCheck: String, mcc: String?): Boolean {
         val items = mSensitiveNumbersMap[mcc] ?: return false
         for (item in items) {
-            if (PhoneNumberUtils.compare(numberToCheck, item.number)) {
+            if (isNumberMatch(numberToCheck, item.number)) {
                 return true
             }
         }
         return false
+    }
+
+    // In place of the model's PhoneNumberUtils.compare: libphonenumber's isNumberMatch, the whole national significant
+    // number or more; NOT_A_NUMBER falls back to the digits of both, equal.
+    // https://raw.githubusercontent.com/google/libphonenumber/master/java/libphonenumber/src/com/google/i18n/phonenumbers/PhoneNumberUtil.java#isNumberMatch
+    private fun isNumberMatch(firstNumber: String, secondNumber: String): Boolean {
+        return when (PhoneNumberUtil.getInstance().isNumberMatch(firstNumber, secondNumber)) {
+            PhoneNumberUtil.MatchType.EXACT_MATCH, PhoneNumberUtil.MatchType.NSN_MATCH -> true
+            PhoneNumberUtil.MatchType.NOT_A_NUMBER -> {
+                val firstDigits = PhoneNumberUtils.normalizeNumber(firstNumber)
+                firstDigits.isNotEmpty() && firstDigits == PhoneNumberUtils.normalizeNumber(secondNumber)
+            }
+            else -> false
+        }
     }
 
     private fun formatNumberToNational(context: Context, number: String): String {

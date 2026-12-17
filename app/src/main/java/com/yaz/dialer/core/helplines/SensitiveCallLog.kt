@@ -142,7 +142,7 @@ private class SensitiveCallsQuery(private val context: Context, private val cont
 }
 
 /**
- * Deletes the given rows of the log, then tells whoever follows it, as ClearCallLogDialog's ClearCallLogWorker deletes
+ * Deletes the given rows of the log (the provider tells whoever follows it), as ClearCallLogDialog's ClearCallLogWorker deletes
  * every row: here only the rows by their _ID, by chunks, WRITE_CALL_LOG checked and a SecurityException swallowed.
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/ClearCallLogDialog.java#ClearCallLogWorker
  * not ported: getCachedNumberLookupService (no outside lookup service's cache here)
@@ -159,7 +159,7 @@ private class DeleteSensitiveCallsWorker(private val appContext: Context) {
             ids.chunked(200).forEach { chunk ->
                 appContext.contentResolver.delete(Calls.CONTENT_URI, "${Calls._ID} IN (${chunk.joinToString(",")})", null)
             }
-            appContext.contentResolver.notifyChange(Calls.CONTENT_URI, null)
+            // No notifyChange here: the call log's provider notifies its observers itself when a delete removed rows.
         } catch (e: SecurityException) {
             Log.w("DeleteSensitiveCalls", "call log not writable")
         }

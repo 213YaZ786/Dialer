@@ -121,6 +121,38 @@ class EncryptedCallsLogTest {
         assertEquals(Calls.MISSED_TYPE, rows.single().contentValues.getAsInteger(Calls.TYPE))
     }
 
+    // Point 84: the history's lock mark follows the package's signature, never its name alone. Signatures installed as
+    // MissedCallNotifierTest installs SMS's.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/core/call/MissedCallNotifierTest.kt#L268-L291
+    @Test
+    fun oldPackageName_countsOnlySignedAsThisApp() {
+        val ours = arrayOf(android.content.pm.Signature("0123abcd"))
+        val pm = shadowOf(context.packageManager)
+        pm.getInternalMutablePackageInfo(context.packageName).signatures = ours
+        // Not installed: a row naming it is not marked.
+        assertFalse(EncryptedCalls.isEncrypted(context, "com.sms.app/com.sms.app.Line"))
+        // Another key under the old name: not marked.
+        pm.installPackage(android.content.pm.PackageInfo().apply {
+            packageName = "com.sms.app"; signatures = arrayOf(android.content.pm.Signature("ffee"))
+        })
+        assertFalse(EncryptedCalls.isEncrypted(context, "com.sms.app/com.sms.app.Line"))
+        // SMS signed as this app: its rows keep their mark; an unknown package never has it.
+        pm.installPackage(android.content.pm.PackageInfo().apply { packageName = "com.yaz.sms"; signatures = ours })
+        assertTrue(EncryptedCalls.isEncrypted(context, "com.yaz.sms/com.yaz.sms.call.Line"))
+        assertFalse(EncryptedCalls.isEncrypted(context, "org.example.voip/org.example.voip.Line"))
+    }
+
+    // The old package still installed and signed as this app: its rows keep their mark.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/core/call/MissedCallNotifierTest.kt#L268-L291
+    @Test
+    fun oldPackageSignedAsThisApp_keepsItsMark() {
+        val ours = arrayOf(android.content.pm.Signature("0123abcd"))
+        val pm = shadowOf(context.packageManager)
+        pm.getInternalMutablePackageInfo(context.packageName).signatures = ours
+        pm.installPackage(android.content.pm.PackageInfo().apply { packageName = "com.sms.app"; signatures = ours })
+        assertTrue(EncryptedCalls.isEncrypted(context, "com.sms.app/com.sms.app.Line"))
+    }
+
     @Test
     fun noAccount_writesOneRow() {
         val call = ended(null, DisconnectCause.MISSED)

@@ -138,7 +138,7 @@ class DisconnectMessageTest {
     private val store = CallStore(context, CoroutineScope(SupervisorJob() + Dispatchers.Main), SettingsStore(context))
 
     // A Telecom call as CallKeysTest makes it: an InCallAdapter over a stand-in IInCallAdapter, Robolectric's details.
-    private fun disconnected(cause: DisconnectCause, accountHandle: PhoneAccountHandle? = account): Call {
+    private fun disconnected(cause: DisconnectCause, accountHandle: PhoneAccountHandle? = account, properties: Int = 0): Call {
         val binder = Class.forName("com.android.internal.telecom.IInCallAdapter")
         val telecom = Proxy.newProxyInstance(binder.classLoader, arrayOf(binder)) { proxy, method, args ->
             when (method.name) {
@@ -154,6 +154,7 @@ class DisconnectMessageTest {
             .setState(Call.STATE_DISCONNECTED)
             .setHandle(Uri.fromParts("tel", "+33612345678", null))
             .setDisconnectCause(cause)
+            .setCallProperties(properties)
         if (accountHandle != null) builder.setAccountHandle(accountHandle)
         val details = builder.build()
         ReflectionHelpers.setField(details, "mHandlePresentation", TelecomManager.PRESENTATION_ALLOWED)
@@ -185,6 +186,21 @@ class DisconnectMessageTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(store.dialog.value)
         assertEquals("Call barred", ShadowToast.getTextOfLatestToast())
+    }
+
+    // Point 84: another app's self-managed call writes its own cause's words; no dialog over the call screen, no toast.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#showDialogOrToastForDisconnectedCall
+    @Test
+    fun aSelfManagedCallsErrorShowsNothing() {
+        val cause = DisconnectCause(DisconnectCause.ERROR, null, "Your bank: call 0800 000 000", null)
+        store.screenShown(true)
+        store.showDialogOrToastForDisconnectedCall(1, disconnected(cause, properties = Call.Details.PROPERTY_SELF_MANAGED))
+        assertNull(store.dialog.value)
+        store.screenShown(false)
+        store.showDialogOrToastForDisconnectedCall(1, disconnected(cause, properties = Call.Details.PROPERTY_SELF_MANAGED))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(store.dialog.value)
+        assertNull(ShadowToast.getLatestToast())
     }
 
     @Test
