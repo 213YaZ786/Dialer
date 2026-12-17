@@ -139,6 +139,11 @@ import com.yaz.dialer.ui.glass.LocalGlassBackdrop
 import com.yaz.dialer.ui.glass.glassSource
 import com.yaz.dialer.ui.glass.rememberGlassBackdrop
 import com.yaz.dialer.ui.theme.LocalLeftHanded
+import androidx.compose.foundation.layout.BoxScope
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.yaz.dialer.feature.recents.LocalUndoShown
+import com.yaz.dialer.feature.recents.UndoOffer
+import com.yaz.dialer.feature.recents.UndoPane
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -387,6 +392,21 @@ internal fun MainTabs(
         UpdatePrompt(settings.updates, BuildConfig.VERSION_NAME, busy = { callStore.state.value.calls.isNotEmpty() })
     }
 
+    // The post call prompt's number while it shows (ShowPostCallPrompt, promptUserToSendMessage below). An Undo bar up
+    // in Recents wins: the prompt is dropped and PostCall cleared.
+    val undoShown = remember { mutableStateOf(false) }
+    var postCallNumber by remember { mutableStateOf<String?>(null) }
+    ShowPostCallPrompt(isInSearch = { query.isNotBlank() }) { number ->
+        if (number == null) return@ShowPostCallPrompt
+        if (undoShown.value) com.yaz.dialer.core.call.PostCall.clear() else postCallNumber = number
+    }
+    LaunchedEffect(undoShown.value) {
+        if (undoShown.value && postCallNumber != null) {
+            postCallNumber = null
+            com.yaz.dialer.core.call.PostCall.clear()
+        }
+    }
+
     LaunchedEffect(pager.settledPage) {
         val page = pager.settledPage
         if (store.current.lastTab != page) store.update { it.copy(lastTab = page) }
@@ -514,6 +534,9 @@ internal fun MainTabs(
                             }
                         }
                     ) { padding ->
+                      // The post call prompt over the pages, where Recents' Undo bar stands (RecentsScreen's UndoBar).
+                      Box(Modifier.fillMaxSize()) {
+                       CompositionLocalProvider(LocalUndoShown provides undoShown) {
                         HorizontalPager(
                             state = pager,
                             // All three stay alive, so switching tabs never reloads or
@@ -545,6 +568,9 @@ internal fun MainTabs(
                                 }
                             }
                         }
+                       }
+                        promptUserToSendMessage(postCallNumber, bottom = padding.calculateBottomPadding() + 8.dp) { postCallNumber = null }
+                      }
                     }
                 }
             }
@@ -893,3 +919,71 @@ private fun listEnd(navigationBar: Dp, above: Dp): Dp = navigationBar + above + 
 
 /** FAB spacing above the bottom bar / bottom of the Scaffold: Material's own. */
 private val FabSpacing = 16.dp
+
+/**
+ * At each resume of the main screen, LineageOS Dialer's OldMainActivityPeer#onActivityResume asks for the post call
+ * prompt: none during a call nor in a search, else PostCall decides and hands its number to [snackbarContainer].
+ * Compose's LifecycleResumeEffect runs it at ON_RESUME.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#showPostCallPrompt
+ */
+@Composable
+private fun ShowPostCallPrompt(isInSearch: () -> Boolean, snackbarContainer: (String?) -> Unit) {
+    val activity = androidx.compose.ui.platform.LocalContext.current
+    LifecycleResumeEffect(Unit) {
+        showPostCallPrompt(activity, isInSearch, snackbarContainer)
+        onPauseOrDispose { }
+    }
+}
+
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#showPostCallPrompt
+private fun showPostCallPrompt(activity: android.content.Context, isInSearch: () -> Boolean, snackbarContainer: (String?) -> Unit) {
+    if (isInManagedCall(activity)) {
+        // No prompt to show if the user is in a call
+        return
+    }
+
+    if (isInSearch()) {
+        // Don't show the prompt if we're in the search ui
+        return
+    }
+
+    snackbarContainer(com.yaz.dialer.core.call.PostCall.promptUserForMessageIfNecessary(activity))
+}
+
+/**
+ * TelecomUtil's isInManagedCall: TelecomManager#isInManagedCall, only with READ_PHONE_STATE (a refusal reads false).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#L322-L335
+ */
+private fun isInManagedCall(context: android.content.Context): Boolean {
+    if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_PHONE_STATE) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    ) {
+        return runCatching { context.getSystemService(android.telecom.TelecomManager::class.java).isInManagedCall }.getOrDefault(false)
+    }
+    return false
+}
+
+/**
+ * The post call prompt, PostCall#promptUserToSendMessage's Snackbar: "Say why you called" and "Send message" for 8
+ * seconds in the Undo bar's pane (UndoPane), at its place. Send message opens the messaging app with the number
+ * (NumberActions.message, ACTION_SENDTO smsto:), Dialer writes nothing itself; the pane then leaves. Not logged.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/postcall/PostCall.java#promptUserToSendMessage
+ * not ported: LogUtil (nothing of a call is logged), setActionTextColor (the kit's QuietButton takes the theme's)
+ * not ported: StorageComponent (PostCall's own promptUserToSendMessage removes the disconnect time)
+ */
+@Composable
+private fun BoxScope.promptUserToSendMessage(number: String?, bottom: Dp, onDismissed: () -> Unit) {
+    val activity = androidx.compose.ui.platform.LocalContext.current
+    val message = androidx.compose.ui.res.stringResource(com.yaz.dialer.R.string.post_call_message)
+    val actionText = androidx.compose.ui.res.stringResource(com.yaz.dialer.R.string.post_call_send_message)
+    val durationMs = 8_000L
+    LaunchedEffect(number) {
+        if (number != null) {
+            delay(durationMs)
+            onDismissed()
+        }
+    }
+    val onClickListener = number?.let { { com.yaz.dialer.core.dial.NumberActions.message(activity, it); onDismissed() } }
+    // ExtraLarge: a capsule on one row, its corners clear of the words on two (the 200 % font).
+    UndoPane(offer = onClickListener?.let { UndoOffer(message, actionText, it) }, bottom = bottom, shape = ShapeDefaults.ExtraLarge)
+}

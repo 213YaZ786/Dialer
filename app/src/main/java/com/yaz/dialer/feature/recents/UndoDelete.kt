@@ -6,15 +6,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -111,26 +113,69 @@ fun rememberUndoDelete(history: CallHistory): UndoDelete {
  */
 @Composable
 fun BoxScope.UndoBar(undo: UndoDelete, bottom: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
-    val haptics = rememberHaptics()
+    // The main screen hears that an Undo bar is up, so its post call prompt gives way (DialerApp).
+    val undoShown = LocalUndoShown.current
+    val waiting = undo.waiting != null
+    SideEffect { undoShown?.value = waiting }
+    DisposableEffect(undoShown) { onDispose { undoShown?.value = false } }
+    UndoPane(offer = if (undo.waiting != null) UndoOffer(undo.label, "Undo", undo::undo) else null, bottom = bottom, modifier = modifier)
+}
+
+/** Whether an Undo bar is up, for the screen that provides it (MainTabs); null where none asks. */
+val LocalUndoShown = compositionLocalOf<MutableState<Boolean>?> { null }
+
+/** What the pane offers: its line, its action's word, and what the action does. SMS's UndoOffer, with the word. */
+class UndoOffer(val text: String, val action: String, val undo: () -> Any?)
+
+/**
+ * The pane itself, at the bottom of its box: the Undo bar's, and the main screen's post call prompt (DialerApp), its
+ * words kept while it slides out. SMS's Undo pane, its TextButton the kit's QuietButton, its place the box's bottom
+ * over [bottom] between the page's gutters.
+ * https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#L677-L701
+ * not ported: ime (the pane stands over the dock, no keyboard under it)
+ * [shape]: the Undo bar's capsule; Material's ExtraLarge where the words may stand on two rows (the post call
+ * prompt at a large font), so the rounding never cuts them.
+ */
+@Composable
+fun BoxScope.UndoPane(
+    offer: UndoOffer?,
+    bottom: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape
+) {
+    val rememberedHaptics = rememberHaptics()
+    val undoWords = remember { arrayOfNulls<UndoOffer>(1) }
+    if (offer != null) undoWords[0] = offer
     // The bar slides on the theme's default spatial spring, its fades the effects specs (in on the default one, out on
     // the fast one).
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
     // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
-    val motionScheme = MaterialTheme.motionScheme
+    val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
-        visible = undo.waiting != null,
-        enter = slideInVertically(motionScheme.defaultSpatialSpec()) { it } + fadeIn(motionScheme.defaultEffectsSpec()),
-        exit = slideOutVertically(motionScheme.defaultSpatialSpec()) { it } + fadeOut(motionScheme.fastEffectsSpec()),
+        visible = offer != null,
+        enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
+        exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
         modifier = modifier.align(Alignment.BottomCenter).padding(bottom = bottom, start = PageGutter, end = PageGutter)
     ) {
-        FloatingPane(shape = CircleShape) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)) {
-                Text(undo.label, style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.width(8.dp))
+        FloatingPane(shape = shape) {
+            // One row while the words and the action fit; else the action goes under the words, centred, and the words
+            // wrap whole (a long line, the 200 % font), as Material's Snackbar puts its action on a new line. Compose's
+            // FlowRow, as the filter pills above Recents.
+            // https://developer.android.com/develop/ui/compose/layouts/flow
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+            ) {
+                Text(
+                    undoWords[0]?.text.orEmpty(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
                 QuietButton(onClick = {
-                    haptics.done()
-                    undo.undo()
-                }) { Text("Undo") }
+                    rememberedHaptics.done()
+                    offer?.undo?.invoke()
+                }) { Text(undoWords[0]?.action.orEmpty()) }
             }
         }
     }

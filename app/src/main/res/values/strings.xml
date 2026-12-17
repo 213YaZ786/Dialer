@@ -71,4 +71,7 @@
     <string name="notification_voicemail_no_vm_number">Voicemail number unknown</string>
     <string name="notification_channel_voicemail">Voicemails</string>
     <string name="notification_channel_misc">Default</string>
+    <!-- LineageOS Dialer's postcall strings: https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/postcall/res/values/strings.xml -->
+    <string name="post_call_message">Say why you called</string>
+    <string name="post_call_send_message">Send message</string>
 </resources>

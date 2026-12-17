@@ -433,6 +433,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
                 // question of the call that disconnected.
                 if (state == Call.STATE_DISCONNECTED) postDialWaits.remove(id)
                 publish()
+                if (state == Call.STATE_DISCONNECTED) onDisconnect(call)
             }
             // A wait ";" reached: Telecom holds the rest of the digits until postDialContinue, which the call screen
             // asks the user for. LineageOS InCallUI's InCallPresenter takes Telecom's Call.Callback#onPostDialWait to
@@ -497,6 +498,87 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     }
 
     private fun getHandle(call: Call?): Uri? = call?.details?.handle
+
+    /**
+     * Called when a call becomes disconnected: InCallPresenter#onDisconnect, its PostCall part. No live call left, the
+     * call not incoming (DialerCall's logState.isIncoming, set when the call was ever INCOMING: Telecom's own
+     * callDirection), not a secret code, not the voicemail number. PostCall gets the number of the Telecom call's
+     * handle, the real one even when CallInfo shows a helpline's as "Unknown" (PostCall tests it as sensitive itself);
+     * a number not shown to the user (restricted, unknown, payphone) is none, so it never prompts.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#onDisconnect
+     * not ported: showDialogOrToastForDisconnectedCall (the call screen says why a call ended)
+     * not ported: onCallListChange (publish runs on every state change)
+     * not ported: dismissKeyguard (the call screen's own window flags)
+     * not ported: recordLastEmergencyCallTime (no emergency callback mode kept here)
+     */
+    private fun onDisconnect(call: Call) {
+        if (!hasLiveCall() &&
+            call.details.callDirection != Call.Details.DIRECTION_INCOMING &&
+            !isSecretCode(getNumber(call)) &&
+            !isVoiceMailNumber(call)
+        ) {
+            val number = getNumber(call)?.takeIf { call.details.handlePresentation == TelecomManager.PRESENTATION_ALLOWED }
+            PostCall.onCallDisconnected(number, call.details.connectTimeMillis)
+        }
+    }
+
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#isSecretCode
+    private fun isSecretCode(number: String?): Boolean {
+        return number != null &&
+            (number.length <= 8 || number.startsWith("*#*#") || number.endsWith("#*#*"))
+    }
+
+    /**
+     * DialerCall's isVoiceMailNumber, its updateIsVoiceMailNumber read when the call ends: a voicemail handle, else
+     * Telecom asked for the call's account (TelecomUtil's cache, which returns false without READ_PHONE_STATE).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#updateIsVoiceMailNumber
+     * not ported: updateIsVoiceMailNumber (its body is here, read once when the call ends, no field kept)
+     */
+    private fun isVoiceMailNumber(call: Call): Boolean {
+        if (getHandle(call) != null && android.telecom.PhoneAccount.SCHEME_VOICEMAIL == getHandle(call)?.scheme) {
+            return true
+        }
+        val number = getNumber(call) ?: return false
+        return com.yaz.dialer.data.calllog.TelecomUtil.isVoicemailNumber(context, call.details.accountHandle, number)
+    }
+
+    // CallList's live call test: the first call ringing, connecting, dialing or active, never one disconnecting or
+    // disconnected. DialerCallState's CONNECTING is Telecom's STATE_CONNECTING.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getFirstCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#hasLiveCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getPendingOutgoingCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getDisconnectedCall
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/CallList.java#getDisconnectingCall
+    fun getPendingOutgoingCall(): Call? = getFirstCallWithState(Call.STATE_CONNECTING)
+
+    fun getDisconnectedCall(): Call? = getFirstCallWithState(Call.STATE_DISCONNECTED)
+
+    fun getDisconnectingCall(): Call? = getFirstCallWithState(Call.STATE_DISCONNECTING)
+
+    fun getFirstCall(): Call? {
+        var result = getIncomingCall()
+        if (result == null) {
+            result = getPendingOutgoingCall()
+        }
+        if (result == null) {
+            result = getOutgoingCall()
+        }
+        if (result == null) {
+            result = getFirstCallWithState(Call.STATE_ACTIVE)
+        }
+        if (result == null) {
+            result = getDisconnectingCall()
+        }
+        if (result == null) {
+            result = getDisconnectedCall()
+        }
+        return result
+    }
+
+    fun hasLiveCall(): Boolean {
+        val call = getFirstCall()
+        return call != null && call != getDisconnectingCall() && call != getDisconnectedCall()
+    }
 
     fun remove(call: Call) {
         val id = idOf(call) ?: return
@@ -584,7 +666,15 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
 
     private val _silenced = MutableStateFlow(false)
     val silenced: StateFlow<Boolean> = _silenced.asStateFlow()
-    fun hangUp(id: Int) = calls[id]?.disconnect()
+    /**
+     * The user's own Hang up, from the call screen, the island, a conference's participant and the notification:
+     * CallCardPresenter#onEndCallClicked, the call disconnected and PostCall told the user pressed it.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallCardPresenter.java#onEndCallClicked
+     */
+    fun hangUp(id: Int) {
+        calls[id]?.disconnect()
+        PostCall.onDisconnectPressed()
+    }
     fun hold(id: Int, on: Boolean) = calls[id]?.let { if (on) it.hold() else it.unhold() }
 
     /** A video call's channel to the line that carries it, for its pictures and camera. */

@@ -870,6 +870,30 @@ class ReviewScreenshotTest : ScreenshotBase() {
         tapText("Delete from history")
     }
 
+    // Requests.md point 77: after a short call the user hung up, the main screen's resume offers "Say why you called"
+    // in the Undo bar's pane and place, over Recents, by day and by night. PostCall told as CallStore tells it (the hang
+    // up pressed, an unanswered outgoing call just ended), the SIM ready.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/postcall/PostCall.java#promptUserForMessageIfNecessary
+    @Test
+    fun postCallPrompt() = postCall(darkMode = false)
+
+    @Test
+    fun postCallPromptNight() = postCall(darkMode = true)
+
+    private fun postCall(darkMode: Boolean) {
+        allowTabs()
+        settings.update { it.copy(welcomeSeen = true, dialpadHintSeen = true, lastTab = TopDestination.RECENTS.ordinal) }
+        shadowOf(compose.activity.getSystemService(TelephonyManager::class.java)).setSimState(TelephonyManager.SIM_STATE_READY)
+        com.yaz.dialer.core.call.PostCall.clear()
+        com.yaz.dialer.core.call.PostCall.onDisconnectPressed()
+        com.yaz.dialer.core.call.PostCall.onCallDisconnected("+33612345678", 0)
+        val (deviceName, deviceSpec) = devices.first()
+        captureForDevice(deviceName, deviceSpec, "postcall_prompt", held = true, interact = { frames() }, darkMode = darkMode) {
+            MainTabs(onOpenSettings = {}, onOpenNumber = {}, onShowNumber = { _, _ -> }, shownCalls = log, contacts = Calls.people)
+        }
+        com.yaz.dialer.core.call.PostCall.clear()
+    }
+
     @Test
     fun recentsBlock() {
         blockable()
