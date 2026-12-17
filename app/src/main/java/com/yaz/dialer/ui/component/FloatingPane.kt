@@ -132,6 +132,11 @@ fun FloatingPane(
  * centered"; iOS 26's inline title, centred without a background). What
  * scrolls under it fades out first, see [FloatingFrame]. A [center] slot
  * (clickable pills) is centred the same way.
+ * Left-handed ([LocalLeftHanded]), [trailing] is laid at the start and [leading] at the end, so the screen's main
+ * action comes to the thumb's side, as FlorisBoard's ImeUi lays its panel before or after the keyboard by OneHandedMode.
+ * https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+ * not ported: ImeUi's keyboard, IME window and OneHandedPanel's sizes (only its rule: an element laid before or after
+ * the others of its row by OneHandedMode START or END)
  */
 @Composable
 fun FloatingTop(
@@ -141,6 +146,9 @@ fun FloatingTop(
     trailing: @Composable (() -> Unit)? = null,
     center: @Composable (() -> Unit)? = null
 ) {
+    val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+    val startAction = if (oneHandedMode == OneHandedMode.START) trailing else leading
+    val endAction = if (oneHandedMode == OneHandedMode.START) leading else trailing
     // Under a large title (FloatingFrame's [largeTitle]) the small one fades in as the large one
     // leaves: Material 3's LargeTopAppBar cross-fades its two titles on collapsedFraction,
     // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt#LargeTopAppBar
@@ -151,7 +159,7 @@ fun FloatingTop(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Both action slots keep their room, so the name or the centre slot stays centred.
-        Box(Modifier.size(TopActionSize), contentAlignment = Alignment.Center) { leading?.invoke() }
+        Box(Modifier.size(TopActionSize), contentAlignment = Alignment.Center) { startAction?.invoke() }
         // A gap on each side; a long name wraps on as many lines as it needs (the row grows, it has a
         // minimum height only, and FloatingFrame gives the content the header's real height), and a word
         // too wide for the room shrinks as the last resort, never under ReadableMinSize, then breaks:
@@ -172,7 +180,7 @@ fun FloatingTop(
                 )
             }
         }
-        Box(Modifier.size(TopActionSize), contentAlignment = Alignment.Center) { trailing?.invoke() }
+        Box(Modifier.size(TopActionSize), contentAlignment = Alignment.Center) { endAction?.invoke() }
     }
 }
 

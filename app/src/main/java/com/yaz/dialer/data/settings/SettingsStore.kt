@@ -5,6 +5,7 @@ import com.yaz.dialer.core.call.ScreeningPrefs
 import com.yaz.dialer.core.common.writeTextAtomically
 import com.yaz.dialer.core.update.UpdateMode
 import com.yaz.dialer.data.contacts.ContactDisplayPreferences
+import com.yaz.dialer.ui.component.OneHandedMode
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,16 +19,6 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** When the caller's name is read out while the phone rings. */
 @Serializable
 enum class AnnounceMode { OFF, HEADPHONES, ALWAYS }
-
-/**
- * The side the thumb's main actions sit on: END for a right hand (the default), START for a left hand. FlorisBoard's
- * one-handed side, as it is; Settings keeps it as [Settings.leftHanded] and [Settings.oneHandedMode] reads it back.
- * https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/ime/onehanded/OneHandedMode.kt#OneHandedMode
- */
-enum class OneHandedMode {
-    START,
-    END;
-}
 
 @Serializable
 data class Settings(

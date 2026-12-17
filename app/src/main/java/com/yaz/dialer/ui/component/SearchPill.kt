@@ -7,6 +7,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,10 +54,36 @@ fun SearchPill(
     val pane: @Composable (@Composable () -> Unit) -> Unit = { inner ->
         if (floating) FloatingPane(shape = CircleShape, modifier = modifier) { inner() } else ZoneSurface(shape = CircleShape, modifier = modifier) { inner() }
     }
+    // Left-handed ([LocalLeftHanded]), the cross is laid before the field, on the thumb's side, and the search glyph
+    // after it, as FlorisBoard's ImeUi lays its panel before or after the keyboard by OneHandedMode.
+    // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+    // not ported: ImeUi's keyboard, IME window and OneHandedPanel's sizes (only its rule: an element laid before or
+    // after the others of its row by OneHandedMode START or END)
+    val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+    val glyph: @Composable RowScope.() -> Unit = {
+        Icon(AppIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+    }
+    val cross: @Composable RowScope.() -> Unit = {
+        AnimatedVisibility(visible = value.isNotEmpty() || onClose != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+            IconButton(onClick = {
+                haptics.tick()
+                if (value.isNotEmpty()) onChange("") else onClose?.invoke()
+            }) {
+                Icon(AppIcons.Close, contentDescription = if (value.isNotEmpty()) "Clear" else "Close search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (value.isEmpty() && onClose == null) Spacer(Modifier.size(48.dp))
+    }
     pane {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 18.dp, end = 4.dp)) {
-            Icon(AppIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(12.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(
+                start = if (oneHandedMode == OneHandedMode.START) 4.dp else 18.dp,
+                end = if (oneHandedMode == OneHandedMode.START) 18.dp else 4.dp
+            )
+        ) {
+            if (oneHandedMode == OneHandedMode.START) cross() else glyph()
+            if (oneHandedMode == OneHandedMode.END) Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
                 BasicTextField(
                     value = value,
@@ -77,15 +104,8 @@ fun SearchPill(
                     }
                 )
             }
-            AnimatedVisibility(visible = value.isNotEmpty() || onClose != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-                IconButton(onClick = {
-                    haptics.tick()
-                    if (value.isNotEmpty()) onChange("") else onClose?.invoke()
-                }) {
-                    Icon(AppIcons.Close, contentDescription = if (value.isNotEmpty()) "Clear" else "Close search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (value.isEmpty() && onClose == null) Spacer(Modifier.size(48.dp))
+            if (oneHandedMode == OneHandedMode.START) Spacer(Modifier.width(12.dp))
+            if (oneHandedMode == OneHandedMode.START) glyph() else cross()
         }
     }
 }

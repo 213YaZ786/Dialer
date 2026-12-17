@@ -25,7 +25,7 @@ import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassGround
 import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule

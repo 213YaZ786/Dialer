@@ -52,6 +52,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -91,7 +92,7 @@ import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassGround
 import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
@@ -1567,6 +1568,33 @@ class ReviewScreenshotTest : ScreenshotBase() {
         settings.update { it.copy(leftHanded = true) }
         prefixes()
         settingsScreen("left_prefixes", "Calls", "Blocked prefixes")
+    }
+
+    // Requests.md point 85, lot B: the kit's components with the setting on. "Clear call history?" side by side, Clear
+    // at the start, then Cancel (ZoneDialog's ZoneDialogButtons); opened as TabsScreenshotTest's recentsClear opens it,
+    // every missed call seen, the list scrolled to its end.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/TabsScreenshotTest.kt#recentsClear
+    @Test
+    fun leftDialog() {
+        settings.update { it.copy(leftHanded = true) }
+        tabs("left_dialog", TopDestination.RECENTS, calls = log.map { it.copy(isNew = false) }) {
+            compose.mainClock.autoAdvance = true
+            compose.onNode(
+                hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+                    hasAnyDescendant(hasText("All")) and hasAnyDescendant(hasText("Missed"))
+            ).performScrollToKey("clear")
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.onAllNodesWithText("Clear call history").onFirst().performClick()
+            frames()
+        }
+    }
+
+    // The main search typed: its cross before the field, the search glyph at its end (SearchPill), as searchFavorites types.
+    @Test
+    fun leftSearch() {
+        settings.update { it.copy(leftHanded = true) }
+        tabs("left_search", TopDestination.FAVORITES) { search("jo") }
     }
 
     // ---- 9. Point 78: why a call failed, the Wi-Fi warnings: `review_<dialog>_phone_<light|dark>` ----

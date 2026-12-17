@@ -38,9 +38,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.ui.component.ZoneSurface
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.component.rememberHaptics
 import kotlin.math.roundToInt
 

@@ -14,21 +14,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.data.settings.ThemeMode
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassGround
 import com.yaz.dialer.ui.glass.rememberGlassLook
 import org.koin.compose.koinInject
-
-/**
- * Settings' Left-handed, read by the screens that put an action on the thumb's side, as FlorisBoard's ImeUi reads its
- * one-handed side (prefs.keyboard.oneHandedMode) where its row is laid out. The layout direction is never touched.
- * https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
- */
-val LocalLeftHanded = staticCompositionLocalOf { false }
 
 /**
  * The frame every window of the app draws in: the user's theme, glass over

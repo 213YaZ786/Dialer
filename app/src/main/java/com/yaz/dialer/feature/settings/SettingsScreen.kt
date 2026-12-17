@@ -85,7 +85,7 @@ import com.yaz.dialer.core.update.Updates
 import com.yaz.dialer.data.contacts.ContactDisplayPreferences.DisplayOrder
 import com.yaz.dialer.data.contacts.ContactDisplayPreferences.SortOrder
 import com.yaz.dialer.data.settings.AnnounceMode
-import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.data.settings.PreferredSimStore
 import com.yaz.dialer.data.settings.PrefixAction
 import kotlinx.coroutines.launch
@@ -116,7 +116,7 @@ import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.protectionColor
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.theme.TEXT_SCALES
 import com.yaz.dialer.ui.theme.textScaleLabel
 import org.koin.androidx.compose.koinViewModel

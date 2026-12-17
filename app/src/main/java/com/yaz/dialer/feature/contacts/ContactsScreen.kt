@@ -62,9 +62,9 @@ import com.yaz.dialer.data.contacts.ContactRow
 import com.yaz.dialer.data.contacts.ContactsCursor
 import com.yaz.dialer.data.contacts.ContactsCursorLoader
 import com.yaz.dialer.data.contacts.PhoneBook
-import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.data.settings.SettingsStore
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar

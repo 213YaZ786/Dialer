@@ -161,9 +161,9 @@ import com.yaz.dialer.ui.glass.glassSource
 import com.yaz.dialer.ui.glass.rememberGlassBackdrop
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
-import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.ui.theme.ColorRoles
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.ui.theme.zone
 import kotlinx.coroutines.delay

@@ -95,8 +95,8 @@ import com.yaz.dialer.data.calllog.CallLogCache
 import com.yaz.dialer.data.contacts.PhoneBook
 import androidx.compose.ui.res.stringResource
 import com.yaz.dialer.data.contacts.PhoneIndex
-import com.yaz.dialer.data.settings.OneHandedMode
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.OneHandedMode
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar

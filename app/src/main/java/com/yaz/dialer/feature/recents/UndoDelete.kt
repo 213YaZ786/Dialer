@@ -27,8 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.data.calllog.CallHistory
-import com.yaz.dialer.data.settings.OneHandedMode
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.OneHandedMode
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.component.FloatingPane
 import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.QuietButton

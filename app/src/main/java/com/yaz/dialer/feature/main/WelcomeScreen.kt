@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.ui.component.PageGutter

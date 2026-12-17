@@ -157,9 +157,9 @@ import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.PhoneEntry
 import com.yaz.dialer.data.calllog.CallHistory
 import com.yaz.dialer.data.contacts.PhoneIndex
-import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.data.settings.SettingsStore
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.core.dial.T9Match
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.ui.theme.customColors

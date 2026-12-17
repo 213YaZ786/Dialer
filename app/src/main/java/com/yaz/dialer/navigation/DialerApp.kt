@@ -95,7 +95,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.yaz.dialer.BuildConfig
-import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.feature.contacts.ContactsScreen
 import com.yaz.dialer.feature.favorites.FavoritesScreen
@@ -139,7 +139,7 @@ import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.LocalGlassBackdrop
 import com.yaz.dialer.ui.glass.glassSource
 import com.yaz.dialer.ui.glass.rememberGlassBackdrop
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import androidx.compose.foundation.layout.BoxScope
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.yaz.dialer.feature.recents.LocalUndoShown

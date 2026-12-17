@@ -439,7 +439,7 @@ class SettingsBothWaysTest : ScreenshotBase() {
                     val glass = LocalGlass.current
                     val body = MaterialTheme.typography.bodyLarge.fontSize
                     val custom = com.yaz.dialer.ui.theme.customColors()
-                    val leftHanded = com.yaz.dialer.ui.theme.LocalLeftHanded.current
+                    val leftHanded = com.yaz.dialer.ui.component.LocalLeftHanded.current
                     SideEffect {
                         seen.scheme = scheme
                         seen.glass = glass
@@ -524,10 +524,10 @@ class SettingsBothWaysTest : ScreenshotBase() {
         assertEquals(false, seen.leftHanded)
         change { it.copy(leftHanded = true) }
         assertEquals(true, seen.leftHanded)
-        assertEquals(com.yaz.dialer.data.settings.OneHandedMode.START, settings.current.oneHandedMode)
+        assertEquals(com.yaz.dialer.ui.component.OneHandedMode.START, settings.current.oneHandedMode)
         change { it.copy(leftHanded = false) }
         assertEquals(false, seen.leftHanded)
-        assertEquals(com.yaz.dialer.data.settings.OneHandedMode.END, settings.current.oneHandedMode)
+        assertEquals(com.yaz.dialer.ui.component.OneHandedMode.END, settings.current.oneHandedMode)
     }
 
     // Every text style grows by the step chosen, and comes back.

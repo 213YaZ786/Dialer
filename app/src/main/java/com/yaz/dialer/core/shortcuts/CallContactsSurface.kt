@@ -12,7 +12,7 @@ import com.yaz.dialer.data.settings.ThemeMode
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
-import com.yaz.dialer.ui.theme.LocalLeftHanded
+import com.yaz.dialer.ui.component.LocalLeftHanded
 import org.koin.compose.koinInject
 
 /**
