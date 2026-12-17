@@ -462,15 +462,15 @@ class ReviewScreenshotTest : ScreenshotBase() {
     )
 
     @Test
-    fun callMute() = callScreen("call_mute", one(joelleActive)) { tapDescribed("Mute") }
+    fun callMute() = callScreen("call_mute", one(joelleActive)) { tapDescribed("Unmuted") }
 
     private val everyRoute = earAndSpeaker + listOf(AudioRoute(AudioRoute.Kind.BLUETOOTH, "Pixel Buds Pro"), AudioRoute(AudioRoute.Kind.WIRED, "Wired headset"))
 
     @Test
-    fun callRoutes() = callScreen("call_routes", one(joelleActive, everyRoute)) { tapDescribed("Audio") }
+    fun callRoutes() = callScreen("call_routes", one(joelleActive, everyRoute)) { tapDescribed("Handset earpiece, is on") }
 
     @Test
-    fun callSpeaker() = callScreen("call_speaker", one(joelleActive)) { tapDescribed("Speaker") }
+    fun callSpeaker() = callScreen("call_speaker", one(joelleActive)) { tapDescribed("Speaker, is Off") }
 
     @Test
     fun callConference() = callScreen(

@@ -226,6 +226,20 @@ fun CallScreen(
     val saved = entry != null && !nameIsNumber(entry.name)
     val poster = entry != null && !call.video && !nameIsNumber(entry.name) && entry.photo != null && posterChosen(entry.look)
 
+    // LineageOS InCallActivity#showDialpadFragment shows and hides one DialpadFragment, which keeps its field's text
+    // between a hide and the next show; the activity saves it (DIALPAD_TEXT from getDtmfText in onSaveInstanceState) and
+    // gives it back (setDtmfText with dtmfTextToPrepopulate). Here the text is held by the screen, above the keypad's
+    // page, saved with it and keyed by the primary call's id: a new primary call, or the call ended and another one
+    // shown, starts empty, as the model's in-call screen made anew for it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#showDialpadFragment
+    // not ported: getDialpadFragmentManager, beginTransaction, commitAllowingStateLoss, executePendingTransactions,
+    // setUserVisibleHint (platform: Compose has no fragment transactions)
+    // not ported: animateShowDialpad, dialpadSlideInAnimation, dialpadSlideOutAnimation (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
+    // not ported: setShouldShowEndCallSpace (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#InCallKeypad)
+    // not ported: onInCallScreenDialpadVisibilityChange (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CallControls)
+    // not ported: ProximitySensor.onDialpadVisible (in app/src/main/java/com/yaz/dialer/feature/call/CallActivity.kt#CallActivity)
+    val dtmfText = rememberSaveable(call.id) { mutableStateOf("") }
+
     // Writing back instead of answering: the replies replace Answer and Decline.
     var replying by remember(call.id) { mutableStateOf(false) }
     val smsBottomSheetShown = replying && call.phase == CallPhase.RINGING
@@ -352,9 +366,19 @@ fun CallScreen(
         if (!call.encrypted && call.phase != CallPhase.ENDED && !compact) {
             NetworkAlertBanner(call, callProtocol(call))
         }
-        // incall_on_hold_banner: the call behind, at the top.
-        state.secondary?.let { other ->
-            OnHoldFragment(other, rowStyle.copy(color = MaterialTheme.colorScheme.onSurface))
+        // incall_on_hold_banner: the call behind, at the top. While the primary call rings this is the model's answer
+        // screen, whose setSecondary is empty: no banner over a call that is still live. On the in-call screen,
+        // InCallFragment#setSecondary puts OnHoldFragment in the banner only when secondaryInfo.shouldShow(), which
+        // CallCardPresenter gives a secondary call that is held, and takes the old banner away otherwise.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#setSecondary
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/InCallFragment.java#setSecondary
+        // not ported: updateButtonStates (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CallControls)
+        // not ported: isAdded, savedSecondaryInfo, getChildFragmentManager, commitNowAllowingStateLoss (platform: Compose has no fragment transactions)
+        // not ported: setCustomAnimations, abc_slide_in_top, abc_slide_out_top (platform: Compose has no fragment transactions)
+        // not ported: LogUtil (platform: the app logs nothing of a call)
+        val secondaryInfo = state.secondary.takeIf { call.phase != CallPhase.RINGING }
+        if (secondaryInfo != null && secondaryInfo.phase == CallPhase.HOLDING) {
+            OnHoldFragment(secondaryInfo, rowStyle.copy(color = MaterialTheme.colorScheme.onSurface))
         }
         if (compact || (call.video && call.phase == CallPhase.ACTIVE)) {
             Column(Modifier.padding(horizontal = IncallWindowMarginHorizontal), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -470,6 +494,8 @@ fun CallScreen(
                     Panel.SIM -> SimChooser(call, actions)
                     Panel.KEYPAD -> InCallKeypad(
                         presenter = dialpadPresenter,
+                        getDtmfText = { dtmfText.value },
+                        setDtmfText = { dtmfText.value = it },
                         onHide = { onKeypad(false) }
                     )
                     Panel.CONTROLS -> CallControls(
@@ -1442,7 +1468,8 @@ private fun Participants(people: List<Participant>, onSplit: (Int) -> Unit, onHa
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/hold/res/layout/incall_on_hold_banner.xml
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#OtherCall
  * not ported: OtherCall (its card, Merge and Switch: the banner has no zone, the grid holds Merge and Swap)
- * not ported: onCreateView (the fragment's inflation: OnHoldFragment below composes the banner)
+ * Shown only for a held secondary on the in-call screen (CallScreen's InCallFragment#setSecondary).
+ * not ported: inflate, findViewById (platform: Compose has no inflated layouts)
  * not ported: newInstance, getParcelable (the composable takes the call)
  * not ported: OnAttachStateChangeListener, onViewAttachedToWindow, onViewDetachedFromWindow, setPadTopInset, applyInset (CallScreen pads the status bar above it)
  * not ported: singleLine, ellipsize (the name whole, WholeText, ui-rules 7)
@@ -1613,13 +1640,16 @@ class DialpadPresenter(private val callList: CallStore) : InCallStateListener {
  * not ported: setOnLongClickListener, onLongClick, updateMenuOverflowButton, digitsFilled, digitsWidget (the dialpad's own)
  * not ported: animateShowDialpad, DialpadSlidingLinearLayout, getYFraction, setYFraction, getTranslationY, setTranslationY (the panel's fade through shows the keypad)
  * not ported: createPresenter, getPresenter, getUi, DialpadPresenter, onDestroyView (CallScreen keeps the presenter; onDispose lets it go)
- * not ported: getDtmfText, setDtmfText, dtmfText (the field's text is the rememberSaveable state)
+ * The field's text is held above the keypad's page, as the model keeps it across a hide: CallScreen's [dtmfText] read
+ * through [getDtmfText], written through [setDtmfText] (DialpadFragment#getDtmfText and #setDtmfText).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#getDtmfText
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#setDtmfText
+ * not ported: createTtsSpannable (platform: the field reads digits, no spoken spans)
  * not ported: onDialerKeyDown, onDialerKeyUp (the activity's keys reach the same DtmfKeyListener's presenter)
  * not ported: getActivity, TODO, Log, LogUtil (the app logs nothing of a call)
  */
 @Composable
-private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit) {
-    var typed by rememberSaveable { mutableStateOf("") }
+private fun InCallKeypad(presenter: DialpadPresenter, getDtmfText: () -> String, setDtmfText: (String) -> Unit, onHide: () -> Unit) {
     var sending by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val dtmfSequence = remember(presenter) {
         DtmfSequence(
@@ -1634,7 +1664,7 @@ private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit) {
     DisposableEffect(presenter) {
         val dialpadUi = object : DialpadPresenter.DialpadUi {
             override fun appendDigitsToField(digit: Char) {
-                typed += digit
+                setDtmfText(getDtmfText() + digit)
             }
         }
         presenter.onUiReady(dialpadUi)
@@ -1692,8 +1722,9 @@ private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = LocalMinimumInteractiveComponentSize.current),
                 update = { view ->
                     view.setTextColor(digitsTextColor.toArgb())
-                    if (view.text.toString() != typed) {
-                        view.setText(typed)
+                    val dtmfText = getDtmfText()
+                    if (view.text.toString() != dtmfText) {
+                        view.setText(dtmfText)
                         view.setSelection(view.text.length)
                     }
                 }

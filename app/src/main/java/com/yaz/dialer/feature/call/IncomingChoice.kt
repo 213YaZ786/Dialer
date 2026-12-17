@@ -91,7 +91,9 @@ fun IncomingChoice(
     val declineSwell = remember { Animatable(1f) }
     val answerFade = remember { Animatable(1f) }
     val declineFade = remember { Animatable(1f) }
-    var chosen by remember { mutableStateOf<Boolean?>(null) }
+    // AnswerFragment's buttonAcceptClicked and buttonRejectClicked, false when the screen is made (its onCreateView).
+    var buttonAcceptClicked by remember { mutableStateOf(false) }
+    var buttonRejectClicked by remember { mutableStateOf(false) }
     var answerAt by remember { mutableStateOf(Offset.Zero) }
     var declineAt by remember { mutableStateOf(Offset.Zero) }
 
@@ -105,9 +107,9 @@ fun IncomingChoice(
     )
     val motionScheme = MaterialTheme.motionScheme
 
-    fun choose(answer: Boolean, answerVideoAsAudio: Boolean = false) {
-        if (chosen != null) return
-        chosen = answer
+    // The motion that goes beside the choice, never before it: the chosen button swells and lets its wave go, the
+    // other one melts away. The call is answered or rejected in the tap itself (acceptCallByUser, rejectCall below).
+    fun choose(answer: Boolean) {
         haptics.done()
         onWave(GlassWave(if (answer) custom.answerFill.accent else custom.hangUpFill.accent, if (answer) answerAt else declineAt))
         scope.launch {
@@ -116,18 +118,44 @@ fun IncomingChoice(
             launch { other.animateTo(0f, motionScheme.fastEffectsSpec()) }
             val swell = if (answer) answerSwell else declineSwell
             swell.animateTo(1.16f, motionScheme.fastSpatialSpec())
-            if (answer) onAnswer(answerVideoAsAudio) else onDecline()
             swell.animateTo(1f, motionScheme.defaultSpatialSpec())
         }
     }
 
-    // LineageOS InCallUI's AnswerFragment#acceptCallByUser (Apache-2.0): the call accepted once, as audio or as it was
-    // offered; its buttonAcceptClicked is choose's [chosen], its answerScreenDelegate.onAnswer(answerVideoAsAudio) this
-    // screen's onAnswer. Its LogUtil line is left out: the app logs nothing of a call.
+    // LineageOS InCallUI's AnswerFragment#acceptCallByUser (Apache-2.0): the call accepted once, in the tap, as audio or
+    // as it was offered: answerScreenDelegate.onAnswer(answerVideoAsAudio) is this screen's onAnswer, then
+    // buttonAcceptClicked; the swell plays beside it (choose).
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#acceptCallByUser
+    // not ported: LogUtil (platform: the app logs nothing of a call)
     fun acceptCallByUser(answerVideoAsAudio: Boolean) {
-        if (chosen == null) {
-            choose(answer = true, answerVideoAsAudio = answerVideoAsAudio)
+        if (!buttonAcceptClicked) {
+            onAnswer(answerVideoAsAudio)
+            buttonAcceptClicked = true
+            choose(answer = true)
+        }
+    }
+
+    // AnswerFragment#rejectCall: the call rejected once, in the tap (answerScreenDelegate.onReject is onDecline).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#rejectCall
+    // not ported: getContext, LogUtil (platform: the app logs nothing of a call)
+    fun rejectCall() {
+        if (!buttonRejectClicked) {
+            buttonRejectClicked = true
+            onDecline()
+            choose(answer = false)
+        }
+    }
+
+    // AnswerFragment#performAnswerAndRelease: its button leaves (restoreAnswerAndReleaseButtonAnimation, here the row's
+    // melt in choose), answerScreenDelegate.onAnswerAndReleaseCall is onEndAndAnswer, then buttonAcceptClicked; guarded
+    // by buttonAcceptClicked as acceptCallByUser, so a second tap calls nothing.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#performAnswerAndRelease
+    // not ported: affordanceHolderLayout.reset, secondaryButton.animate (platform: no swipe affordance layout here)
+    fun performAnswerAndRelease(onAnswerAndReleaseCall: () -> Unit) {
+        if (!buttonAcceptClicked) {
+            choose(answer = true)
+            onAnswerAndReleaseCall()
+            buttonAcceptClicked = true
         }
     }
 
@@ -157,13 +185,8 @@ fun IncomingChoice(
         }
         if (onEndAndAnswer != null) {
             // With a call going on, Answer holds it; this ends it instead.
-            CallControl(AppIcons.CallEnd, "End & answer", on = false, order = 2, onClick = {
-                if (chosen == null) {
-                    chosen = true
-                    onWave(GlassWave(custom.answerFill.accent, answerAt))
-                    onEndAndAnswer()
-                }
-            })
+            // ANSWER_AND_RELEASE's performAction.
+            CallControl(AppIcons.CallEnd, "End & answer", on = false, order = 2, onClick = { performAnswerAndRelease(onEndAndAnswer) })
         }
         if (onSilence != null) {
             CallControl(
@@ -201,6 +224,8 @@ fun IncomingChoice(
             swell = answerSwell.value * (1f + 0.04f * breath),
             fade = answerFade.value,
             onCenter = { answerAt = it },
+            // Gone with its melt once the call is rejected: the model's answer method takes one choice.
+            enabled = !buttonRejectClicked,
             onClick = { acceptCallByUser(false /* answerVideoAsAudio */) }
         )
         if (oneHandedMode == OneHandedMode.START) {
@@ -215,7 +240,8 @@ fun IncomingChoice(
             swell = declineSwell.value,
             fade = declineFade.value,
             onCenter = { declineAt = it },
-            onClick = { choose(false) }
+            enabled = !buttonAcceptClicked,
+            onClick = { rejectCall() }
         )
         if (oneHandedMode == OneHandedMode.END) {
             AnswerButton()
@@ -245,6 +271,7 @@ fun GlassCallButton(
     fade: Float = 1f,
     onCenter: ((Offset) -> Unit)? = null,
     labelShown: Boolean = true,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val glass = LocalGlass.current
@@ -275,7 +302,7 @@ fun GlassCallButton(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = (if (tinted != null) base.glassZone(CircleShape, tinted, lens = 1.6f) else base.background(color))
-                    .clickable(interactionSource = press, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
+                    .clickable(interactionSource = press, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
             ) {
                 Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(size * 0.4f))
             }

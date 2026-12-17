@@ -106,7 +106,17 @@ class CallNotifier(private val context: Context, private val buildAndSendNotific
                         // Answering opens the call screen too, which also
                         // closes the shade the notification was in.
                         screen(ANSWER_REQUEST, CallActivity.EXTRA_ANSWER, call.id)
-                    )
+                    ).apply {
+                        // LineageOS's createIncomingCallNotification: a ringing video call gets addVideoCallAction (its
+                        // answer as video, the camera icon and "Video" text) where a voice call gets addAnswerAction.
+                        // CallStyle draws Answer itself: setIsVideo(true) makes it the video answer, and the answer
+                        // intent answers the call as offered (CallStore.answer's videoState).
+                        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/StatusBarNotifier.java#addVideoCallAction
+                        // not ported: createNotificationPendingIntent, ACTION_ANSWER_VIDEO_INCOMING_CALL (in app/src/main/java/com/yaz/dialer/core/call/CallNotifier.kt#screen)
+                        // not ported: Notification.Action.Builder, quantum_ic_videocam_vd_white_24, getActionText, notification_action_answer_video (platform: CallStyle draws its own answer)
+                        // not ported: LogUtil (platform: the app logs nothing of a call)
+                        if (call.video) setIsVideo(true)
+                    }
                 )
                 .setContentText(getContentString(call))
                 .apply { if (!screenShown) setFullScreenIntent(open, true) }

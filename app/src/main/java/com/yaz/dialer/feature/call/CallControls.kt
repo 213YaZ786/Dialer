@@ -30,7 +30,13 @@ import com.yaz.dialer.ui.component.DropdownMenuGroup
 import com.yaz.dialer.ui.component.DropdownMenuItemContent
 import com.yaz.dialer.ui.component.GlassMenu
 import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
-import com.yaz.dialer.ui.component.TileLabel
+import com.yaz.dialer.ui.component.ReadableMinSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
@@ -112,7 +118,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -143,11 +148,65 @@ private class CallButton(
     val label: String,
     val on: Boolean,
     val enabled: Boolean,
+    // The button's content description, as its controller sets it (ButtonController's checkedDescription and
+    // uncheckedDescription, the label when it gives none).
+    val description: String = label,
     val motion: ControlMotion = ControlMotion.NONE,
     val onLongPress: (() -> Unit)? = null,
     val extra: @Composable () -> Unit = {},
     val onClick: () -> Unit
 )
+
+/**
+ * Info about how a "Speaker" button should be displayed, LineageOS's SpeakerButtonInfo (Apache-2.0), read from the
+ * call's routes: with Bluetooth among them the button is checked and names the route in use (the device's name when
+ * known), else it is the speaker's, checked when the speaker is on.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/speakerbuttonlogic/SpeakerButtonInfo.java#SpeakerButtonInfo
+ * not ported: IconSize, SIZE_24_DP, SIZE_36_DP (platform: one vector icon scales)
+ * not ported: BluetoothUtil.getAliasName (in app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#AudioRoute)
+ */
+private class SpeakerButtonInfo(audioState: CallsState) {
+    val icon: ImageVector
+    val contentDescription: String
+    val label: String
+    val nonBluetoothMode: Boolean
+    val isChecked: Boolean
+    var deviceName: String? = null
+
+    init {
+        val route = audioState.route?.kind
+        if (audioState.routes.any { it.kind == AudioRoute.Kind.BLUETOOTH }) {
+            nonBluetoothMode = false
+            isChecked = true
+
+            if (route == AudioRoute.Kind.BLUETOOTH) {
+                icon = AppIcons.Bluetooth
+                contentDescription = "Bluetooth"
+                label = "Bluetooth"
+                deviceName = audioState.route.label
+            } else if (route == AudioRoute.Kind.SPEAKER) {
+                icon = AppIcons.Speaker
+                contentDescription = "Speaker"
+                label = "Speaker"
+            } else if (route == AudioRoute.Kind.WIRED) {
+                icon = AppIcons.Headset
+                contentDescription = "Wired headset"
+                label = "Wired headset"
+            } else {
+                // quantum_ic_phone_in_talk: the handset
+                icon = AppIcons.Call
+                contentDescription = "Handset earpiece"
+                label = "Phone"
+            }
+        } else {
+            nonBluetoothMode = true
+            isChecked = route == AudioRoute.Kind.SPEAKER
+            label = "Speaker"
+            icon = AppIcons.Speaker
+            contentDescription = "Speaker"
+        }
+    }
+}
 
 /**
  * The controls of a call, LineageOS InCallUI's button grid (Apache-2.0, The Android Open Source Project): three
@@ -186,9 +245,6 @@ fun CallControls(
 ) {
     var routes by rememberSaveable { mutableStateOf(false) }
     var more by rememberSaveable { mutableStateOf(false) }
-    // Only the earpiece and the speaker: one tap switches. Anything more,
-    // a Bluetooth device or a headset, and the tap offers the choice.
-    val choice = state.routes.any { it.kind == AudioRoute.Kind.BLUETOOTH || it.kind == AudioRoute.Kind.WIRED }
     val route = state.route
     val held = call.phase == CallPhase.HOLDING
     val camera by actions.camera.collectAsState()
@@ -209,25 +265,42 @@ fun CallControls(
     // The buttons and their rules, as they were (moved from this CallControls):
     // https://github.com/213YaZ786/Dialer/blob/main/app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CallControls
     val buttons = linkedMapOf<Int, CallButton>()
+    // LineageOS's MuteButtonController (a SimpleCheckableButtonController): one label and one icon in both states, the
+    // checked and unchecked words only in the content description (CheckableButtonController's setButton and
+    // onCheckedChanged); its doCheckedChanged is delegate.muteClicked(isChecked).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/ButtonController.java#MuteButtonController
+    // not ported: isEnabled, setEnabled, isAllowed, setAllowed, setChecked, getInCallButtonId, setButton, resetButton (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#updateButtonStates)
+    // not ported: setShouldShowMoreIndicator (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CheckableLabeledButton)
+    val isChecked = state.muted
+    val checkedDescription = "Muted"
+    val uncheckedDescription = "Unmuted"
     buttons[InCallButtonIds.BUTTON_MUTE] = CallButton(
-        icon = if (state.muted) AppIcons.MicOff else AppIcons.Mic,
-        label = if (state.muted) "Unmute" else "Mute",
-        on = state.muted,
-        enabled = call.canMute
-    ) { actions.mute(!state.muted) }
+        icon = AppIcons.MicOff,
+        label = "Mute",
+        on = isChecked,
+        enabled = call.canMute,
+        description = if (isChecked) checkedDescription else uncheckedDescription
+    ) { actions.mute(!isChecked) }
     // Tones mean nothing on an encrypted line: no keypad there.
     buttons[InCallButtonIds.BUTTON_DIALPAD] = CallButton(AppIcons.Dialpad, "Keypad", on = false, enabled = !call.encrypted && !call.video, onClick = onKeypad)
-    // Sound: a tap switches between the ear and the speaker; with a headset or Bluetooth device about, or held,
-    // it offers them all.
+    // SpeakerButtonController's setAudioState and setButton: the info's label and icon (the device's name for its label
+    // when known), the content description with ", is on" or ", is Off" (isOffContentDescription only in
+    // nonBluetoothMode and unchecked); a click is onCheckedChanged's toggleSpeakerphone in nonBluetoothMode, else
+    // onClick's showAudioRouteSelector. Held, the routes in every mode (the app's long press).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/ButtonController.java#SpeakerButtonController
+    // not ported: isEnabled, setEnabled, isAllowed, setAllowed, setChecked, getInCallButtonId (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#updateButtonStates)
+    // not ported: setShouldShowMoreIndicator (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CheckableLabeledButton)
+    val info = SpeakerButtonInfo(state)
+    val nonBluetoothMode = info.nonBluetoothMode
+    val contentDescription = info.contentDescription
+    val isOnContentDescription = contentDescription + ", is on"
+    val isOffContentDescription = contentDescription + ", is Off"
     buttons[InCallButtonIds.BUTTON_AUDIO] = CallButton(
-        icon = routeIcon(route?.kind),
-        label = when {
-            route == null -> "Speaker"
-            route.kind == AudioRoute.Kind.EARPIECE -> if (choice) "Audio" else "Speaker"
-            else -> route.label
-        },
-        on = route != null && route.kind != AudioRoute.Kind.EARPIECE,
+        icon = info.icon,
+        label = info.deviceName?.takeIf { it.isNotEmpty() } ?: info.label,
+        on = info.isChecked,
         enabled = true,
+        description = if (nonBluetoothMode && !info.isChecked) isOffContentDescription else isOnContentDescription,
         motion = if (route?.kind == AudioRoute.Kind.SPEAKER) ControlMotion.WAVES else ControlMotion.NONE,
         onLongPress = { routes = true },
         extra = {
@@ -237,11 +310,19 @@ fun CallControls(
             }, onDismissRequest = { routes = false })
         }
     ) {
-        if (choice) {
-            routes = true
+        if (nonBluetoothMode) {
+            // CallButtonPresenter#toggleSpeakerphone: ROUTE_SPEAKER, or ROUTE_WIRED_OR_EARPIECE when on the speaker.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallButtonPresenter.java#toggleSpeakerphone
+            // not ported: inCallButtonUi.setAudioState, LogUtil (platform: the app logs nothing of a call)
+            val newRoute = if (route?.kind == AudioRoute.Kind.SPEAKER) {
+                state.routes.firstOrNull { it.kind == AudioRoute.Kind.WIRED } ?: state.routes.firstOrNull { it.kind == AudioRoute.Kind.EARPIECE }
+            } else {
+                state.routes.firstOrNull { it.kind == AudioRoute.Kind.SPEAKER }
+            }
+            newRoute?.let(actions::route)
         } else {
-            val target = if (route?.kind == AudioRoute.Kind.SPEAKER) AudioRoute.Kind.EARPIECE else AudioRoute.Kind.SPEAKER
-            state.routes.firstOrNull { it.kind == target }?.let(actions::route)
+            // delegate.showAudioRouteSelector()
+            routes = true
         }
     }
     if (!call.video) {
@@ -262,11 +343,16 @@ fun CallControls(
             onClick = onAddCall
         )
         if (showHold) {
+            // HoldButtonController: incall_label_hold and quantum_ic_pause in both states, checkedContentDescription
+            // incall_content_description_unhold, uncheckedContentDescription incall_content_description_hold; its
+            // doCheckedChanged is delegate.holdClicked(isChecked).
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/ButtonController.java#HoldButtonController
             buttons[InCallButtonIds.BUTTON_HOLD] = CallButton(
-                icon = if (held) AppIcons.Play else AppIcons.Hold,
-                label = if (held) "Resume" else "Hold",
+                icon = AppIcons.Hold,
+                label = "Hold",
                 on = held,
-                enabled = true
+                enabled = true,
+                description = if (held) "Resume call" else "Hold call"
             ) { actions.hold(call.id, !held) }
         }
         if (showSwap) {
@@ -436,8 +522,19 @@ private const val INCALL_NUM_ROWS = 2
  * not ported: onRestoreInstanceState, onSaveInstanceState, SavedState (the state lives in CallStore)
  * not ported: createFromParcel, newArray, describeContents, writeToParcel (SavedState's Parcelable: no saved state)
  * not ported: setElevation, incall_button_elevation (0 dp), setStateListAnimator (the press is the expressive spring)
- * not ported: setMaxEms, setEllipsize (the label stays whole: its own width, centred)
+ * CheckableLabeledButton#init: the whole view, icon and label, is focusable and clickable (setFocusable, setClickable),
+ * its icon view and label following its state (setDuplicateParentStateEnabled), so the cell is one click target and one
+ * node for TalkBack, described as its controller says (setContentDescription: the checked or unchecked words); the
+ * press is drawn on the round icon view. The label one line (setSingleLine) in one weight whatever the state, the
+ * shrinking of the app's single labels before its ellipsis (setEllipsize END), so the cells keep one height.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#init
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#AutoSizeStepBased
+ * not ported: obtainStyledAttributes, incall_icon, incall_labelText, android_enabled (a CallButton gives icon, label, enabled)
+ * not ported: Widget_Material_Button_Colored, incall_button_icon, setImageTintMode, setImageTintList, incall_button_background (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#tonalGlassBody)
+ * not ported: setMaxEms (platform: Compose has no ems)
+ * not ported: setOutlineProvider (platform: no elevation outline drawn)
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int) {
     val haptics = rememberHaptics()
@@ -472,8 +569,38 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
     val shape = shapeForInteraction(button.on, shapes, press)
 
     Appear(order) {
-        // incall_button_padding on each side.
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(4.dp)) {
+        // init: setFocusable(true), setClickable(true), setEnabled(enabled) on the whole LinearLayout (layout_width 0dp
+        // with layout_columnWeight 1: the cell's width), setContentDescription from its controller; then
+        // setPadding(paddingSize) inside it, incall_button_padding on each side.
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    interactionSource = press,
+                    indication = null,
+                    enabled = button.enabled,
+                    role = Role.Button,
+                    onClickLabel = button.label,
+                    onLongClick = button.onLongPress?.let { long ->
+                        {
+                            haptics.firm()
+                            long()
+                        }
+                    },
+                    onClick = {
+                        if (button.motion == ControlMotion.TURN) {
+                            haptics.tick()
+                            turns++
+                        } else {
+                            haptics.toggle(!button.on)
+                        }
+                        button.onClick()
+                    }
+                )
+                .semantics { contentDescription = button.description }
+                .padding(4.dp)
+        ) {
             Box(
                 modifier = Modifier
                     .size(iconSize)
@@ -483,29 +610,12 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                     }
                     .then(if (button.motion == ControlMotion.WAVES && button.on) Modifier.soundWaves(accent, shape) else Modifier)
             ) {
+                // iconView: setDuplicateParentStateEnabled(true), its press and checked state the button's.
                 IconToggleButtonImpl(
-                    checked = button.on,
-                    onCheckedChange = {
-                        if (button.motion == ControlMotion.TURN) {
-                            haptics.tick()
-                            turns++
-                        } else {
-                            haptics.toggle(it)
-                        }
-                        button.onClick()
-                    },
                     shape = shape,
                     colors = colors,
                     modifier = Modifier.size(iconSize),
-                    enabled = button.enabled,
-                    interactionSource = press,
-                    onLongClick = button.onLongPress?.let { long ->
-                        {
-                            haptics.firm()
-                            long()
-                        }
-                    },
-                    label = button.label
+                    enabled = button.enabled
                 ) {
                     // The checked wash: the container's own outline growing from its centre (Outline.kt's drawOutline).
                     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-graphics/src/commonMain/kotlin/androidx/compose/ui/graphics/Outline.kt#drawOutline
@@ -531,9 +641,10 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                         },
                         label = "icon"
                     ) { shown ->
+                        // The image says nothing of its own: the button's content description speaks for the cell.
                         Icon(
                             shown,
-                            contentDescription = button.label,
+                            contentDescription = null,
                             tint = lerpColor(colors.contentColor(button.enabled, checked = false), colors.contentColor(button.enabled, checked = true), fill),
                             modifier = Modifier.size(imageSize).graphicsLayer { rotationZ = turn.value }
                         )
@@ -557,12 +668,17 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                 contentAlignment = Alignment.TopCenter,
                 label = "label"
             ) { text ->
-                // The label's single line (setSingleLine) at the suite's 14 sp floor: the kit's TileLabel, which shrinks a
-                // word wider than its cell last; one line, centred.
-                TileLabel(
+                // labelView: Dialer.Incall.TextAppearance.Label in both states (setDuplicateParentStateEnabled changes no
+                // weight), setSingleLine, setGravity(CENTER), setEllipsize(END); before the ellipsis it shrinks as the
+                // app's single line labels do (ZoneDialog's field label), never under the suite's 14 sp floor.
+                val labelStyle = MaterialTheme.typography.labelMedium
+                val labelSize = if (labelStyle.fontSize > ReadableMinSize) labelStyle.fontSize else ReadableMinSize
+                BasicText(
                     text,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (button.on) FontWeight.SemiBold else FontWeight.Normal),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
+                    style = labelStyle.copy(color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha), textAlign = TextAlign.Center),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = labelSize, stepSize = 0.5.sp)
                 )
             }
         }
@@ -688,39 +804,23 @@ private val IconToggleButtonShapes.isStatic: Boolean
  * (not ported: the overloads without [shapes]; the minimum 48 dp touch target, the buttons are 48 or 64 dp.)
  * not ported: IconToggleButton's own body, shapeForInteraction called inside it (requests.md point 88: its caller
  * resolves the shape once, so the waves and the wash draw the container's own outline), the Impl called directly
+ * not ported: toggleable, onCheckedChange, interactionSource (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CheckableLabeledButton:
+ * the round icon view follows its parent's state, setDuplicateParentStateEnabled, the whole button takes the click)
  *
- * @param checked whether this button is toggled on or off
- * @param onCheckedChange called when this icon button is clicked
- * @param shape the shape the container is drawn with at this moment (shapeForInteraction)
  * @param enabled controls the enabled state of this icon button
- * @param interactionSource an optional hoisted source for observing the interactions of this icon button
+ * @param shape the shape the container is drawn with at this moment (shapeForInteraction)
  * @param content the content of this icon button, typically an Icon
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun IconToggleButtonImpl(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     colors: IconToggleButtonColors,
-    interactionSource: MutableInteractionSource? = null,
     shape: Shape,
-    onLongClick: (() -> Unit)? = null,
-    label: String,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
-        modifier = modifier.clip(shape).then(tonalGlassBody(shape, colors, enabled))
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClickLabel = label,
-                onLongClick = onLongClick,
-                onClick = { onCheckedChange(!checked) }
-            ),
+        modifier = modifier.clip(shape).then(tonalGlassBody(shape, colors, enabled)),
         contentAlignment = Alignment.Center,
         content = content
     )
@@ -1001,8 +1101,38 @@ fun CallControl(
     val alpha = if (enabled) 1f else 0.38f
 
     Appear(order) {
-        // At least the drop and a margin wide, never a fixed width around words: the label wraps in the room it is given.
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = iconSize + if (labelShown) 16.dp else 0.dp)) {
+        // At least the drop and a margin wide, never a fixed width around words. CheckableLabeledButton#init: the whole
+        // control, drop, gap and label, is the click target (setFocusable, setClickable), the drop following its press
+        // (setDuplicateParentStateEnabled); one node for TalkBack, its label its name.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#init
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .widthIn(min = iconSize + if (labelShown) 16.dp else 0.dp)
+                .combinedClickable(
+                    interactionSource = press,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClickLabel = label,
+                    onLongClick = onLongPress?.let { long ->
+                        {
+                            haptics.firm()
+                            long()
+                        }
+                    },
+                    onClick = {
+                        if (motion == ControlMotion.TURN) {
+                            haptics.tick()
+                            turns++
+                        } else {
+                            haptics.toggle(!on)
+                        }
+                        onClick()
+                    }
+                )
+                .semantics { contentDescription = label }
+        ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1018,28 +1148,6 @@ fun CallControl(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.size(iconSize).clip(CircleShape).then(tonalGlassBody(CircleShape, colors, enabled))
-                        .combinedClickable(
-                            interactionSource = press,
-                            indication = null,
-                            enabled = enabled,
-                            role = Role.Button,
-                            onClickLabel = label,
-                            onLongClick = onLongPress?.let { long ->
-                                {
-                                    haptics.firm()
-                                    long()
-                                }
-                            },
-                            onClick = {
-                                if (motion == ControlMotion.TURN) {
-                                    haptics.tick()
-                                    turns++
-                                } else {
-                                    haptics.toggle(!on)
-                                }
-                                onClick()
-                            }
-                        )
                 ) {
                     // Light spreading from the centre, under the icon (iOS's chosen control), in the checked roles.
                     val wash = colors.containerColor(enabled, checked = true)
@@ -1064,7 +1172,7 @@ fun CallControl(
                     ) { shown ->
                         Icon(
                             shown,
-                            contentDescription = label,
+                            contentDescription = null,
                             tint = lerpColor(colors.contentColor(enabled, checked = false), colors.contentColor(enabled, checked = true), fill),
                             modifier = Modifier.size(imageSize).graphicsLayer { rotationZ = turn.value }
                         )
@@ -1088,12 +1196,16 @@ fun CallControl(
                     contentAlignment = Alignment.TopCenter,
                     label = "label"
                 ) { text ->
-                    // labelMedium (14 sp) in every case, never smaller, never cut: lines break between words, centred,
-                    // as many as the words need (the kit's TileLabel, in the width its row gives it).
-                    TileLabel(
+                    // labelView as CheckableLabeledButton's: one weight in both states, setSingleLine, centred, shrinking
+                    // as the app's single line labels do before setEllipsize(END), never under the 14 sp floor.
+                    val labelStyle = MaterialTheme.typography.labelMedium
+                    val labelSize = if (labelStyle.fontSize > ReadableMinSize) labelStyle.fontSize else ReadableMinSize
+                    BasicText(
                         text,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
+                        style = labelStyle.copy(color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha), textAlign = TextAlign.Center),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = labelSize, stepSize = 0.5.sp)
                     )
                 }
             }

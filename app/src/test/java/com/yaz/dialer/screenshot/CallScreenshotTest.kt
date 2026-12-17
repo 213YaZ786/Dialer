@@ -390,7 +390,7 @@ class CallScreenshotTest : ScreenshotBase() {
         compose.mainClock.advanceTimeBy(500L)
         Thread.sleep(1000)
         frames()
-        compose.onNodeWithContentDescription("Mute").assertExists()
+        compose.onNodeWithContentDescription("Unmuted").assertExists()
         keypad = true
         // The frame that composes the keys (AnimatedContent composes the new panel at once), then the next one, where
         // the transition takes its start time: from there the clock is the swap's own.
@@ -405,7 +405,7 @@ class CallScreenshotTest : ScreenshotBase() {
             )
         )
         compose.onNodeWithContentDescription("Hide").assertExists()
-        compose.onAllNodesWithContentDescription("Mute").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Unmuted").assertCountEquals(0)
     }
 
     /**
