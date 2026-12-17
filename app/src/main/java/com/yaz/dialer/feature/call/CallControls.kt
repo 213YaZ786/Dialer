@@ -408,7 +408,9 @@ fun CallControls(
         extra = { MoreMenu(expanded = more, groups = listOf(chosenRest, videoButtons), onDismissRequest = { more = false }) }
     ) { more = true }
     val buttonsPlaced = buttonsToPlace.mapNotNull { buttons[it] } + if (needsMore) listOf(moreButton) else emptyList()
-    IncallButtonGrid(buttonsPlaced)
+    // Each placed button's InCallButtonIds, More after the last id (BUTTON_COUNT): the grid keys its cells by them.
+    val buttonIds = buttonsToPlace.filter { it in buttons } + if (needsMore) listOf(InCallButtonIds.BUTTON_COUNT) else emptyList()
+    IncallButtonGrid(buttonsPlaced, buttonIds)
 }
 
 /**
@@ -459,7 +461,7 @@ private fun updateButtonStates(buttonControllers: Map<Int, CallButton>, buttonCh
  * not ported: BalancedFlow (the row of pills: the grid's cells are of equal weight)
  */
 @Composable
-private fun IncallButtonGrid(buttons: List<CallButton>) {
+private fun IncallButtonGrid(buttons: List<CallButton>, buttonIds: List<Int>) {
     val configuration = LocalConfiguration.current
     val large = configuration.screenWidthDp >= 260 && configuration.screenHeightDp >= 580
     val incallLabeledButtonSize = if (large) 64.dp else 48.dp
@@ -485,7 +487,11 @@ private fun IncallButtonGrid(buttons: List<CallButton>) {
                 for (column in columns) {
                     val order = row * BUTTONS_PER_ROW + column
                     Box(Modifier.weight(1f).heightIn(min = toolsButtonHeight), contentAlignment = Alignment.TopCenter) {
-                        buttons.getOrNull(order)?.let { button -> CheckableLabeledButton(button, incallLabeledButtonSize, order) }
+                        // Keyed by the button's id, as each model CheckableLabeledButton keeps its own iconResource:
+                        // a cell given another button makes it anew, never with the old one's state.
+                        buttons.getOrNull(order)?.let { button ->
+                            key(buttonIds[order]) { CheckableLabeledButton(button, incallLabeledButtonSize, order) }
+                        }
                     }
                 }
             }
@@ -513,7 +519,7 @@ private const val INCALL_NUM_ROWS = 2
  * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
  * not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt; its specs read through MaterialTheme.motionScheme)
  * not ported: refreshDrawableState's DISABLED_STATE_OPACITY (Material's disabled roles and the label's 38 % instead)
- * not ported: setCheckedColor, getIconDrawable, setIconDrawable, setLabelText (a CallButton gives icon, label, colours)
+ * not ported: setCheckedColor, getIconDrawable, setLabelText (a CallButton gives icon, label, colours)
  * not ported: setShouldShowMoreIndicator, backgroundMore (More opens its own menu, no arrow drawn)
  * not ported: isChecked, setChecked, toggle, performSetChecked, userRequestedSetChecked, broadcasting (the checked
  * state is the call's, from CallsState; the tap hands the request to the CallButton)
@@ -544,10 +550,15 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
     val pressed by press.collectIsPressedAsState()
     val sink by animateFloatAsState(if (pressed) 0.92f else 1f, motionScheme.fastSpatialSpec(), label = "sink")
     val fill by animateFloatAsState(if (button.on) 1f else 0f, motionScheme.defaultSpatialSpec(), label = "fill")
+    // The model's iconView is never left turned (setIconDrawable only swaps the drawing it holds): the tap's motion is a
+    // whole turn, so the icon always comes to rest upright; the turn belongs to the button (IncallButtonGrid keys each
+    // cell by the button's id), never handed to the next button of its cell.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#setIconDrawable
+    // not ported: setImageResource, iconResource (platform: Compose draws the ImageVector it is given)
     val turn = remember { Animatable(0f) }
     var turns by remember { mutableStateOf(0) }
     val turnSpec = motionScheme.defaultSpatialSpec<Float>()
-    LaunchedEffect(turns) { if (turns > 0) turn.animateTo(turns * 90f, turnSpec) }
+    LaunchedEffect(turns) { if (turns > 0) turn.animateTo(turns * 360f, turnSpec) }
     val alpha = if (button.enabled) 1f else 0.38f
     val shapes = remember {
         IconToggleButtonShapes(
@@ -1038,14 +1049,22 @@ internal fun EndCallButton(
 
 /**
  * Rises into place, a little after the controls before it: a move and a scale, the expressive scheme's default spatial
- * spring ([modifier] is the place its parent gives it, a tile's in the pills' row).
+ * spring ([modifier] is the place its parent gives it, a tile's in the pills' row). Once per call and panel: the call
+ * and the panel CallScreen provides ([LocalAppearPanel]) keep in CallStore that it has played, so the screen made again
+ * for the same call (a return from the island, a panel swapped back) shows the buttons in place from the first frame;
+ * with none provided it plays at each composition.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#Appear
  * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
  */
 @Composable
 fun Appear(order: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val rise = remember { Animatable(0f) }
+    val panel = LocalAppearPanel.current
+    val rise = remember { Animatable(if (panel != null && panel.first.hasShownAppear(panel.second, panel.third)) 1f else 0f) }
     val defaultSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(Unit) {
+        if (rise.value >= 1f) return@LaunchedEffect
+        // Played from here on: every button of the panel has read its rest in this same composition.
+        panel?.let { it.first.setHasShownAppear(it.second, it.third, true) }
         delay(order * STAGGER_MS)
         rise.animateTo(1f, defaultSpatialSpec)
     }
@@ -1094,10 +1113,13 @@ fun CallControl(
     val motionScheme = MaterialTheme.motionScheme
     val sink by animateFloatAsState(if (pressed) 0.88f else 1f, motionScheme.fastSpatialSpec(), label = "sink")
     val fill by animateFloatAsState(if (on) 1f else 0f, motionScheme.defaultSpatialSpec(), label = "fill")
+    // A whole turn, ending upright, as CheckableLabeledButton's (the model's iconView never left turned).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#setIconDrawable
+    // not ported: setImageResource, iconResource (platform: Compose draws the ImageVector it is given)
     val turn = remember { Animatable(0f) }
     var turns by remember { mutableStateOf(0) }
     val turnSpec = motionScheme.defaultSpatialSpec<Float>()
-    LaunchedEffect(turns) { if (turns > 0) turn.animateTo(turns * 90f, turnSpec) }
+    LaunchedEffect(turns) { if (turns > 0) turn.animateTo(turns * 360f, turnSpec) }
     val alpha = if (enabled) 1f else 0.38f
 
     Appear(order) {
@@ -1350,6 +1372,9 @@ internal class MenuPane {
 
 /** The pane the menus composed under it open above; none outside a call's panes. */
 internal val LocalMenuPane = staticCompositionLocalOf<MenuPane?> { null }
+
+/** The store, the call and the panel whose buttons' entrance [Appear] plays once; none outside a call's panels. */
+internal val LocalAppearPanel = staticCompositionLocalOf<Triple<CallStore, Int, String>?> { null }
 
 /** Marks this layout as [pane], as the Popup's own layout hands in its coordinates each time it is placed. */
 internal fun Modifier.menuPane(pane: MenuPane): Modifier =

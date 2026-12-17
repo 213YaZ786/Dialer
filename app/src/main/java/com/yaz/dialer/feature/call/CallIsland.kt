@@ -246,8 +246,14 @@ fun CallIsland(
         when {
             leaving -> {
                 if (!active) return@LaunchedEffect
-                // Declined or hung up from here: the red wave first fills the glass.
-                if (wave?.kind == WaveKind.STAY) withTimeoutOrNull(600) { snapshotFlow { waveProgress.value }.first { it >= 0.9f } }
+                // Declined or hung up from here: the red wave first fills the glass, waited for no longer than the
+                // wave itself takes (its STAY spread, the default spatial spec, read from the scheme).
+                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallIsland.kt#CallIsland
+                if (wave?.kind == WaveKind.STAY) {
+                    withTimeoutOrNull(motionScheme.defaultSpatialSpec<Float>().getDurationMillis().toLong()) {
+                        snapshotFlow { waveProgress.value }.first { it >= 0.9f }
+                    }
+                }
                 launch { height.animateTo(60f, motion) }
                 launch { pinch.animateTo(0.94f, motionScheme.defaultSpatialSpec()) }
                 shown.animateTo(0f, motionScheme.fastEffectsSpec())
@@ -285,8 +291,12 @@ fun CallIsland(
                 if (narrowing) frost.animateTo(1f, motionScheme.fastEffectsSpec()) else if (role == IslandRole.PILL) frost.snapTo(0f)
                 width.animateTo(target.width.value, motionScheme.defaultSpatialSpec())
                 if (role == IslandRole.WIDE && shape == Shape.SMALL) {
-                    // Folded to the pill's place: once the answer's wave has settled, the pill takes over.
-                    withTimeoutOrNull(700) { snapshotFlow { wave == null || waveAlpha.value <= 0.05f }.first { it } }
+                    // Folded to the pill's place: once the answer's wave has settled, the pill takes over, waited for no
+                    // longer than that wave takes (its SETTLE: the spread on the default spatial spec, then the fade on
+                    // the default effects spec, read from the scheme).
+                    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallIsland.kt#CallIsland
+                    val settle = motionScheme.defaultSpatialSpec<Float>().getDurationMillis() + motionScheme.defaultEffectsSpec<Float>().getDurationMillis()
+                    withTimeoutOrNull(settle.toLong()) { snapshotFlow { wave == null || waveAlpha.value <= 0.05f }.first { it } }
                     onFolded()
                 } else if (frost.value > 0f) frost.animateTo(0f, motionScheme.defaultEffectsSpec())
             }

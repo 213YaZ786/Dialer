@@ -37,11 +37,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.produceState
@@ -126,6 +122,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import com.yaz.dialer.core.call.KeysActions
@@ -276,8 +273,14 @@ fun CallScreen(
     // Answer green and hang up red as the custom colours of the theme the waves are let go in (CustomColors.kt), the
     // waves in their buttons' fill: the answer's wave is told by its colour, read inside PosterTheme as IncomingChoice reads it.
     val custom = customColors()
+    // Each new wave starts from rest, as the island starts its own: progress snapped to 0, alpha to 1, then played, so
+    // Hang up's red wave after the answer's (which ends at 1 and faded) is seen whole.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallIsland.kt#CallIsland
+    // not ported: WaveKind, IslandWave, RIPPLE (in app/src/main/java/com/yaz/dialer/feature/call/CallIsland.kt#CallIsland)
     LaunchedEffect(wave) {
         val w = wave ?: return@LaunchedEffect
+        waveProgress.snapTo(0f)
+        waveAlpha.snapTo(1f)
         waveProgress.animateTo(1f, motionScheme.defaultSpatialSpec())
         if (w.color == custom.answerFill.accent) waveAlpha.animateTo(0f, motionScheme.defaultEffectsSpec())
     }
@@ -285,10 +288,13 @@ fun CallScreen(
     // Seeing the person: their picture, one line at the top, the controls folded at the bottom right.
     if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING) && state.secondary == null && !keypadOpen) {
         VideoStage(call, actions, photo = photo, look = entry?.look)
-        VideoCallLayer(state, call, actions, onAddCall = onAddCall, onHangUp = { at ->
-            wave = GlassWave(custom.hangUpFill.accent, at)
-            actions.hangUp(call.id)
-        })
+        // Its buttons rise once per call too (Appear, kept in the call's store).
+        CompositionLocalProvider(LocalAppearPanel provides Triple(actions, call.id, "VIDEO")) {
+            VideoCallLayer(state, call, actions, onAddCall = onAddCall, onHangUp = { at ->
+                wave = GlassWave(custom.hangUpFill.accent, at)
+                actions.hangUp(call.id)
+            })
+        }
         wave?.let { w ->
             Canvas(Modifier.matchParentSize()) { drawGlassWave(w, waveProgress.value, waveAlpha.value) }
         }
@@ -437,6 +443,43 @@ fun CallScreen(
         if (!ended && livePanel.value != sheetPanel) livePanel.value = sheetPanel
         var sheetHeight by remember(call.id) { mutableStateOf(0) }
         val sheetRoom = with(androidx.compose.ui.platform.LocalDensity.current) { sheetHeight.toDp() }
+        // ContactGridManager#setCallState: a new state changes the rows' words (updatePrimaryNameAndPhoto,
+        // updateBottomRow, updateTopRow), never where the grid stands. So the bottom keeps one room in every phase of
+        // the call, the taller panel's: the controls' sheet (its handle's padding, the six buttons, the gap, Hang up,
+        // the bottom, as the sheet below lays them), measured unseen in the same pass as the sheet of the phase, which
+        // is laid at its bottom, while another panel shows (once the controls show, they are measured themselves),
+        // the tallest room of the call kept so the panels' change of size moves nothing. The caller's face and name
+        // then stand at one place ringing, during the call and once it has ended.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#setCallState
+        // not ported: updateDeviceNumberRow (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#ContactGrid)
+        // not ported: updatePrimaryNameAndPhoto, updateBottomRow, updateTopRow (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#ContactGrid)
+        // The controls' sheet as the screen lays it:
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#L408-L410
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#L456-L460
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#L469-L476
+        // not ported: Panel, CONTROLS, onCenter, hangUpAt, wave, GlassWave, custom, hangUpFill, accent, hangUp (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
+        val primaryCallState = call
+        val tallest = remember(call.id) { IntArray(1) }
+        androidx.compose.ui.layout.Layout(
+            contents = listOf(
+                {
+                    // The controls' sheet, unseen: never placed, nothing for TalkBack, its entrance not counted as
+                    // played (no LocalAppearPanel); only while another panel shows.
+                    if (livePanel.value != Panel.CONTROLS && livePanel.value != Panel.KEYPAD) Column(
+                        Modifier.fillMaxWidth().clearAndSetSemantics {},
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Spacer(Modifier.height(DragHandleVerticalPadding))
+                        Box(Modifier.padding(horizontal = 12.dp).widthIn(max = 440.dp).fillMaxWidth()) {
+                            CallControls(state, primaryCallState, actions, onKeypad = {}, onAddCall = {})
+                        }
+                        Spacer(Modifier.height(28.dp))
+                        EndCallButton {}
+                        Spacer(Modifier.height(40.dp))
+                        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                    }
+                },
+                {
         Box(Modifier.fillMaxWidth().heightIn(min = if (ended) sheetRoom else 0.dp)) {
         EndingSheet(visible = !ended) {
         // The sheet floats over the recorded ground as FloatingFrame's panes do (LocalGlassBackdrop provided around
@@ -470,6 +513,8 @@ fun CallScreen(
                 },
                 label = "call panel"
             ) { panel ->
+                // Each panel's buttons rise once per call (Appear, kept in the call's store).
+                CompositionLocalProvider(LocalAppearPanel provides Triple(actions, call.id, panel.name)) {
                 when (panel) {
                     Panel.RINGING -> IncomingChoice(
                         onAnswer = { answerVideoAsAudio -> actions.onAnswerCallback(call.id, answerVideoAsAudio) },
@@ -506,6 +551,7 @@ fun CallScreen(
                     // Never shown: the sheet keeps the live call's last panel while it leaves (livePanel).
                     Panel.ENDED -> Spacer(Modifier.fillMaxWidth())
                 }
+                }
             }
         }
         // Hang up alone under the grid and the keypad, at the same place for both (incall_end_call, apart from the
@@ -524,6 +570,18 @@ fun CallScreen(
         }
         }
         }
+        }
+                }
+            )
+        ) { (unseen, shown), constraints ->
+            // Both measured as the column offers (no least height), the room the taller one's and the tallest the
+            // call has had, the phase's sheet at its bottom; the unseen sheet is never placed, so never drawn nor
+            // touched.
+            val loose = constraints.copy(minHeight = 0)
+            unseen.firstOrNull()?.measure(loose)?.let { tallest[0] = maxOf(tallest[0], it.height) }
+            val placeable = shown.first().measure(loose)
+            val height = maxOf(tallest[0], placeable.height, constraints.minHeight)
+            layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
         }
     }
     // Back closes the keypad, as its Hide does.
@@ -904,8 +962,8 @@ private fun ColumnScope.ContactGrid(
  * The status line, LineageOS's ContactGridManager.updateTopRow with TopRow.getInfo's label alone: the SIM and the number
  * have their own lines here, so getInfo is asked without them (its connectionLabel and number left out) and says only
  * "Incoming call", "Calling", "On hold"; while the call is active, the bottom row's timer instead (BottomRow's
- * isTimerVisible). Nothing to say keeps the line's room (INVISIBLE), so the lines never move. On hold the words breathe
- * as the old status did (a loop on its own clock: the scheme's springs are finite). One colour, the row's.
+ * isTimerVisible). Nothing to say keeps the line's room (INVISIBLE), so the lines never move. "On hold" is still text,
+ * as the model's statusTextView: no animation of its own. One colour, the row's.
  * The call's network (the model's connectionIconImageView: ContactGridTopRow, "4G", "5G", the Wi-Fi icon and "Wi-Fi
  * calling", an old or unprotected network in its protection's colour) comes after the words or the timer when the
  * number line shows nothing (networkOnNumberLine), set apart by a 12 dp gap only when there are words (topRowSpace
@@ -928,8 +986,6 @@ private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextVie
     val icon = callProtocol(call)?.takeUnless {
         networkOnNumberLine(bottom.label, bottom.isWorkIconVisible, bottom.isHdIconVisible, bottom.isForwardIconVisible)
     }
-    val breathing = rememberInfiniteTransition(label = "hold")
-    val breath by breathing.animateFloat(1f, 0.55f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "breath")
     val lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { statusTextView.lineHeight.toDp() }
     // statusTextView VISIBLE when there is something to say; INVISIBLE (the room kept) otherwise.
     val statusVisible = isTimerVisible || !TextUtils.isEmpty(info.label)
@@ -940,10 +996,8 @@ private fun updateTopRow(call: CallInfo, primaryInfo: PrimaryInfo, statusTextVie
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
         if (statusVisible) {
-            Box(
-                Modifier.graphicsLayer { alpha = if (call.phase == CallPhase.HOLDING) breath else 1f },
-                contentAlignment = Alignment.Center
-            ) {
+            // statusTextView.setText(info.label): still text in every state, "On hold" included.
+            Box(contentAlignment = Alignment.Center) {
                 if (isTimerVisible) {
                     RollingText(elapsed(call.connectedAt), statusTextView)
                 } else if (call.phase == CallPhase.RINGING && !TextUtils.isEmpty(call.shownCallSubject())) {

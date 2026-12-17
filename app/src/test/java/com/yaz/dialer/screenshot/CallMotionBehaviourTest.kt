@@ -1,0 +1,221 @@
+package com.yaz.dialer.screenshot
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.dialer.core.call.AudioRoute
+import com.yaz.dialer.core.call.CallInfo
+import com.yaz.dialer.core.call.CallPhase
+import com.yaz.dialer.core.call.CallStore
+import com.yaz.dialer.core.call.CallsState
+import com.yaz.dialer.feature.call.CallScreen
+import com.yaz.dialer.ui.component.LocalLeftHanded
+import com.yaz.dialer.ui.glass.LocalGlass
+import com.yaz.dialer.ui.glass.glassGround
+import com.yaz.dialer.ui.glass.rememberGlassLook
+import com.yaz.dialer.ui.theme.DialerTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Requests.md points 147, 148, 149, 153 and 155, the call screen's motion, proved on the app's own screen in
+ * CallActionsBehaviourTest's frame and call: Hang up's wave after an answer starts from rest; the caller's name stands
+ * at one place ringing, active and ended; an icon's turn ends upright and belongs to its button; the buttons' entrance
+ * plays once per call; "On hold" is still text. The clock is held and moved by hand where a frame is asserted.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallActionsBehaviourTest.kt#CallActionsBehaviourTest
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = Application::class, sdk = [36])
+class CallMotionBehaviourTest : ScreenshotBase() {
+
+    private val store: CallStore get() = GlobalContext.get().get()
+
+    private fun call(phase: CallPhase, id: Int = 1, canSwap: Boolean = false) = CallInfo(
+        id = id, phase = phase, name = "Joëlle Martin", number = "+33698765432",
+        connectedAt = if (phase == CallPhase.ACTIVE || phase == CallPhase.HOLDING) FIXED_NOW - 60_000L else 0L,
+        isConference = false, canHold = true, canMute = true, canMerge = false, canSwap = canSwap,
+        endedReason = null, sims = emptyList()
+    )
+
+    private val routes = listOf(AudioRoute(AudioRoute.Kind.EARPIECE, "Phone"), AudioRoute(AudioRoute.Kind.SPEAKER, "Speaker"))
+
+    private fun calls(vararg calls: CallInfo) = CallsState(calls = calls.toList(), route = routes.first(), routes = routes)
+
+    // CallActionsBehaviourTest's Frame, at [fontScale].
+    @Composable
+    private fun Frame(fontScale: Float = 1f, body: @Composable () -> Unit) {
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalInspectionMode provides true, LocalDensity provides Density(density.density, fontScale)) {
+            DialerTheme(darkTheme = false, dynamicColor = false) {
+                val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true, liquidZones = true)
+                CompositionLocalProvider(
+                    LocalGlass provides look,
+                    LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    LocalLeftHanded provides false
+                ) {
+                    Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) { body() }
+                }
+            }
+        }
+    }
+
+    // The call screen of [shown], the clock held from its first frame (a ringing call's hint never rests).
+    private fun screen(shown: () -> CallsState, fontScale: Float = 1f) {
+        RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            Frame(fontScale) { CallScreen(state = shown(), keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = store) }
+        }
+        frames(60)
+    }
+
+    private fun frames(count: Int) = repeat(count) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+    }
+
+    private fun image(description: String): Bitmap =
+        compose.onAllNodesWithContentDescription(description).onFirst().captureToImage().asAndroidBitmap()
+
+    // ---- Point 147: Hang up's wave after an answer starts from rest.
+
+    @Test
+    fun hangUpsWaveIsDrawnAfterAnAnswer() {
+        var shown by mutableStateOf(calls(call(CallPhase.RINGING)))
+        screen({ shown })
+        compose.onAllNodesWithContentDescription("Answer").onFirst().performClick()
+        // The answer's wave spreads and fades away.
+        frames(150)
+        shown = calls(call(CallPhase.ACTIVE))
+        frames(150)
+        val before = compose.onRoot().captureToImage().asAndroidBitmap()
+        compose.onAllNodesWithContentDescription("Hang up").onFirst().performClick()
+        frames(150)
+        val after = compose.onRoot().captureToImage().asAndroidBitmap()
+        // At the top of the window, far from the button: only the red wave, spread and kept, changes it.
+        val x = before.width / 2
+        val y = 4
+        assertNotEquals(before.getPixel(x, y), after.getPixel(x, y))
+    }
+
+    // ---- Point 148: the caller's name stands at one place ringing, active and ended.
+
+    private fun nameBounds(): Rect =
+        compose.onAllNodesWithText("Joëlle Martin", useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
+
+    private fun nameStandsStill(fontScale: Float) {
+        var shown by mutableStateOf(calls(call(CallPhase.RINGING)))
+        screen({ shown }, fontScale)
+        frames(60)
+        val ringing = nameBounds()
+        shown = calls(call(CallPhase.ACTIVE))
+        frames(150)
+        val active = nameBounds()
+        shown = calls(call(CallPhase.ENDED))
+        frames(150)
+        val ended = nameBounds()
+        assertEquals(ringing, active)
+        assertEquals(active, ended)
+    }
+
+    @Test
+    fun theNameStandsStillAcrossPhases() = nameStandsStill(1f)
+
+    @Test
+    fun theNameStandsStillAcrossPhasesAtDoubleFont() = nameStandsStill(2f)
+
+    // ---- Point 149: an icon's turn ends upright; a button's state belongs to the button.
+
+    @Test
+    fun aTurnedIconComesToRestUpright() {
+        screen({ calls(call(CallPhase.ACTIVE)) })
+        frames(60)
+        val before = image("Add call")
+        compose.onAllNodesWithContentDescription("Add call").onFirst().performClick()
+        frames(150)
+        val after = image("Add call")
+        assertTrue("the icon left turned", before.sameAs(after))
+    }
+
+    @Test
+    fun aCellGivenAnotherButtonStartsAtRest() {
+        // A second call held behind: Swap (SWITCH_TO_SECONDARY) in the second row's first cell.
+        var twoCalls by mutableStateOf(true)
+        screen({ if (twoCalls) calls(call(CallPhase.ACTIVE), call(CallPhase.HOLDING, id = 2)) else calls(call(CallPhase.ACTIVE)) })
+        frames(60)
+        compose.onAllNodesWithContentDescription("Swap").onFirst().performClick()
+        // Mid-turn, the call behind leaves: Add call takes Swap's cell.
+        frames(3)
+        twoCalls = false
+        frames(1)
+        val first = image("Add call")
+        frames(150)
+        val rest = image("Add call")
+        assertTrue("the new button took the old one's state", first.sameAs(rest))
+    }
+
+    // ---- Point 153: the buttons' entrance once per call.
+
+    @Test
+    fun theEntrancePlaysOncePerCall() {
+        screen({ calls(call(CallPhase.ACTIVE)) })
+        frames(60)
+        val rest = image("Hold call")
+        // The screen made a second time for the same call, as on a return from the island: Hold (the fifth button,
+        // its rise the latest) already in place a few frames in.
+        compose.activity.setContent {
+            Frame { CallScreen(state = calls(call(CallPhase.ACTIVE)), keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = store) }
+        }
+        frames(5)
+        assertTrue("the entrance played again", rest.sameAs(image("Hold call")))
+        // A new call plays it.
+        compose.activity.setContent {
+            Frame { CallScreen(state = calls(call(CallPhase.ACTIVE, id = 2)), keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = store) }
+        }
+        frames(5)
+        assertFalse("a new call's entrance did not play", rest.sameAs(image("Hold call")))
+    }
+
+    // ---- Point 155: "On hold" is still text.
+
+    @Test
+    fun onHoldIsStill() {
+        screen({ calls(call(CallPhase.HOLDING)) })
+        val first = compose.onAllNodesWithText("On hold", useUnmergedTree = true).onFirst().captureToImage().asAndroidBitmap()
+        // Half of the old breath's 1100 ms later.
+        frames(34)
+        val later = compose.onAllNodesWithText("On hold", useUnmergedTree = true).onFirst().captureToImage().asAndroidBitmap()
+        assertTrue("the status line moved", first.sameAs(later))
+    }
+}

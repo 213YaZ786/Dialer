@@ -280,6 +280,22 @@ class CallStore(
     private val selectPhoneAccountDialogOptions = HashMap<Int, SelectPhoneAccountDialogOptions>()
     private val preferredAccountRecorder = HashMap<Int, PreferredAccountRecorder>()
 
+    // Each call's panels whose buttons have played their entrance (CallControls.kt's Appear), kept with the call as its
+    // handover toasts are, in memory, so the call screen made again for the same call (a return from the island, a
+    // panel swapped back) shows its buttons in place and a new call plays it; forgotten when the call leaves (remove).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#L271-L273
+    // not ported: hasShownLteToWiFiHandoverToast, hasShownWiFiToLteHandoverToast, doNotShowDialogForHandoffToWifiFailure (in app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#CallStore)
+    private val hasShownAppear = HashSet<Pair<Int, String>>()
+
+    // As showWifiHandoverAlertAsToast and setDoNotShowDialogForHandoffToWifiFailure read and set their call's flag.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#L772-L776
+    // not ported: showWifiHandoverAlertAsToast, setDoNotShowDialogForHandoffToWifiFailure, doNotShowDialogForHandoffToWifiFailure (in app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#CallStore)
+    fun hasShownAppear(id: Int, panel: String): Boolean = (id to panel) in hasShownAppear
+
+    fun setHasShownAppear(id: Int, panel: String, bool: Boolean) {
+        if (bool) hasShownAppear.add(id to panel) else hasShownAppear.remove(id to panel)
+    }
+
     // The dialog open over the call screen (InCallActivity's errorDialog), null when none.
     private val _dialog = MutableStateFlow<CallDialog?>(null)
     val dialog: StateFlow<CallDialog?> = _dialog.asStateFlow()
@@ -877,6 +893,7 @@ class CallStore(
         hasShownLteToWiFiHandoverToast.remove(id)
         hasShownWiFiToLteHandoverToast.remove(id)
         doNotShowDialogForHandoffToWifiFailure.remove(id)
+        hasShownAppear.removeAll { it.first == id }
         accountAsked.remove(id)
         selectPhoneAccountDialogOptions.remove(id)
         preferredAccountRecorder.remove(id)
