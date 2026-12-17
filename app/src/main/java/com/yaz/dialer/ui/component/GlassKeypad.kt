@@ -89,6 +89,13 @@ private val KeyLetters = mapOf(
  * (not during a call, where 1 is only a tone).
  * [colors], when given, makes every key one same container in its containerColor and contentColor, no glass per
  * key: the call screen's keypad passes Material's filled tonal icon button colours (requests.md point 90).
+ * [maxSide], the room a key is given, as dialpad.xml's rows of weight 1 and keys of weight 15 fill the dialpad: a key
+ * takes the smaller of its natural side (keypadKeySide) and that room, never under Material's 48 dp touch target; the
+ * gaps between the keys and the key's digit and letters shrink in the same ratio (keyFill), the letters left out when
+ * they would fall under 14 sp (GlassKey).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad.xml#dialpad
+ * not ported: DialpadSpaceStyle's side spaces (platform: the keys stay centred in their column), end_call_space (in
+ * app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#DialpadKeys)
  */
 @Composable
 fun GlassKeypad(
@@ -99,7 +106,8 @@ fun GlassKeypad(
     onLongPress: (Char) -> Boolean = { false },
     voicemail: Boolean = false,
     lit: Char? = null,
-    colors: IconButtonColors? = null
+    colors: IconButtonColors? = null,
+    maxSide: Dp = Dp.Infinity
 ) {
     // The keys held, kept across compositions; the callers' lambdas refreshed at each one.
     val keys = remember { PressedDialpadKeys() }
@@ -112,11 +120,13 @@ fun GlassKeypad(
         onPauseOrDispose { keys.pressedDialpadKeys.clear() }
     }
     var index = 0
-    val side = keypadKeySide(keySize)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val natural = keypadKeySide(keySize)
+    val side = minOf(natural, maxSide).coerceAtLeast(48.dp)
+    val keyFill = side / natural
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp * keyFill)) {
         listOf("123", "456", "789", "*0#").forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                row.forEach { key -> GlassKey(key, side, keys, keys::onLongClick, voicemail && key == '1', order = index++, lit = lit == key, colors = colors) }
+            Row(horizontalArrangement = Arrangement.spacedBy(22.dp * keyFill)) {
+                row.forEach { key -> GlassKey(key, side, keys, keys::onLongClick, voicemail && key == '1', order = index++, lit = lit == key, colors = colors, keyFill = keyFill) }
             }
         }
     }
@@ -221,7 +231,8 @@ internal fun GlassKey(
     order: Int,
     lit: Boolean = false,
     colors: IconButtonColors? = null,
-    interactionSource: MutableInteractionSource? = null
+    interactionSource: MutableInteractionSource? = null,
+    keyFill: Float = 1f
 ) {
     // Lit by a tune played on the keys: it swells and glows in the accent.
     // The swell is a scale: the theme's fast spatial spring (Suite U19).
@@ -346,19 +357,25 @@ internal fun GlassKey(
             }
     ) {
         if (glow > 0.01f) androidx.compose.foundation.Canvas(Modifier.matchParentSize()) { drawCircle(accent.copy(alpha = 0.45f * glow)) }
-        // The filled tonal button's content in its contentColor; the dialpad's keys keep the surface's.
+        // The filled tonal button's content in its contentColor; the dialpad's keys keep the surface's. A key given
+        // less room than its natural side (keyFill under 1, GlassKeypad's maxSide) draws its digit, letters and sign
+        // in the same ratio, as the model's keys fill the room their row gives them (dialpad.xml); its letters are
+        // left out once they would fall under the suite's 14 sp floor (ReadableMinSize): the digit alone still
+        // types and calls, a letter under 14 sp would not be read.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad.xml#dialpad
+        val lettersStyle = MaterialTheme.typography.labelSmall.let { it.copy(fontSize = it.fontSize * keyFill, lineHeight = it.lineHeight * keyFill) }
         val content: @Composable () -> Unit = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(key.toString(), style = KeyDigitStyle)
-                KeyLetters[key]?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = colors?.contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(key.toString(), style = KeyDigitStyle.copy(fontSize = KeyDigitStyle.fontSize * keyFill, lineHeight = KeyDigitStyle.lineHeight * keyFill))
+                KeyLetters[key]?.takeIf { lettersStyle.fontSize.value >= ReadableMinSize.value }?.let {
+                    Text(it, style = lettersStyle, color = colors?.contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (voicemail) {
                     Icon(
                         AppIcons.Voicemail,
                         contentDescription = null,
                         tint = colors?.contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp * keyFill)
                     )
                 }
             }

@@ -13,8 +13,6 @@ import kotlinx.coroutines.flow.update
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -62,9 +60,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -91,6 +88,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -116,7 +116,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -153,6 +152,7 @@ import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.core.dial.T9Match
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.ui.theme.customColors
+import com.yaz.dialer.ui.theme.zone
 import com.yaz.dialer.feature.call.GlassCallButton
 import com.yaz.dialer.ui.component.TopActionSize
 import com.yaz.dialer.ui.component.softTopEdge
@@ -263,11 +263,13 @@ fun DialpadScreen(
 
     // The hint, LineageOS Dialer's updateDialpadHint (Apache-2.0, The Android Open Source Project): with no digits,
     // "Emergency calling not available" as the hint and as the digits' content description while
-    // shouldShowEmergencyCallWarning, else the app's own hint and no description. Its digitsHint gone under typed digits
+    // shouldShowEmergencyCallWarning, else no hint (dialpad_view_unthemed.xml's digits_hint is GONE by default and
+    // updateDialpadHint sets it GONE) and no description. Its digitsHint gone under typed digits
     // is Suggestions' own (the hint shows only with none typed); the description goes with the first digit, where the
     // model's stays until its next update. Asked off the main thread, the newest ask winning: its getCarrierConfig and
     // getServiceState are binder calls.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#updateDialpadHint
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad_view_unthemed.xml#digits_hint
     var emergencyCallWarning by remember { mutableStateOf(false) }
     val hintUpdates = remember { MutableStateFlow(0) }
     LaunchedEffect(hintUpdates) {
@@ -276,7 +278,7 @@ fun DialpadScreen(
         }
     }
     fun updateDialpadHint() = hintUpdates.update { it + 1 }
-    val digitsHint = if (emergencyCallWarning) "Emergency calling not available" else "Type a number or a name"
+    val digitsHint = if (emergencyCallWarning) "Emergency calling not available" else null
     val digitsContentDescription = digitsHint.takeIf { emergencyCallWarning && number.isEmpty() }
     // The hint updated each time the dialpad shows (its onResume) and at each change of the service state while it
     // shows, as SystemUI's TelephonyListenerManager (Apache-2.0) keeps its one TelephonyCallback registered on the main
@@ -1003,9 +1005,6 @@ fun DialpadScreen(
                     else -> false
                 }
             },
-            // The pill pastes as the digits' own toolbar does: TextView's onTextContextMenuItem(android.R.id.paste),
-            // the clipboard's text in place of the selection through the key listener.
-            onPaste = { digitsWidget?.onTextContextMenuItem(android.R.id.paste) },
             onVoicemail = { voicemail() },
             onSos = { emergency -> place { Dialing.call(context, emergency) } },
             onDelete = { onClick(DELETE_BUTTON) },
@@ -1013,12 +1012,16 @@ fun DialpadScreen(
             // No digits: the last number dialled comes back into them; a second press calls it.
             onCall = { onClick(DIAL_BUTTON) },
             isDialpadSlideUp = isDialpadSlideUp,
-            onShowDialpad = { showDialpad() }
+            onShowDialpad = { showDialpad() },
+            wide = wide
         )
     }
 
+    // The side by side layout whenever the window is wider than tall, as the model takes layout-land's
+    // dialpad_fragment.xml in landscape: the results on 4 parts, the dialpad on 6.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout-land/dialpad_fragment.xml#L17-L84
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        wide = maxWidth > 760.dp && maxWidth > maxHeight
+        wide = maxWidth > maxHeight
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
             // The model's results are match_parent under its top (fragment_search.xml's RecyclerView): with no call they
@@ -1051,11 +1054,18 @@ fun DialpadScreen(
                 // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (both halves keep their
                 // weight), the portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
                 val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+                // layout-land/dialpad_fragment.xml's LinearLayout: the spacer of weight 4 (the results), the dialpad's
+                // RelativeLayout of weight 6; the app's own wide row before it, its halves weighed so.
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout-land/dialpad_fragment.xml#L17-L84
+                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#L892-L930
+                // not ported: the shadow View (platform: no shadow, a gap of 32 dp), dialpadChooser (platform: a call
+                // shows its island instead), softTopEdge and menuPane (in
+                // app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#Suggestions)
                 Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter), verticalAlignment = Alignment.CenterVertically) {
                     // The dialpad slid down leaves its digits at the bottom, where the phone's stay.
                     val keypad: @Composable () -> Unit = {
                         Box(
-                            Modifier.weight(1f).fillMaxHeight(),
+                            Modifier.weight(6f).fillMaxHeight(),
                             contentAlignment = if (isDialpadSlideUp) Alignment.Center else Alignment.BottomCenter
                         ) { keys() }
                     }
@@ -1063,7 +1073,23 @@ fun DialpadScreen(
                         keypad()
                         Spacer(Modifier.width(32.dp))
                     }
-                    suggestions(Modifier.weight(1f).fillMaxSize())
+                    // The results on the spacer's 4 parts, the row under the digits at their foot (the dialpad's column
+                    // keeps its height for the keys), sliding away with the keys as it did under the digits.
+                    Column(Modifier.weight(4f).fillMaxHeight()) {
+                        suggestions(Modifier.weight(1f).fillMaxWidth())
+                        AnimatedVisibility(
+                            visible = isDialpadSlideUp,
+                            enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                            exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec())
+                        ) {
+                            DialpadPills(
+                                number = number,
+                                dialString = dialString,
+                                onVoicemail = { voicemail() },
+                                onSos = { emergency -> place { Dialing.call(context, emergency) } }
+                            )
+                        }
+                    }
                     if (oneHandedMode == OneHandedMode.END) {
                         Spacer(Modifier.width(32.dp))
                         keypad()
@@ -1071,7 +1097,18 @@ fun DialpadScreen(
                 }
             } else {
                 suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { keys() }
+                // The keys take what the window leaves once the matches keep one row (SearchContactViewHolder's: its
+                // padding of 12 dp above and below around the 44 dp face or its two lines, in the list's padding of 8 dp)
+                // and the bottom's gap and navigation bar are laid: the keys then fill that room (DialpadKeys), as
+                // dialpad.xml's rows of weight 1 fill the dialpad the fragment gives them.
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad.xml#dialpad
+                val typography = MaterialTheme.typography
+                val density = LocalDensity.current
+                val matchRow = 8.dp * 2 + 12.dp * 2 + with(density) { maxOf(44.dp, typography.titleMedium.lineHeight.toDp() + typography.bodyMedium.lineHeight.toDp()) }
+                val bottom = 16.dp + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+                BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.heightIn(max = (maxHeight - matchRow - bottom).coerceAtLeast(0.dp))) { keys() }
+                }
             }
             Spacer(Modifier.height(16.dp))
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -1190,7 +1227,7 @@ private const val DIALPAD_OVERFLOW = '\u0001'
  * digits before filtering the results so that we can support pasted digits from Unicode languages. LineageOS Dialer's
  * UnicodeDialerKeyListener (Apache-2.0, The Android Open Source Project), ported as it is: set as the digits' key
  * listener, TextView puts it among the text's filters (its setFilters adds a key listener that is an InputFilter), so
- * the keys, Android's Paste and the Paste pill all go through it, and nothing else filters what is pasted.
+ * the keys and Android's Paste both go through it, and nothing else filters what is pasted.
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/UnicodeDialerKeyListener.java#UnicodeDialerKeyListener
  */
 internal class UnicodeDialerKeyListener : DialerKeyListener() {
@@ -1548,41 +1585,7 @@ internal fun configureScreenFromIntent(context: Context, intent: Intent): String
     return digitsFilled ?: EMPTY_NUMBER
 }
 
-// The Paste pill shows while the clipboard holds text, read from its description alone (no clip read, so Android's
-// notice that the app pasted never shows for a look), with the MIME types TextView's canPasteAsPlainText reads: plain
-// text or HTML. Read again at ON_RESUME, when the window takes the focus (ClipboardService answers only the app in
-// focus, clipboardAccessAllowed) and at each change of the clip; the listener goes when the row leaves.
-// https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/TextView.java#canPasteAsPlainText
-// https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/services/core/java/com/android/server/clipboard/ClipboardService.java#L1317-L1405
-// not ported: canPaste (hidden: the pill pastes through the digits' onTextContextMenuItem, which runs it), isStyledText
-// (a number is copied as plain text, which the pill takes too)
-// not ported: clipboardAccessAllowed (the system's own)
-@Composable
-private fun rememberTextClip(): Boolean {
-    val context = LocalContext.current
-    val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
-    var pasteable by remember { mutableStateOf(canPasteAsPlainText(clipboard)) }
-    LifecycleResumeEffect(clipboard) {
-        pasteable = canPasteAsPlainText(clipboard)
-        onPauseOrDispose {}
-    }
-    val focused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(focused) { if (focused) pasteable = canPasteAsPlainText(clipboard) }
-    DisposableEffect(clipboard) {
-        val listener = ClipboardManager.OnPrimaryClipChangedListener { pasteable = canPasteAsPlainText(clipboard) }
-        clipboard?.addPrimaryClipChangedListener(listener)
-        onDispose { clipboard?.removePrimaryClipChangedListener(listener) }
-    }
-    return pasteable
-}
-
-internal fun canPasteAsPlainText(clipboard: ClipboardManager?): Boolean = runCatching {
-    val description: ClipDescription = clipboard?.primaryClipDescription ?: return@runCatching false
-    val isPlainType = description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)
-    isPlainType || description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)
-}.getOrDefault(false)
-
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Keys(
     field: @Composable () -> Unit,
@@ -1592,14 +1595,14 @@ private fun Keys(
     onKey: (Char) -> Unit,
     onKeyUp: () -> Unit,
     onHeld: (Char) -> Boolean,
-    onPaste: () -> Unit,
     onVoicemail: () -> Unit,
     onSos: (String) -> Unit,
     onDelete: () -> Unit,
     onClear: () -> Unit,
     onCall: () -> Unit,
     isDialpadSlideUp: Boolean = true,
-    onShowDialpad: () -> Unit = {}
+    onShowDialpad: () -> Unit = {},
+    wide: Boolean = false
 ) {
     val motion = MaterialTheme.motionScheme
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 440.dp)) {
@@ -1653,12 +1656,12 @@ private fun Keys(
                 onKey = onKey,
                 onKeyUp = onKeyUp,
                 onHeld = onHeld,
-                onPaste = onPaste,
                 onVoicemail = onVoicemail,
                 onSos = onSos,
                 onDelete = onDelete,
                 onClear = onClear,
-                onCall = onCall
+                onCall = onCall,
+                wide = wide
             )
         }
     }
@@ -1669,8 +1672,20 @@ private fun Keys(
  * slide down and up together (hideDialpad, showDialpad).
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#Keys
  * not ported: Keys (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#Keys)
+ *
+ * The keys fill the room they are given, as dialpad.xml's four rows of weight 1 share the dialpad's height and its keys
+ * of weight 15 its width: a key's side is the smaller of the width's share (three keys and their two gaps) and the
+ * height's (four rows and their three gaps, the call row, its gap and the call's label), never over today's side
+ * (keypadKeySide) nor under Material's 48 dp touch target; GlassKeypad takes it as its maxSide, and the call row's
+ * gaps and buttons follow it in the same ratio. On a wide window ([wide]) the row under the digits is drawn under the
+ * matches (DialpadPills, DialpadScreen's wide row) and the call button shows its icon alone, as
+ * layout-land/dialpad_fragment.xml's dialpad_floating_action_button has only its contentDescription.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad.xml#dialpad
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout-land/dialpad_fragment.xml#L17-L84
+ * not ported: DialpadSpaceStyle (platform: the keys stay centred in their column), dialpadChooser (platform: no
+ * chooser list, a call shows its island), the floating action button's margin Space (in
+ * app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#DialpadScreen)
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DialpadKeys(
     number: String,
@@ -1679,13 +1694,82 @@ private fun DialpadKeys(
     onKey: (Char) -> Unit,
     onKeyUp: () -> Unit,
     onHeld: (Char) -> Boolean,
-    onPaste: () -> Unit,
     onVoicemail: () -> Unit,
     onSos: (String) -> Unit,
     onDelete: () -> Unit,
     onClear: () -> Unit,
-    onCall: () -> Unit
+    onCall: () -> Unit,
+    wide: Boolean = false
 ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!wide) {
+            DialpadPills(number = number, dialString = dialString, onVoicemail = onVoicemail, onSos = onSos)
+            Spacer(Modifier.height(16.dp))
+        }
+        // The keys' natural side, and the call's label under its button (GlassCallButton: 8 dp, then labelMedium).
+        val keySide = keypadKeySide()
+        val callLabel = if (wide) 0.dp else 8.dp + with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
+        BoxWithConstraints(contentAlignment = Alignment.TopCenter) {
+            // Three keys and two gaps of 22 dp across; four rows, three gaps of 12 dp, the call row's gap of 20 dp and
+            // the call row down, every gap in the key's ratio.
+            val widthShare = maxWidth / (3f + 44f / keySide.value)
+            val heightShare = (maxHeight - callLabel) / (5f + 56f / keySide.value)
+            val side = minOf(keySide, widthShare, heightShare).coerceAtLeast(48.dp)
+            val keyFill = side / keySide
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                GlassKeypad(
+                    onPress = onKey,
+                    onRelease = onKeyUp,
+                    onLongPress = onHeld,
+                    voicemail = true,
+                    lit = lit,
+                    maxSide = side
+                )
+                Spacer(Modifier.height(20.dp * keyFill))
+                // The call row as FlorisBoard's ImeUi row: the one-handed side read from the settings, the backspace
+                // laid after the call button for END (a right hand) and before it for START (Settings' Left-handed), the
+                // empty column on the other side; each keeps its own layout. It keeps the keys' columns.
+                // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+                // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (the keys keep their columns),
+                // the portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+                val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(22.dp * keyFill)
+                ) {
+                    if (oneHandedMode == OneHandedMode.END) Spacer(Modifier.size(side)) else Backspace(number, side, onDelete, onClear)
+                    // No halo around it, as the call screen's buttons: the glass lives inside its shape.
+                    GlassCallButton(
+                        icon = AppIcons.Call,
+                        label = "Call",
+                        color = customColors().answerFill.accent,
+                        contentColor = customColors().answerFill.onAccent,
+                        size = side,
+                        labelShown = !wide,
+                        onClick = onCall
+                    )
+                    if (oneHandedMode == OneHandedMode.END) Backspace(number, side, onDelete, onClear) else Spacer(Modifier.size(side))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The row under the digits, moved out of DialpadKeys as it was so a wide window draws it under the matches: with no
+ * digits Voicemail and SOS, else where the number rings or "Emergency call". It keeps the height of a pill whatever it
+ * shows. The model has no Paste on its dialpad: its digits (dialpad_view_unthemed.xml's DigitsEditText, ours through
+ * AndroidView) paste through Android's own long press, so no pill comes or goes beside Voicemail and SOS. The two stay
+ * side by side on one line at every font, each given half the row at most, their words shrinking (Compose's
+ * TextAutoSize.StepBased) down to the suite's 14 sp floor before anything would wrap.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#Keys
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad_view_unthemed.xml#digits
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#StepBased
+ * not ported: Keys (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#Keys), StepBased (Compose's
+ * own, called as it is)
+ */
+@Composable
+private fun DialpadPills(number: String, dialString: String, onVoicemail: () -> Unit, onSos: (String) -> Unit) {
     val haptics = rememberHaptics()
     val context = LocalContext.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1695,10 +1779,9 @@ private fun DialpadKeys(
         // not ported: rate_container and its ild_country and ild_rate (call rates, never shown by the model either),
         // dialpad_back and dialpad_overflow (the dialpad's top row has its own), digits_hint, the delete button and
         // the Dialpad include (the keys below and the call row are the app's own)
-        // Under the digits, a row of its own, never over the digits: before anything is typed Voicemail, Paste while the
-        // clipboard holds text, and SOS; then where the number rings, or "Emergency call", the line the released
-        // dialpad drew under its digits, moved here as it was. It keeps the height of a pill whatever it shows, so the
-        // keys never move.
+        // Under the digits, a row of its own, never over the digits: before anything is typed Voicemail and SOS; then
+        // where the number rings, or "Emergency call", the line the released dialpad drew under its digits, moved here
+        // as it was. It keeps the height of a pill whatever it shows, so the keys never move.
         // https://raw.githubusercontent.com/213YaZ786/Dialer/66b1e4f/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#L647-L670
         Box(
             contentAlignment = Alignment.Center,
@@ -1724,65 +1807,51 @@ private fun DialpadKeys(
                     )
                 }
             } else {
-                // Centred, a pill goes under the others when they do not fit (the 200 % font), as the call screen's
-                // status row: https://developer.android.com/develop/ui/compose/layouts/flow
-                val pasteable = rememberTextClip()
+                // Centred, side by side, never wrapping. SOS keeps its whole words (an emergency's countdown is never
+                // cut) and is laid first; Voicemail takes the rest, its word shrinking down to the 14 sp floor, and
+                // when even that does not fit (the 200 % font on a phone) it shows its icon alone, its name kept for
+                // TalkBack, as an icon button: no word is cut and no pill goes under the other.
                 // Each icon and its gap as Material sizes them for the button's height (a QuietButton is a text button
                 // of ButtonDefaults.MinHeight).
                 // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Button.kt#iconSizeFor
                 val iconSize = ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)
                 val iconSpacing = ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight)
-                FlowRow(
+                // A text button's words in labelLarge (TextButton's ProvideContentColorTextStyle).
+                val labelSize = MaterialTheme.typography.labelLarge.fontSize
+                // TextLayoutResult.hasVisualOverflow at the smallest size StepBased may take: the word does not fit.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextLayoutResult.kt#hasVisualOverflow
+                var voicemailFits by remember(LocalDensity.current, LocalWindowInfo.current.containerSize) { mutableStateOf(true) }
+                Row(
                     modifier = Modifier.padding(horizontal = PageGutter),
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    QuietButton(onClick = {
-                        haptics.tick()
-                        onVoicemail()
-                    }) {
-                        Icon(AppIcons.Voicemail, contentDescription = null, modifier = Modifier.size(iconSize))
-                        Spacer(Modifier.width(iconSpacing))
-                        Text("Voicemail")
-                    }
-                    if (pasteable) {
-                        QuietButton(onClick = onPaste) {
-                            Icon(AppIcons.ContentPaste, contentDescription = null, modifier = Modifier.size(iconSize))
+                    QuietButton(
+                        onClick = {
+                            haptics.tick()
+                            onVoicemail()
+                        },
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Icon(
+                            AppIcons.Voicemail,
+                            contentDescription = if (voicemailFits) null else "Voicemail",
+                            modifier = Modifier.size(iconSize)
+                        )
+                        if (voicemailFits) {
                             Spacer(Modifier.width(iconSpacing))
-                            Text("Paste")
+                            Text(
+                                "Voicemail",
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f, fill = false),
+                                autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = labelSize),
+                                onTextLayout = { if (it.hasVisualOverflow) voicemailFits = false }
+                            )
                         }
                     }
                     SosButton(onCall = onSos)
                 }
             }
-        }
-        Spacer(Modifier.height(16.dp))
-        GlassKeypad(
-            onPress = onKey,
-            onRelease = onKeyUp,
-            onLongPress = onHeld,
-            voicemail = true,
-            lit = lit
-        )
-        Spacer(Modifier.height(20.dp))
-        // The call row keeps the keys' columns when the keys grow with the font.
-        val keySide = keypadKeySide()
-        // The call row as FlorisBoard's ImeUi row: the one-handed side read from the settings, the backspace laid after
-        // the call button for END (a right hand) and before it for START (Settings' Left-handed), the empty column on
-        // the other side; each keeps its own layout.
-        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
-        // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (the keys keep their columns), the
-        // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
-        val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
-        Row(
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(22.dp)
-        ) {
-            if (oneHandedMode == OneHandedMode.END) Spacer(Modifier.size(keySide)) else Backspace(number, keySide, onDelete, onClear)
-            // No halo around it, as the call screen's buttons: the glass lives inside its shape.
-            GlassCallButton(icon = AppIcons.Call, label = "Call", color = customColors().answerFill.accent, contentColor = customColors().answerFill.onAccent, size = keySide, onClick = onCall)
-            if (oneHandedMode == OneHandedMode.END) Backspace(number, keySide, onDelete, onClear) else Spacer(Modifier.size(keySide))
         }
     }
 }
@@ -1791,19 +1860,29 @@ private fun DialpadKeys(
  * The call row's backspace: a tap takes the last digit, held it clears the number; an empty number keeps its column
  * empty. Moved out of the call row as it was, so the row can lay it on either side (FlorisBoard's ImeUi).
  * https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+ *
+ * Its container is a key's, as the model's deleteButton takes the keys' own background (btn_dialpad_key): GlassKey's
+ * shape (IconButtonDefaults.shapes' shape, the one its press morphs from) and its fill, the glass zone with glass on,
+ * the zone colour with "Glass effects" off, read from the same places.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad_view_unthemed.xml#deleteButton
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassKeypad.kt#GlassKey
+ * not ported: GlassKey (in app/src/main/java/com/yaz/dialer/ui/component/GlassKeypad.kt#GlassKey), the press's shape
+ * morph (platform: shapeForInteraction is the keypad's own, Delete keeps Material's ripple)
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Backspace(number: String, keySide: Dp, onDelete: () -> Unit, onClear: () -> Unit) {
     val haptics = rememberHaptics()
     val glass = LocalGlass.current
-    val base = Modifier.size(keySide).clip(CircleShape)
+    val shape = IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.largePressedShape).shape
+    val base = Modifier.size(keySide).clip(shape)
     if (number.isEmpty()) {
         Spacer(Modifier.size(keySide))
         return
     }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = (if (glass != null) base.glassZone(CircleShape, glass, lens = 1f) else base)
+        modifier = (if (glass != null) base.glassZone(shape, glass, lens = 1f) else base.background(MaterialTheme.colorScheme.zone))
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = "Delete",
@@ -1826,7 +1905,7 @@ private fun Backspace(number: String, keySide: Dp, onDelete: () -> Unit, onClear
 @Composable
 private fun Suggestions(
     typed: String,
-    digitsHint: String,
+    digitsHint: String?,
     wide: Boolean,
     matches: List<T9Match>,
     searchCursor: Map<String, SearchCursorRow>,
@@ -1862,6 +1941,9 @@ private fun Suggestions(
     // not ported: setQuery, showLocationPermission, setLayoutManager, setAdapter, initLoaders, the saved instance's query,
     // updatePositionRunnable (platform: Compose's state and LazyColumn hold them), setImage (platform: no picture
     // in an empty state, Suite U2)
+    // The ask as the model's: one line (new_permission_no_search) and one action (permission_single_turn_on), no
+    // sentence under it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/values/strings.xml#new_permission_no_search
     val emptyContentView: @Composable (Modifier) -> Unit = { emptyModifier ->
             // A zone on the page: Material 3's extra large corner (ShapeDefaults,
             // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
@@ -1876,12 +1958,6 @@ private fun Suggestions(
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center
                     )
-                    Text(
-                        "Dialer reads them on this phone only.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
                     BoldButton(onClick = onAllowContacts) { Text("Allow contacts") }
                 }
             }
@@ -1894,19 +1970,21 @@ private fun Suggestions(
     }
     if (typed.isEmpty()) {
         Box(modifier.then(onTouch), contentAlignment = Alignment.Center) {
-            // The hint fits the room the keys and their pills leave (Voicemail, Paste and SOS on two rows at the 200 %
-            // font): Compose's TextAutoSize.StepBased takes the largest size that fits, from its style's size down to
-            // the suite's 14 sp floor, never cut, never an ellipsis.
+            // The hint only while it warns (digits_hint VISIBLE in updateDialpadHint's emergency branch alone); it fits
+            // the room the keys leave: Compose's TextAutoSize.StepBased takes the largest size that fits, from its
+            // style's size down to the suite's 14 sp floor, never cut, never an ellipsis.
             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#StepBased
             // not ported: StepBased (Compose's own, called as it is)
-            val style = MaterialTheme.typography.bodyLarge
-            Text(
-                digitsHint,
-                style = style,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize)
-            )
+            if (digitsHint != null) {
+                val style = MaterialTheme.typography.bodyLarge
+                Text(
+                    digitsHint,
+                    style = style,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize)
+                )
+            }
         }
         return
     }

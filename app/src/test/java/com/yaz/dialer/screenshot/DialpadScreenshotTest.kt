@@ -1,8 +1,6 @@
 package com.yaz.dialer.screenshot
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -146,6 +144,50 @@ class DialpadScreenshotTest : ScreenshotBase() {
     @Test
     fun typedEdge() = pad("dialpad_typed", "56", edge = true)
 
+    // Requests.md point 115: "56" typed on a phone held sideways, 780 by 360 dp, by day and by night: the matches on 4
+    // parts, the dialpad on 6 (layout-land/dialpad_fragment.xml), the keys filling the height they are given. The frame
+    // and the picture as heldKey's, the window's size its own.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ScreenshotBase.kt#capture
+    // not ported: capture's devices (platform: the phone held sideways is a window of its own)
+    @Test
+    fun typedSideways() {
+        val log = Calls.log(compose.activity.packageName)
+        listOf(false, true).forEach { night ->
+            org.robolectric.RuntimeEnvironment.setQualifiers("w780dp-h360dp-land-xhdpi")
+            compose.activity.setContent {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                    com.yaz.dialer.ui.theme.DialerTheme(darkTheme = night, dynamicColor = false) {
+                        val look = com.yaz.dialer.ui.glass.rememberGlassLook(
+                            androidx.compose.material3.MaterialTheme.colorScheme, true, quiet = true, liquidZones = true
+                        )
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            com.yaz.dialer.ui.glass.LocalGlass provides look,
+                            androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+                            com.yaz.dialer.ui.component.LocalLeftHanded provides false
+                        ) {
+                            androidx.compose.runtime.key(night) {
+                                androidx.compose.foundation.layout.Box(
+                                    androidx.compose.ui.Modifier.fillMaxSize()
+                                        .glassGround(look, androidx.compose.material3.MaterialTheme.colorScheme.background)
+                                ) {
+                                    DialpadScreen(initial = "56", onClose = {}, entries = Calls.people, calls = log)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.waitForIdle()
+            compose.onRoot().captureRoboImage(
+                "src/test/screenshots/dialpad_typed_sideways_phone_${if (night) "dark" else "light"}.png",
+                roborazziOptions = com.github.takahirom.roborazzi.RoborazziOptions(
+                    compareOptions = com.github.takahirom.roborazzi.RoborazziOptions.CompareOptions(changeThreshold = 0f),
+                    recordOptions = com.github.takahirom.roborazzi.RoborazziOptions.RecordOptions(resizeScale = 0.5)
+                )
+            )
+        }
+    }
+
     // Requests.md point 96: a touch down on the matches slides the dialpad down (MainSearchController's
     // onSearchListTouch, hideDialpad), the list taking the keys' height, the digits at the bottom with Delete and the
     // round dialpad button over them. The down is cancelled, so no row takes a click.
@@ -246,26 +288,6 @@ class DialpadScreenshotTest : ScreenshotBase() {
     // An emergency number: "Emergency call" in red in the line the place holds otherwise, the number where it was.
     @Test
     fun emergency() = pad("dialpad_emergency", "112")
-
-    // Text on the clipboard: Paste between Voicemail and SOS, in their row under the digits (the pill reads the clip's
-    // MIME type as TextView's canPasteAsPlainText does, no classifier).
-    // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/TextView.java#canPasteAsPlainText
-    private fun phoneClip() {
-        val clip = ClipData.newPlainText("", "+33 6 12 34 56 78")
-        compose.activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-    }
-
-    @Test
-    fun paste() {
-        phoneClip()
-        pad("dialpad_paste", "")
-    }
-
-    @Test
-    fun pasteEdge() {
-        phoneClip()
-        pad("dialpad_paste", "", edge = true)
-    }
 
     // Out of service on a carrier that asks for the warning (requests.md point 28): the empty dialpad's hint reads
     // "Emergency calling not available", whole at 200 % and on a 360 dp phone (its autoSize). The carrier config and the

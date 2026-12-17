@@ -13,8 +13,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -39,10 +41,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.yaz.dialer.ui.theme.customColors
+import com.yaz.dialer.ui.component.ReadableMinSize
 import com.yaz.dialer.ui.component.rememberHaptics
+import com.yaz.dialer.ui.glass.GlassLook
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import java.util.Locale
@@ -57,9 +59,21 @@ private const val HOLD_SECONDS = 3
  * The emergency call, next to Voicemail. A tap only says how it works;
  * held, it fills with red second by second, a buzz each second, and
  * calls when full. Letting go before cancels.
+ *
+ * Drawn as the kit's QuietButton draws Voicemail beside it, one look glass on and off: its shape (TextButton's
+ * ButtonDefaults.textShape), its container (with glass, the quiet pane of the floating tint, GlassLook's zoneTint set to
+ * its floatTint; without, the text button's own containerColor), its content colour (the text button's contentColor),
+ * its padding (ContentPadding in glass, TextButtonContentPadding without) and its least size (ButtonDefaults.MinWidth
+ * and MinHeight); its words labelLarge, TextButton's style, shrinking (TextAutoSize.StepBased) down to 14 sp so the
+ * pill holds on its half of the row. Its 3 s hold, its fill, its lift and its haptics stay its own, held, the pill in
+ * hang up red as before.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/BoldButtons.kt#QuietButton
+ * not ported: QuietButton's click and its haptics.tick (platform: SOS calls on a 3 s hold, never on a click), its
+ * enabled (platform: SOS is never disabled), GlassTarget (in
+ * app/src/main/java/com/yaz/dialer/feature/dialpad/Sos.kt#SosButton: minimumInteractiveComponentSize below)
  */
 @Composable
-fun SosButton(onCall: (String) -> Unit) {
+fun SosButton(onCall: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val number = remember { emergencyNumber(context) }
@@ -87,13 +101,20 @@ fun SosButton(onCall: (String) -> Unit) {
     val motion = MaterialTheme.motionScheme
     val lift by animateFloatAsState(if (holding) 1.08f else 1f, motion.fastSpatialSpec(), label = "sos")
     val glass = LocalGlass.current
-    val shape = CircleShape
+    val shape = ButtonDefaults.textShape
+    val colors = ButtonDefaults.textButtonColors()
+    // QuietButton's pane: the floating tint, as before the card's tone came to the zones (a text button has no
+    // container of its own).
+    val pane = if (glass == null || !glass.quiet) glass else remember(glass) {
+        GlassLook(glass.dark, glass.ground, glass.halos, zoneTint = glass.floatTint, floatTint = glass.floatTint, accentTint = glass.accentTint, quiet = true)
+    }
+    val contentPadding = if (glass != null) ButtonDefaults.ContentPadding else ButtonDefaults.TextButtonContentPadding
     // Held, filled in hang up red, the fill's roles: its accent under its onAccent (CustomColors.kt).
     val hangUp = customColors().hangUpFill
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             // Its target is Material's: the pill keeps its look and minimumInteractiveComponentSize reserves
             // LocalMinimumInteractiveComponentSize (48 dp) around it, centred. Its name and its press sit on those
             // reserved bounds (before it in the chain): a touch in the margin lands on the number field under the row
@@ -134,21 +155,24 @@ fun SosButton(onCall: (String) -> Unit) {
                 scaleX = lift
                 scaleY = lift
             }
+            .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
             .clip(shape)
-            .then(if (glass != null) Modifier.glassZone(shape, glass, lens = 1f) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh))
+            .then(if (pane != null) Modifier.glassZone(shape, pane, lens = 1f) else Modifier.background(colors.containerColor))
             // Held, the whole pill turns red and fills with a deeper red.
             .drawBehind {
                 if (holding) drawRect(hangUp.accent.copy(alpha = 0.7f))
                 drawRect(hangUp.accent, size = size.copy(width = size.width * fill.value))
             }
-            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .padding(contentPadding)
     ) {
+        val style = MaterialTheme.typography.labelLarge
         labels.forEach { candidate ->
             Text(
                 candidate,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = if (holding) hangUp.onAccent else MaterialTheme.colorScheme.error,
+                style = style,
+                color = if (holding) hangUp.onAccent else colors.contentColor,
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize),
                 modifier = if (candidate == label) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }
             )
         }

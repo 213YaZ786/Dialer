@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -173,8 +174,9 @@ class DialpadBehaviourTest : ScreenshotBase() {
     fun touchWithoutDigitsCloses() {
         var closed = false
         pad("", onClose = { closed = true })
-        compose.onNodeWithText("Type a number or a name").performTouchInput {
-            down(center)
+        // No hint on an empty dialpad (point 118): the touch lands on the empty room the list stands in, above the keys.
+        compose.onRoot().performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(centerX, height * 0.2f))
             cancel()
         }
         compose.waitForIdle()

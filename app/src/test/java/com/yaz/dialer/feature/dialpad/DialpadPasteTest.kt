@@ -2,18 +2,13 @@ package com.yaz.dialer.feature.dialpad
 
 import android.Manifest
 import android.content.ClipData
-import android.content.ClipDescription
 import android.content.ClipboardManager
-import android.net.Uri
 import android.telephony.PhoneNumberUtils
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.screenshot.ScreenshotBase
@@ -33,8 +28,8 @@ import org.robolectric.annotation.GraphicsMode
  * through the dialpad's own screen. Paste is run as Android's text toolbar runs it, TextView's
  * onTextContextMenuItem(android.R.id.paste), the way frameworks/base's TextViewTest runs Copy and Cut on a real
  * TextView; what goes in is filtered by the model's UnicodeDialerKeyListener alone. The long press on the digits is
- * left to Android (the model's onLongClick returns false), the keys and Delete act at the cursor (keyPressed's
- * KeyEvent), and the Paste pill shows for text on the clipboard only.
+ * left to Android (the model's onLongClick returns false), and the keys and Delete act at the cursor (keyPressed's
+ * KeyEvent). No Paste pill (requests.md point 113): the model's digits paste through Android's long press alone.
  * https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/tests/coretests/src/android/widget/TextViewTest.java#testCopyShouldNotThrowException
  * The digits' grouping (DialerPhoneNumberFormattingTextWatcher) is made off the main thread and may be added after the
  * screen settles: a number it groups is compared without its separators, and the texts edited at a cursor hold a
@@ -154,17 +149,6 @@ class DialpadPasteTest : ScreenshotBase() {
         assertEquals("061299,,34", text())
     }
 
-    // The Paste pill pastes through the same onTextContextMenuItem.
-    // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/TextView.java#canPasteAsPlainText
-    @Test
-    fun pillPastes() {
-        clipboard.setPrimaryClip(ClipData.newPlainText("", "0612345678"))
-        dialpad()
-        compose.onNodeWithText("Paste").performClick()
-        compose.waitForIdle()
-        assertEquals("0612345678", PhoneNumberUtils.stripSeparators(text()))
-    }
-
     // The long press on the digits is not ours: the model's onLongClick shows the cursor and returns false, so
     // Android's own long press (its text toolbar) goes on, empty or not.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onLongClick
@@ -210,29 +194,5 @@ class DialpadPasteTest : ScreenshotBase() {
         compose.onNode(hasContentDescription("Delete")).performTouchInput { longClick() }
         compose.waitForIdle()
         assertEquals("", text())
-    }
-
-    // The pill's condition: a text clip (plain or HTML) shows it; an image, or nothing, hides it, the change of clip
-    // read by the screen's listener.
-    // https://raw.githubusercontent.com/LineageOS/android_frameworks_base/lineage-23.0/core/java/android/widget/TextView.java#canPasteAsPlainText
-    @Test
-    fun pillShowsForTextOnly() {
-        clipboard.setPrimaryClip(ClipData.newPlainText("", "0612345678"))
-        assertTrue(canPasteAsPlainText(clipboard))
-        dialpad()
-        assertEquals(1, compose.onAllNodesWithText("Paste").fetchSemanticsNodes().size)
-
-        clipboard.setPrimaryClip(ClipData.newHtmlText("", "0612345678", "<b>0612345678</b>"))
-        assertTrue(canPasteAsPlainText(clipboard))
-
-        clipboard.setPrimaryClip(
-            ClipData(ClipDescription("", arrayOf("image/png")), ClipData.Item(Uri.parse("content://media/external/images/media/1")))
-        )
-        assertFalse(canPasteAsPlainText(clipboard))
-        compose.waitForIdle()
-        assertEquals(0, compose.onAllNodesWithText("Paste").fetchSemanticsNodes().size)
-
-        clipboard.clearPrimaryClip()
-        assertFalse(canPasteAsPlainText(clipboard))
     }
 }

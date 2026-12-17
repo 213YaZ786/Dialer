@@ -1043,7 +1043,11 @@ private fun HintDim(on: Boolean) {
     }
 }
 
-/** What the show means, on a pane of glass: what moves, how, and how to close. */
+/**
+ * What the show means, on a pane of glass: one line, as the model's search asks in one line
+ * (new_permission_no_search); any tap closes the show, as the overlay above does.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/values/strings.xml#new_permission_no_search
+ */
 @Composable
 private fun HintCard(modifier: Modifier) {
     val look = LocalGlass.current
@@ -1058,10 +1062,7 @@ private fun HintCard(modifier: Modifier) {
             .then(if (look != null) Modifier.glassZone(shape, look, lens = 1f) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh))
             .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
-        Text("The dialpad button moves", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        // One short instruction, no sentence (ui-rules 1): any tap closes the show, as the overlay above does.
-        Text("Hold it, then slide it", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        Text("Hold the dialpad button to move it", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
 }
 
