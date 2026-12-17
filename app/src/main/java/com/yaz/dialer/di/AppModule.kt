@@ -5,6 +5,7 @@ import com.yaz.dialer.core.dial.DialRequests
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.data.calllog.CallHistory
 import com.yaz.dialer.data.contacts.PhoneBook
+import com.yaz.dialer.data.settings.PreferredSimStore
 import com.yaz.dialer.data.settings.PrefixStore
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.feature.settings.SettingsViewModel
@@ -19,9 +20,10 @@ import org.koin.dsl.module
 val appModule = module {
     single { SettingsStore(androidContext()) }
     single { PrefixStore(androidContext()) }
+    single { PreferredSimStore(androidContext()) }
     // On the main thread: Telecom calls back there, and a Call is only
     // touched from it.
-    single { CallStore(androidContext(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), get()) }
+    single { CallStore(androidContext(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), get(), get()) }
     single { PhoneBook(androidContext(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
     single { CallHistory(androidContext(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
     single { CellWatch(androidContext(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }

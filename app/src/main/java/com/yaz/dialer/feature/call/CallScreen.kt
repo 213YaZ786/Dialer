@@ -65,6 +65,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import com.yaz.dialer.R
+import com.yaz.dialer.ui.component.GlassCheck
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.verticalScroll
@@ -1353,21 +1358,58 @@ private fun OnHoldFragment(secondaryInfo: CallInfo, textAppearance: TextStyle) {
     }
 }
 
-/** The SIMs Telecom offers for this call, when no default is set. */
+/**
+ * The SIMs Telecom offers for this call, when no default is set and none is remembered: LineageOS's
+ * SelectPhoneAccountDialogFragment#onCreateDialog in the app's SimChooser. Each entry a tap that selects it with the
+ * box's state (selectionListener); a SIM not selectable greyed with its hint; under them, when the options allow it
+ * (getCanSetDefault), the default_account_checkbox row "Remember this choice", the whole row a tap on its box as SMS's
+ * ReportSpamDialog draws its checkbox row; isDefaultChecked kept across a turn of the screen (onSaveInstanceState).
+ * The list is not drawn while the worker still looks for a remembered SIM (the model shows its dialog once it answers).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/contacts/common/widget/SelectPhoneAccountDialogFragment.java#onCreateDialog
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#SimChooser
+ * https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ReportSpam.kt#ReportSpamDialog
+ * not ported: onCreateDialog (as a function of its own: Compose draws the chooser here while the call waits for its SIM)
+ * not ported: setTitle, select_account_dialog_title (the status line above says "Choose a SIM")
+ * not ported: SelectAccountListAdapter, select_account_list_item (each entry here is its label and hint as Text)
+ * not ported: onCancel, RESULT_DISMISSED (Cancel below hangs the call up, as the model's onDialogDismissed disconnects it)
+ * not ported: ProtoParsers, getArguments, ARG_OPTIONS, getCallId (the options are the call's state)
+ * not ported: ReportSpamDialog's dialog, title and buttons (only its checkbox row)
+ */
 @Composable
 private fun SimChooser(call: CallInfo, actions: CallStore) {
+    var isDefaultChecked by rememberSaveable(call.id) { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.fillMaxWidth()) {
+        if (call.sims.isNotEmpty()) ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 8.dp)) {
                 call.sims.forEach { sim ->
-                    Text(
-                        sim.label,
-                        style = MaterialTheme.typography.titleMedium,
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = sim.enabled) { actions.chooseSim(call.id, sim, isDefaultChecked) }
+                            .padding(horizontal = 24.dp, vertical = 16.dp)
+                    ) {
+                        Text(
+                            sim.label,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (sim.enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        )
+                        sim.hint?.let { hint ->
+                            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (call.canSetDefault) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { actions.chooseSim(call.id, sim) }
-                            .padding(horizontal = 24.dp, vertical = 16.dp)
-                    )
+                            .toggleable(value = isDefaultChecked, role = Role.Checkbox, onValueChange = { isDefaultChecked = it })
+                            .padding(horizontal = 24.dp, vertical = 8.dp)
+                    ) {
+                        GlassCheck(checked = isDefaultChecked, onCheckedChange = null)
+                        Text(stringResource(R.string.pre_call_select_phone_account_remember), modifier = Modifier.weight(1f, fill = false))
+                    }
                 }
             }
         }

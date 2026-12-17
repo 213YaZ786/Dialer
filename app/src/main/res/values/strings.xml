@@ -91,4 +91,7 @@
     <!-- LineageOS InCallUI's telecomeventui strings: https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/telecomeventui/res/values/strings.xml -->
     <string name="always_warn">Show warning every time</string>
     <string name="details">You are calling an international number and charges may apply.</string>
+    <!-- LineageOS Dialer's preferredsim strings: https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/preferredsim/impl/res/values/strings.xml -->
+    <string name="pre_call_select_phone_account_remember">Remember this choice</string>
+    <string name="pre_call_select_phone_account_hint_other_sim_in_use">Not available while using <xliff:g example="SIM 1" id="other_sim" xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">%1$s</xliff:g></string>
 </resources>

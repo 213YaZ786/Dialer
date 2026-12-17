@@ -143,10 +143,12 @@ class ReviewScreenshotTest : ScreenshotBase() {
         screenshotName: String,
         held: Boolean = true,
         interact: () -> Unit = {},
+        darkMode: Boolean = false,
+        fontScale: Float = 1f,
         body: @Composable () -> Unit
     ) {
         devices.forEach { (deviceName, deviceSpec) ->
-            captureForDevice(deviceName, deviceSpec, screenshotName, held, interact, body = body)
+            captureForDevice(deviceName, deviceSpec, screenshotName, held, interact, darkMode = darkMode, fontScale = fontScale, body = body)
         }
     }
 
@@ -327,7 +329,15 @@ class ReviewScreenshotTest : ScreenshotBase() {
      * The call screen over [first], as CallActivity draws CallStore's state; the store's Controls, which the bound
      * InCallService sets, answer mute and route as Telecom answers them (CallKeysTest's), into the state shown.
      */
-    private fun callScreen(name: String, first: CallsState, keypad: Boolean = false, canShowKeys: Boolean = false, tap: () -> Unit = {}) {
+    private fun callScreen(
+        name: String,
+        first: CallsState,
+        keypad: Boolean = false,
+        canShowKeys: Boolean = false,
+        darkMode: Boolean = false,
+        fontScale: Float = 1f,
+        tap: () -> Unit = {}
+    ) {
         callContacts()
         var state by mutableStateOf(first)
         store.controls = object : CallStore.Controls {
@@ -339,7 +349,7 @@ class ReviewScreenshotTest : ScreenshotBase() {
                 state = state.copy(route = route)
             }
         }
-        captureMultiDevice(name, interact = {
+        captureMultiDevice(name, darkMode = darkMode, fontScale = fontScale, interact = {
             Thread.sleep(1000)
             frames()
             tap()
@@ -395,6 +405,32 @@ class ReviewScreenshotTest : ScreenshotBase() {
             )
         )
     }
+
+    // Requests.md point 81: the chooser for a number of one contact, "Remember this choice" under the SIMs (the worker's
+    // canSetDefault); by night ticked, at the 200 % font: the class's callSimChooser, captured through its
+    // captureMultiDevice with Now in Android's darkMode and the app's fontScale.
+    // https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureMultiDevice
+    // not ported: captureMultiDevice (the class's own, above)
+    private fun rememberChooser(): CallsState {
+        val service = ComponentName("com.android.phone", "com.android.services.telephony.TelephonyConnectionService")
+        return one(
+            call(
+                1, CallPhase.CHOOSE_SIM, JOELLE, JOELLE_NUMBER,
+                sims = listOf(SimChoice(PhoneAccountHandle(service, "1"), "Orange"), SimChoice(PhoneAccountHandle(service, "2"), "Free"))
+            ).copy(canSetDefault = true)
+        )
+    }
+
+    @Test
+    fun callSimChooserRemember() = callScreen("call_sim_chooser_remember", rememberChooser())
+
+    @Test
+    fun callSimChooserRememberDark() = callScreen("call_sim_chooser_remember", rememberChooser(), darkMode = true) {
+        tapText("Remember this choice")
+    }
+
+    @Test
+    fun callSimChooserRememberFont200() = callScreen("call_sim_chooser_remember_font200", rememberChooser(), fontScale = 2f)
 
     // The call ends while shown (ending, below): it is never drawn ended from its first frame.
     @Test
@@ -1172,6 +1208,18 @@ class ReviewScreenshotTest : ScreenshotBase() {
     fun settingsAddPrefix() {
         prefixes()
         settingsScreen("settings_add_prefix", "Calls", "Blocked prefixes", "Add", field = true)
+    }
+
+    // Requests.md point 81: three contacts' SIMs remembered, the tile then shown, its dialog open: the class's
+    // settingsPrefixes with the table filled, captured through captureMultiDevice.
+    // https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureMultiDevice
+    // not ported: captureMultiDevice (the class's own, above)
+    @Test
+    fun settingsRememberedSims() {
+        val store: com.yaz.dialer.data.settings.PreferredSimStore = GlobalContext.get().get()
+        val service = ComponentName("com.android.phone", "com.android.services.telephony.TelephonyConnectionService")
+        listOf("11", "12", "13").forEach { store.update(it, PhoneAccountHandle(service, "1")) }
+        settingsScreen("settings_remembered_sims", "Calls", "Remembered SIMs")
     }
 
     @Test

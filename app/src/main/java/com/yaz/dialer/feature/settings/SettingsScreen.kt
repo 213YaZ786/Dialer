@@ -85,7 +85,9 @@ import com.yaz.dialer.core.update.Updates
 import com.yaz.dialer.data.contacts.ContactDisplayPreferences.DisplayOrder
 import com.yaz.dialer.data.contacts.ContactDisplayPreferences.SortOrder
 import com.yaz.dialer.data.settings.AnnounceMode
+import com.yaz.dialer.data.settings.PreferredSimStore
 import com.yaz.dialer.data.settings.PrefixAction
+import kotlinx.coroutines.launch
 import com.yaz.dialer.data.settings.ThemeMode
 import com.yaz.dialer.feature.main.Setup
 import com.yaz.dialer.feature.main.SetupStep
@@ -118,7 +120,7 @@ import com.yaz.dialer.ui.theme.textScaleLabel
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
-private enum class OpenDialog { NONE, THEME, TEXT_SIZE, UPDATES, ANNOUNCE, NOT_SALES, PREFIXES, ADD_PREFIX, SORT_ORDER, DISPLAY_ORDER }
+private enum class OpenDialog { NONE, THEME, TEXT_SIZE, UPDATES, ANNOUNCE, NOT_SALES, PREFIXES, ADD_PREFIX, SORT_ORDER, DISPLAY_ORDER, REMEMBERED_SIMS }
 
 /** The groups of settings: folded one under another on a phone, a list and the open one's page on a wide window. */
 private val CALLS = SettingsSection("calls", "Calls", AppIcons.Call)
@@ -178,6 +180,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
 
     val cell: CellWatch = koinInject()
     val sims by cell.sims.collectAsState()
+    val rememberedSimsTile = rememberedSimsTile { dialog = OpenDialog.REMEMBERED_SIMS }
     // Android's Advanced Protection decides two of the switches when it is on.
     val strict = remember { AdvancedProtection.isOn(context) }
     val byAndroid = "On while Android's Advanced Protection is on."
@@ -301,6 +304,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 summary = "The start of numbers you block or silence",
                 onClick = { dialog = OpenDialog.PREFIXES }
             ),
+            rememberedSimsTile,
             // LineageOS's helplines of the SIM's country, a page of their own (the model's HelplineActivity, opened from
             // its Dialer's settings).
             // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/helplines/HelplineActivity.java#HelplineActivity
@@ -631,8 +635,74 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 dialog = OpenDialog.PREFIXES
             }
         )
+        // The remembered SIMs forgotten: the model's provider delete on its CONTENT_URI with no selection, off the main
+        // thread, asked as RecentsScreen asks "Clear call history?" (its title, one line, the confirmation filled,
+        // Cancel, touches refused under another app's window).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/preferredsim/impl/PreferredSimFallbackProvider.java#delete
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#L350-L374
+        // not ported: checkWriteContactsPermission, getCallingPackage, selection, selectionArgs (the app's own file, wiped whole)
+        // not ported: undo, clearCallLog (the call history's own)
+        OpenDialog.REMEMBERED_SIMS -> RememberedSimsDialog(onDismiss = { dialog = OpenDialog.NONE })
         OpenDialog.NONE -> Unit
     }
+}
+
+/**
+ * The SIMs remembered per contact (point 81): the table read off the main thread, its count shown; the tile only with
+ * more than one SIM able to call (TelecomManager's getCallCapablePhoneAccounts, the accounts the model's chooser lists)
+ * or a table not empty. The model has no screen for them: its provider's delete without a selection wipes them all,
+ * which the tile asks for. Its own function, as SettingsScreen's body is at the size Robolectric's instrumentation
+ * still takes.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/preferredsim/impl/PreferredSimFallbackProvider.java#L107-L127
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/settings/SettingsScreen.kt#L286-L292
+ * not ported: checkWriteContactsPermission, getCallingPackage, selection, selectionArgs (the app's own file, wiped whole)
+ */
+@Composable
+private fun rememberedSimsTile(onClick: () -> Unit): SettingsActionTile? {
+    val context = LocalContext.current
+    val preferredSims: PreferredSimStore = koinInject()
+    val rememberedSims by preferredSims.count.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(preferredSims) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { preferredSims.load() }
+    }
+    val callCapablePhoneAccounts = remember {
+        runCatching { context.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts.size }.getOrDefault(0)
+    }
+    if (callCapablePhoneAccounts <= 1 && rememberedSims == 0) return null
+    return SettingsActionTile(
+        id = "rememberedSims", name = "Remembered SIMs", title = "Remembered SIMs", icon = AppIcons.Smartphone,
+        value = if (rememberedSims == 0) "None" else "$rememberedSims contact" + (if (rememberedSims > 1) "s" else ""),
+        summary = "The SIM each contact is called with",
+        onClick = onClick
+    )
+}
+
+/**
+ * The remembered SIMs forgotten: the model's provider delete on its CONTENT_URI with no selection, off the main thread,
+ * asked as RecentsScreen asks "Clear call history?" (its title, one line, the confirmation filled, Cancel, touches
+ * refused under another app's window).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/preferredsim/impl/PreferredSimFallbackProvider.java#L107-L127
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#L350-L374
+ * not ported: checkWriteContactsPermission, getCallingPackage, selection, selectionArgs (the app's own file, wiped whole)
+ * not ported: undo, clearCallLog, confirmClear (the call history's own)
+ */
+@Composable
+private fun RememberedSimsDialog(onDismiss: () -> Unit) {
+    val preferredSims: PreferredSimStore = koinInject()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    ZoneAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Forget the remembered SIMs?") },
+        text = { Text("Each contact's SIM is asked again.") },
+        confirmButton = {
+            BoldButton(filled = true, onClick = {
+                onDismiss()
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) { preferredSims.delete() }
+            }) { Text("Forget") }
+        },
+        dismissButton = { QuietButton(onClick = onDismiss) { Text("Cancel") } },
+        refuseObscuredTaps = true
+    )
 }
 
 /**

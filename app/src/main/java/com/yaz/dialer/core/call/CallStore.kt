@@ -1,6 +1,7 @@
 package com.yaz.dialer.core.call
 
 import android.content.Context
+import com.yaz.dialer.data.settings.PreferredSimStore
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.core.shortcuts.ShortcutUsageReporter
 import android.net.Uri
@@ -33,8 +34,11 @@ import kotlinx.coroutines.launch
 /** Where a call stands, in the words the call screen needs. */
 enum class CallPhase { CHOOSE_SIM, DIALING, RINGING, ACTIVE, HOLDING, ENDED }
 
-/** A SIM, or any account a call can go out on, as Telecom offers it. */
-data class SimChoice(val handle: PhoneAccountHandle, val label: String)
+/**
+ * A SIM, or any account a call can go out on, as Telecom offers it; not [enabled] while a call goes on over another
+ * SIM, with its [hint] (SelectPhoneAccountDialogOptions.Entry's enabled and hint, PreferredAccountWorker).
+ */
+data class SimChoice(val handle: PhoneAccountHandle, val label: String, val enabled: Boolean = true, val hint: String? = null)
 
 data class CallInfo(
     /** Stable for the life of the call, for keys and notification actions. */
@@ -54,6 +58,11 @@ data class CallInfo(
     /** Why it ended, in the network's own words when it gave any. */
     val endedReason: String?,
     val sims: List<SimChoice>,
+    /**
+     * The SIM chooser may offer "Remember this choice": the number is one contact's (the model's
+     * SelectPhoneAccountDialogOptions canSetDefault, PreferredAccountWorker).
+     */
+    val canSetDefault: Boolean = false,
     /** The people of a conference, each its own call inside it. */
     val participants: List<Participant> = emptyList(),
     /** A ringing call that can be declined with a text, and the replies offered. */
@@ -188,7 +197,13 @@ fun interface InCallStateListener {
  * ask for actions here; the service does what needs its own powers (audio
  * routes, mute) through [Controls], set while it is bound.
  */
-class CallStore(private val context: Context, private val scope: CoroutineScope, private val settings: SettingsStore) {
+class CallStore(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val settings: SettingsStore,
+    /** The SIMs remembered per contact (PreferredSimFallbackProvider's table). */
+    private val preferredSims: PreferredSimStore = PreferredSimStore(context)
+) {
 
     /** What only the bound InCallService can do. */
     interface Controls {
@@ -241,6 +256,13 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     private val hasShownWiFiToLteHandoverToast = HashSet<Int>()
     private val doNotShowDialogForHandoffToWifiFailure = HashSet<Int>()
     private val pendingDisconnectCalls = HashSet<Int>()
+    // Each call waiting for its account: the worker asked once (InCallActivity's showPhoneAccountSelectionDialog), its
+    // chooser's options once it answered, and the call's PreferredAccountRecorder (DialerCall's
+    // setPreferredAccountRecorder).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/call/DialerCall.java#L173
+    private val accountAsked = HashSet<Int>()
+    private val selectPhoneAccountDialogOptions = HashMap<Int, SelectPhoneAccountDialogOptions>()
+    private val preferredAccountRecorder = HashMap<Int, PreferredAccountRecorder>()
 
     // The dialog open over the call screen (InCallActivity's errorDialog), null when none.
     private val _dialog = MutableStateFlow<CallDialog?>(null)
@@ -476,6 +498,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
                 // question of the call that disconnected.
                 if (state == Call.STATE_DISCONNECTED) postDialWaits.remove(id)
                 publish()
+                if (state == Call.STATE_SELECT_PHONE_ACCOUNT) showPhoneAccountSelectionDialog(id, call)
                 if (state == Call.STATE_DISCONNECTED) {
                     showDialogOrToastForDisconnectedCall(id, call)
                     onDisconnect(call)
@@ -523,6 +546,7 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         callbacks[id] = callback
         call.registerCallback(callback)
         publish()
+        if (call.details.state == Call.STATE_SELECT_PHONE_ACCOUNT) showPhoneAccountSelectionDialog(id, call)
 
         // Every call but an incoming one tells the launcher its contact's shortcut was used, as LineageOS InCallUI's
         // CallList#onCallAdded does (Apache-2.0); DialerCall's INCOMING is Telecom's STATE_RINGING.
@@ -831,6 +855,9 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
         hasShownLteToWiFiHandoverToast.remove(id)
         hasShownWiFiToLteHandoverToast.remove(id)
         doNotShowDialogForHandoffToWifiFailure.remove(id)
+        accountAsked.remove(id)
+        selectPhoneAccountDialogOptions.remove(id)
+        preferredAccountRecorder.remove(id)
         calls.remove(id)
         publish()
         // The last call gone: Telecom unbinds, InCallServiceImpl#onUnbind tears the presenter down.
@@ -953,7 +980,87 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
     }.getOrNull()
     fun mute(on: Boolean) = controls?.applyMute(on)
     fun route(route: AudioRoute) = controls?.applyRoute(route)
-    fun chooseSim(id: Int, sim: SimChoice) = calls[id]?.phoneAccountSelected(sim.handle, false)
+    /** The SIM tapped in the chooser, [setDefault] its "Remember this choice" (SelectPhoneAccountListener's result). */
+    fun chooseSim(id: Int, sim: SimChoice, setDefault: Boolean = false) = onPhoneAccountSelected(sim.handle, setDefault, id)
+
+    /**
+     * A call waiting for its account (Telecom's STATE_SELECT_PHONE_ACCOUNT, the model's getWaitingForAccountCall): the
+     * worker asked off the main thread with the accounts Telecom offers; a SIM it selects is used at once, silently,
+     * else the chooser shows with its options and the call keeps its PreferredAccountRecorder. Asked once per call.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L337-L395
+     * not ported: EXTRA_SUGGESTED_PHONE_ACCOUNTS, PhoneAccountSuggestion (the candidates are the accounts Telecom offers, AVAILABLE_PHONE_ACCOUNTS, as the chooser has them, simsOffered)
+     * not ported: isVisible, SelectPhoneAccountDialogFragment, newInstance, setCallId, getSupportFragmentManager, SELECT_ACCOUNT_FRAGMENT (the chooser is the call screen's own panel, drawn from the state)
+     * not ported: preferredAccountWorkerResultListener, ListenableFuture, throwable, RuntimeException (a coroutine; the worker's queries are guarded, an answer always comes)
+     * not ported: PreferredSimComponent (the worker is made here, with the store Koin gives)
+     */
+    private fun showPhoneAccountSelectionDialog(id: Int, waitingForAccountCall: Call) {
+        if (!accountAsked.add(id)) {
+            return
+        }
+        val details = waitingForAccountCall.details
+        // A hidden number is never remembered: no number for the worker.
+        val number = getNumber(waitingForAccountCall).takeIf { details.handlePresentation == TelecomManager.PRESENTATION_ALLOWED }
+        val phoneAccountHandles = simsOffered(details)
+        // The calls' accounts read here, on the main thread where the calls live, for the worker's background run.
+        val activeCalls = getActiveCalls()
+        val preferredAccountWorker = PreferredAccountWorker(context, preferredSims) { activeCalls }
+        scope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                preferredAccountWorker.doInBackground(number, phoneAccountHandles)
+            }
+            if (calls[id] !== waitingForAccountCall || waitingForAccountCall.details.state != Call.STATE_SELECT_PHONE_ACCOUNT) {
+                return@launch
+            }
+            if (result.selectedPhoneAccountHandle != null) {
+                onPhoneAccountSelected(result.selectedPhoneAccountHandle, false, id)
+                return@launch
+            }
+
+            preferredAccountRecorder[id] = PreferredAccountRecorder(result.dataId)
+            selectPhoneAccountDialogOptions[id] = result.dialogOptions ?: preferredAccountWorker.createDialogOptionsBuilder(phoneAccountHandles, null)
+            publish()
+        }
+    }
+
+    /**
+     * The chooser's answer, InCallActivity's SelectPhoneAccountListener#onPhoneAccountSelected: the account given to
+     * Telecom for the call, then the call's recorder told, which writes it off the main thread when it was ticked.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L1595-L1629
+     * not ported: onDialogDismissed (the chooser's Cancel is the call screen's hangUp, which disconnects the call as it does)
+     * not ported: TAG, LogUtil, appContext, getCallById (the app logs nothing of a call; the call is found by its id here)
+     */
+    private fun onPhoneAccountSelected(selectedAccountHandle: PhoneAccountHandle, setDefault: Boolean, callId: Int) {
+        val call = calls[callId]
+
+        if (call != null) {
+            call.phoneAccountSelected(selectedAccountHandle, false)
+            val recorder = preferredAccountRecorder.remove(callId)
+            if (recorder != null) {
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    recorder.record(preferredSims, selectedAccountHandle, setDefault)
+                }
+            }
+        }
+    }
+
+    /**
+     * The accounts of the calls going on, as ActiveCallsCallListListener#onCallListChange gives them to ActiveCalls:
+     * each call not disconnected that has an account.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/ActiveCallsCallListListener.java#onCallListChange
+     * not ported: onCallListChange (its loop is this function, asked when the worker needs the list rather than at each change)
+     * not ported: onIncomingCall, onUpgradeToVideo, onSessionModificationStateChange, onDisconnect, onWiFiToLteHandover, onHandoverToWifiFailed, onInternationalCallOnWifi (empty in the model)
+     * not ported: ActiveCallInfo, ActiveCallsComponent, setActiveCalls (the worker asks this list itself)
+     */
+    private fun getActiveCalls(): List<PhoneAccountHandle> {
+        val activeCalls = ArrayList<PhoneAccountHandle>()
+        for (call in calls.values.toList()) {
+            val accountHandle = call.details.accountHandle
+            if (call.details.state != Call.STATE_DISCONNECTED && accountHandle != null) {
+                activeCalls.add(accountHandle)
+            }
+        }
+        return activeCalls
+    }
 
     /**
      * A call's wait ";" reached, as LineageOS InCallUI's InCallPresenter#onPostDialCharWait (Apache-2.0): the digits
@@ -1149,7 +1256,9 @@ class CallStore(private val context: Context, private val scope: CoroutineScope,
             canMerge = call.conferenceableCalls.isNotEmpty() || details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE),
             canSwap = details.can(Call.Details.CAPABILITY_SWAP_CONFERENCE) || calls.size > 1,
             endedReason = details.disconnectCause?.label?.toString()?.takeIf { it.isNotBlank() },
-            sims = if (phase == CallPhase.CHOOSE_SIM) simsOffered(details) else emptyList(),
+            // The chooser's SIMs once the worker has answered (none while it looks for a remembered one).
+            sims = if (phase == CallPhase.CHOOSE_SIM) selectPhoneAccountDialogOptions[id]?.entries.orEmpty() else emptyList(),
+            canSetDefault = phase == CallPhase.CHOOSE_SIM && selectPhoneAccountDialogOptions[id]?.canSetDefault == true,
             canReplyByText = phase == CallPhase.RINGING && details.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT),
             replies = call.cannedTextResponses.orEmpty().ifEmpty { DEFAULT_REPLIES },
             outgoing = details.callDirection == Call.Details.DIRECTION_OUTGOING,
