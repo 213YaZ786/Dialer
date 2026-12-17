@@ -121,6 +121,8 @@ import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.theme.customColors
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
@@ -380,9 +382,17 @@ private fun IncallButtonGrid(buttons: List<CallButton>) {
             .padding(start = IncallWindowMarginHorizontal, end = IncallWindowMarginHorizontal),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Each row as FlorisBoard's ImeUi row: the one-handed side read from the settings, the cells laid from the
+        // start for END (a right hand, More last at the bottom end) and from the end for START (Settings' Left-handed,
+        // More at the bottom start), each cell keeping its own layout.
+        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+        // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (the cells keep their weight), the
+        // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+        val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
         for (row in 0 until INCALL_NUM_ROWS) {
             Row(Modifier.fillMaxWidth().padding(top = if (row > 0) incallButtonVerticalPadding else 0.dp)) {
-                for (column in 0 until BUTTONS_PER_ROW) {
+                val columns = if (oneHandedMode == OneHandedMode.START) (BUTTONS_PER_ROW - 1 downTo 0) else (0 until BUTTONS_PER_ROW)
+                for (column in columns) {
                     val order = row * BUTTONS_PER_ROW + column
                     Box(Modifier.weight(1f).heightIn(min = toolsButtonHeight), contentAlignment = Alignment.TopCenter) {
                         buttons.getOrNull(order)?.let { button -> CheckableLabeledButton(button, incallLabeledButtonSize, order) }

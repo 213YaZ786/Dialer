@@ -161,7 +161,9 @@ import com.yaz.dialer.ui.glass.glassSource
 import com.yaz.dialer.ui.glass.rememberGlassBackdrop
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.data.settings.OneHandedMode
 import com.yaz.dialer.ui.theme.ColorRoles
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.ui.theme.zone
 import kotlinx.coroutines.delay
@@ -1284,35 +1286,57 @@ private fun Participants(people: List<Participant>, onSplit: (Int) -> Unit, onHa
     val haptics = rememberHaptics()
     ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
         Column(Modifier.padding(vertical = 6.dp)) {
+            // Each person's row as FlorisBoard's ImeUi row: Private and Hang up laid after the name for END (a right
+            // hand), before it for START (Settings' Left-handed) with Hang up outermost; the paddings trade sides.
+            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
             people.forEach { person ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
+                    modifier = Modifier.padding(
+                        start = if (oneHandedMode == OneHandedMode.START) 8.dp else 20.dp,
+                        end = if (oneHandedMode == OneHandedMode.START) 20.dp else 8.dp,
+                        top = 4.dp,
+                        bottom = 4.dp
+                    )
                 ) {
-                    // The name whole on the lines it needs (WholeText, as the caller's name above).
-                    WholeText(person.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    val hangUp: @Composable () -> Unit = {
+                        if (person.canHangUp) {
+                            ZoneSurface(
+                                shape = CircleShape,
+                                onClick = {
+                                    haptics.firm()
+                                    onHangUp(person.id)
+                                },
+                                // As large as Material's minimum target, the whole target the circle's own.
+                                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
+                                modifier = Modifier
+                                    .padding(start = if (oneHandedMode == OneHandedMode.END) 8.dp else 0.dp)
+                                    .size(LocalMinimumInteractiveComponentSize.current)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(AppIcons.CallEnd, contentDescription = "Hang up on ${person.title}", tint = customColors().hangUp.accent)
+                                }
+                            }
+                        }
+                    }
+                    if (oneHandedMode == OneHandedMode.START) hangUp()
+                    if (oneHandedMode == OneHandedMode.END) {
+                        // The name whole on the lines it needs (WholeText, as the caller's name above).
+                        WholeText(person.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    }
                     if (person.canSplit) {
                         QuietButton(onClick = {
                             haptics.tick()
                             onSplit(person.id)
                         }, modifier = Modifier.padding(start = 8.dp)) { Text("Private") }
                     }
-                    if (person.canHangUp) {
-                        ZoneSurface(
-                            shape = CircleShape,
-                            onClick = {
-                                haptics.firm()
-                                onHangUp(person.id)
-                            },
-                            // As large as Material's minimum target, the whole target the circle's own.
-                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
-                            modifier = Modifier.padding(start = 8.dp).size(LocalMinimumInteractiveComponentSize.current)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(AppIcons.CallEnd, contentDescription = "Hang up on ${person.title}", tint = customColors().hangUp.accent)
-                            }
-                        }
+                    if (oneHandedMode == OneHandedMode.START) {
+                        WholeText(person.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 8.dp))
                     }
+                    if (oneHandedMode == OneHandedMode.END) hangUp()
                 }
             }
         }
@@ -1586,8 +1610,16 @@ private fun InCallKeypad(presenter: DialpadPresenter, onHide: () -> Unit) {
                     }
                 }
             )
-            // dialpad_back: the close icon at the row's start.
-            com.yaz.dialer.ui.component.BoldIconButton(onClick = onHide, modifier = Modifier.align(Alignment.CenterStart)) {
+            // dialpad_back: the close icon at the row's start; at its end for FlorisBoard's ImeUi side START (Settings'
+            // Left-handed), the row mirrored.
+            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+            com.yaz.dialer.ui.component.BoldIconButton(
+                onClick = onHide,
+                modifier = Modifier.align(if (oneHandedMode == OneHandedMode.START) Alignment.CenterEnd else Alignment.CenterStart)
+            ) {
                 Icon(AppIcons.Close, contentDescription = "Hide")
             }
         }
@@ -1633,20 +1665,36 @@ private fun Replies(replies: List<String>, onSend: (String) -> Unit, onBack: () 
             }
         }
         Appear(order = replies.size) {
+            // The field's row as FlorisBoard's ImeUi row: Send laid after the field for END (a right hand) and before it
+            // for START (Settings' Left-handed), the paddings trading sides with it.
+            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
             ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 6.dp)) {
-                    androidx.compose.foundation.text.BasicTextField(
-                        value = own,
-                        onValueChange = { own = it },
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.weight(1f).padding(vertical = 14.dp),
-                        decorationBox = { field ->
-                            if (own.isEmpty()) Text("Write your own…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            field()
-                        }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(
+                        start = if (oneHandedMode == OneHandedMode.START) 6.dp else 20.dp,
+                        end = if (oneHandedMode == OneHandedMode.START) 20.dp else 6.dp
                     )
+                ) {
+                    val ownField: @Composable () -> Unit = {
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = own,
+                            onValueChange = { own = it },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.weight(1f).padding(vertical = 14.dp),
+                            decorationBox = { field ->
+                                if (own.isEmpty()) Text("Write your own…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                field()
+                            }
+                        )
+                    }
+                    if (oneHandedMode == OneHandedMode.END) ownField()
                     TextButton(enabled = own.isNotBlank(), onClick = { onSend(own.trim()) }) { Text("Send") }
+                    if (oneHandedMode == OneHandedMode.START) ownField()
                 }
             }
         }

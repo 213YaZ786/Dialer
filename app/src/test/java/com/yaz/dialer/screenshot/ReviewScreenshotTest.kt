@@ -1438,6 +1438,137 @@ class ReviewScreenshotTest : ScreenshotBase() {
         settingsScreen("left_settings_appearance", "Appearance")
     }
 
+    // Requests.md point 83, lot A: every button of the right side on the left, every ordered row mirrored, each drawn
+    // through the class's own helpers (captureMultiDevice, newCall, island, tabs, pad, settingsScreen) with the setting
+    // on, as leftRecents draws Recents.
+    // https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureMultiDevice
+
+    // The guide's sixth tile, tapped: the setting on, the tile On at once.
+    @Test
+    fun leftGuide() {
+        val roles = shadowOf(compose.activity.getSystemService(android.app.role.RoleManager::class.java))
+        roles.addAvailableRole(android.app.role.RoleManager.ROLE_DIALER)
+        roles.addAvailableRole(android.app.role.RoleManager.ROLE_CALL_SCREENING)
+        captureMultiDevice("left_guide", interact = { tapText("Left-handed") }) {
+            Readable { WelcomeContent(rememberSetupTiles(), reopened = false, onStart = {}) }
+        }
+        check(settings.current.leftHanded) { "the guide's tile did not turn Left-handed on" }
+    }
+
+    // The settings gear at the top's start.
+    @Test
+    fun leftTabs() {
+        settings.update { it.copy(leftHanded = true) }
+        tabs("left_tabs", TopDestination.FAVORITES)
+    }
+
+    // "546" spells "Lin": her mobile takes video calls, its camera before the face; Backspace, Call, then the empty
+    // column; More options at the field's end. The phone book's rows as DialpadScreenshotTest's withPhoneBook serves them.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/DialpadScreenshotTest.kt#withPhoneBook
+    // not ported: the photo (Lina's face stays the default one here)
+    @Test
+    fun leftDialpad() {
+        settings.update { it.copy(leftHanded = true) }
+        val lina = listOf("+33711223344", "+33144556677").map { number ->
+            PhoneEntry(contactId = 20, name = "Lina Haddad", number = number, digits = T9.clean(number), photo = null, starred = false)
+        }
+        val book = Calls.people + lina
+        ContactsStandIn.phones = book.map { entry ->
+            when (entry.number) {
+                "+33711223344" -> ContactsStandIn.StandInPhone(entry, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, carrierPresence = ContactsContract.CommonDataKinds.Phone.CARRIER_PRESENCE_VT_CAPABLE)
+                "+33144556677" -> ContactsStandIn.StandInPhone(entry, ContactsContract.CommonDataKinds.Phone.TYPE_WORK)
+                else -> ContactsStandIn.StandInPhone(entry, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+            }
+        }
+        ContactsStandIn.serve(book)
+        try {
+            pad("left_dialpad", "546", entries = book) {
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Mobile", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                repeat(10) {
+                    Thread.sleep(30)
+                    compose.waitForIdle()
+                }
+            }
+        } finally {
+            ContactsStandIn.phones = emptyList()
+            ContactsStandIn.people = emptyList()
+        }
+    }
+
+    // The call's grid, each row's columns reversed: More at the bottom start.
+    @Test
+    fun leftCallGrid() {
+        settings.update { it.copy(leftHanded = true) }
+        newCall("call", one(joelleActive), prefix = "left")
+    }
+
+    // The call's keypad, Hide at the field's end.
+    @Test
+    fun leftCallKeypad() {
+        settings.update { it.copy(leftHanded = true) }
+        newCall("call_keypad", one(joelleActive), keypad = true, prefix = "left")
+    }
+
+    // Answer outermost at the start, then Decline, then the face and the words.
+    @Test
+    fun leftIslandRinging() {
+        settings.update { it.copy(leftHanded = true) }
+        island("left_island_ringing", one(call(1, CallPhase.RINGING, JOELLE, JOELLE_NUMBER)), opened = false)
+    }
+
+    // Hang up, Speaker, Mute.
+    @Test
+    fun leftIslandOpen() {
+        settings.update { it.copy(leftHanded = true) }
+        island("left_island_open", one(joelleActive), opened = true)
+    }
+
+    // The selection pill: Delete, Select all, the count, Leave; as selectTwo takes two cards.
+    @Test
+    fun leftSelection() {
+        settings.update { it.copy(leftHanded = true) }
+        tabs("left_selection", TopDestination.RECENTS) {
+            recentsCardMenu()
+            tapText("Select")
+            frames(120)
+            compose.onAllNodes(clickLabel("Select")).onFirst().performClick()
+            frames()
+        }
+    }
+
+    // The Undo bar: Undo before the words; as recentsUndo deletes a card.
+    @Test
+    fun leftUndo() {
+        settings.update { it.copy(leftHanded = true) }
+        tabs("left_undo", TopDestination.RECENTS) {
+            recentsCardMenu()
+            tapText("Delete from history")
+        }
+    }
+
+    // The letters' rail at the list's start, its room kept there: enough people for the rail (ContactsScreen's
+    // RAIL_FROM, 12), the fixed ones and six more.
+    @Test
+    fun leftContacts() {
+        settings.update { it.copy(leftHanded = true) }
+        val more = listOf("Chloé Dubois", "David Cohen", "Elena García", "Farid Benali", "Hana Suzuki", "Lucas Moreau")
+            .mapIndexed { i, name ->
+                val number = "+3361000000$i"
+                PhoneEntry(contactId = 40L + i, name = name, number = number, digits = T9.clean(number), photo = null, starred = false)
+            }
+        tabs("left_contacts", TopDestination.CONTACTS, contacts = Calls.people + more)
+    }
+
+    // Remove before each prefix.
+    @Test
+    fun leftPrefixes() {
+        settings.update { it.copy(leftHanded = true) }
+        prefixes()
+        settingsScreen("left_prefixes", "Calls", "Blocked prefixes")
+    }
+
     // ---- 9. Point 78: why a call failed, the Wi-Fi warnings: `review_<dialog>_phone_<light|dark>` ----
 
     /**

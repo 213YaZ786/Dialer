@@ -86,7 +86,9 @@ import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.ReadableMinSize
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.data.settings.OneHandedMode
 import com.yaz.dialer.ui.theme.ColorRoles
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.theme.customColors
 import kotlin.math.PI
 import kotlin.math.cos
@@ -433,10 +435,29 @@ private fun Modifier.islandGlass(scheme: androidx.compose.material3.ColorScheme,
 @Composable
 private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (Offset) -> Unit, onAnswer: (Offset) -> Unit) {
     val custom = customColors()
+    // The row as FlorisBoard's ImeUi row: Decline and Answer laid after the face and the words for END (a right hand,
+    // Answer outermost at the end), before them for START (Settings' Left-handed: Answer outermost at the start, then
+    // Decline), each keeping its own layout.
+    // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+    // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the portrait-only
+    // test, the Ltr provided around the row, SnyggBox, bottomOffset
+    val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp)
     ) {
+        val decline: @Composable () -> Unit = {
+            Round(AppIcons.CallEnd, "Decline", custom.hangUpFill, modifier = Modifier.width(68.dp).height(54.dp), onClick = onDecline)
+        }
+        val answer: @Composable () -> Unit = {
+            Round(if (call.video) AppIcons.Videocam else AppIcons.Call, "Answer", custom.answerFill, modifier = Modifier.width(68.dp).height(54.dp), onClick = onAnswer)
+        }
+        if (oneHandedMode == OneHandedMode.START) {
+            answer()
+            Spacer(Modifier.width(10.dp))
+            decline()
+            Spacer(Modifier.width(12.dp))
+        }
         ContactAvatar(call.title, photo, 52.dp, look = com.yaz.dialer.ui.component.rememberLook(call.number).value)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -468,9 +489,11 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
             }
             IslandName(call.title, MaterialTheme.typography.titleLarge)
         }
-        Round(AppIcons.CallEnd, "Decline", custom.hangUpFill, modifier = Modifier.width(68.dp).height(54.dp), onClick = onDecline)
-        Spacer(Modifier.width(10.dp))
-        Round(if (call.video) AppIcons.Videocam else AppIcons.Call, "Answer", custom.answerFill, modifier = Modifier.width(68.dp).height(54.dp), onClick = onAnswer)
+        if (oneHandedMode == OneHandedMode.END) {
+            decline()
+            Spacer(Modifier.width(10.dp))
+            answer()
+        }
     }
 }
 
@@ -537,24 +560,37 @@ private fun Open(state: CallsState, call: CallInfo, photo: String?, actions: Cal
             Waves(live = call.phase == CallPhase.ACTIVE)
         }
         // Three capsules sharing the whole width: no empty glass between them.
+        // The capsules as FlorisBoard's ImeUi row: Mute, Speaker, Hang up from the start for END (a right hand, Hang up
+        // outermost at the end), the same three from the end for START (Settings' Left-handed: Hang up, Speaker, Mute),
+        // each keeping its own layout.
+        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+        // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (the capsules keep their weight), the
+        // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+        val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             val wide = Modifier.weight(1f).height(56.dp)
-            Round(if (state.muted) AppIcons.MicOff else AppIcons.Mic, if (state.muted) "Unmute" else "Mute", null, on = state.muted, modifier = wide) { at ->
-                haptics.toggle(!state.muted)
-                onWave(accent, WaveKind.RIPPLE, at)
-                actions.mute(!state.muted)
+            val mute: @Composable () -> Unit = {
+                Round(if (state.muted) AppIcons.MicOff else AppIcons.Mic, if (state.muted) "Unmute" else "Mute", null, on = state.muted, modifier = wide) { at ->
+                    haptics.toggle(!state.muted)
+                    onWave(accent, WaveKind.RIPPLE, at)
+                    actions.mute(!state.muted)
+                }
             }
+            val hangUp: @Composable () -> Unit = {
+                Round(AppIcons.CallEnd, "Hang up", custom.hangUpFill, modifier = wide) { at ->
+                    haptics.reject()
+                    onWave(custom.hangUpFill.accent, WaveKind.STAY, at)
+                    actions.hangUp(call.id)
+                }
+            }
+            if (oneHandedMode == OneHandedMode.START) hangUp() else mute()
             Round(AppIcons.Speaker, if (speaker) "Earpiece" else "Speaker", null, on = speaker, modifier = wide) { at ->
                 haptics.toggle(!speaker)
                 onWave(accent, WaveKind.RIPPLE, at)
                 val target = if (speaker) AudioRoute.Kind.EARPIECE else AudioRoute.Kind.SPEAKER
                 state.routes.firstOrNull { it.kind == target }?.let(actions::route)
             }
-            Round(AppIcons.CallEnd, "Hang up", custom.hangUpFill, modifier = wide) { at ->
-                haptics.reject()
-                onWave(custom.hangUpFill.accent, WaveKind.STAY, at)
-                actions.hangUp(call.id)
-            }
+            if (oneHandedMode == OneHandedMode.START) mute() else hangUp()
         }
     }
 }

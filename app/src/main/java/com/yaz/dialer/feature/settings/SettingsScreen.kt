@@ -85,6 +85,7 @@ import com.yaz.dialer.core.update.Updates
 import com.yaz.dialer.data.contacts.ContactDisplayPreferences.DisplayOrder
 import com.yaz.dialer.data.contacts.ContactDisplayPreferences.SortOrder
 import com.yaz.dialer.data.settings.AnnounceMode
+import com.yaz.dialer.data.settings.OneHandedMode
 import com.yaz.dialer.data.settings.PreferredSimStore
 import com.yaz.dialer.data.settings.PrefixAction
 import kotlinx.coroutines.launch
@@ -115,6 +116,7 @@ import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.protectionColor
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.theme.TEXT_SCALES
 import com.yaz.dialer.ui.theme.textScaleLabel
 import org.koin.androidx.compose.koinViewModel
@@ -576,14 +578,27 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
             onDismissRequest = { dialog = OpenDialog.NONE },
             title = { Text("Not sales calls") },
             text = {
+                // Each row as FlorisBoard's ImeUi row: Remove laid after the number for END (a right hand) and before it
+                // for START (Settings' Left-handed), each keeping its own layout.
+                // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+                // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+                // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+                val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
                 Column {
                     settings.salesAllowed.sorted().forEach { number ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                            Text(com.yaz.dialer.core.dial.Numbers.format(context, number), modifier = Modifier.weight(1f))
+                            val numberText: @Composable () -> Unit = {
+                                Text(
+                                    com.yaz.dialer.core.dial.Numbers.format(context, number),
+                                    modifier = Modifier.weight(1f).padding(start = if (oneHandedMode == OneHandedMode.START) 8.dp else 0.dp)
+                                )
+                            }
+                            if (oneHandedMode == OneHandedMode.END) numberText()
                             QuietButton(onClick = {
                                 viewModel.removeSalesAllowed(number)
                                 if (settings.salesAllowed.size <= 1) dialog = OpenDialog.NONE
                             }) { Text("Remove") }
+                            if (oneHandedMode == OneHandedMode.START) numberText()
                         }
                     }
                 }
@@ -608,17 +623,27 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                     if (prefixes.isEmpty()) {
                         Text("None yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    // Each row as FlorisBoard's ImeUi row: Remove laid after the prefix for END (a right hand) and before
+                    // it for START (Settings' Left-handed), each keeping its own layout.
+                    // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+                    // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+                    // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+                    val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
                     prefixes.forEach { rule ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                            Column(Modifier.weight(1f)) {
-                                Text(rule.label)
-                                Text(
-                                    if (rule.action == PrefixAction.BLOCK) "Block" else "Silence",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            val ruleText: @Composable () -> Unit = {
+                                Column(Modifier.weight(1f).padding(start = if (oneHandedMode == OneHandedMode.START) 8.dp else 0.dp)) {
+                                    Text(rule.label)
+                                    Text(
+                                        if (rule.action == PrefixAction.BLOCK) "Block" else "Silence",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
+                            if (oneHandedMode == OneHandedMode.END) ruleText()
                             QuietButton(onClick = { viewModel.removePrefix(rule.prefix) }) { Text("Remove") }
+                            if (oneHandedMode == OneHandedMode.START) ruleText()
                         }
                     }
                 }

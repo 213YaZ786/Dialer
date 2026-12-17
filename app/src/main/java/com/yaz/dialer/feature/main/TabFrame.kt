@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.yaz.dialer.data.settings.OneHandedMode
 import com.yaz.dialer.feature.call.ReturnToCallPill
 import com.yaz.dialer.feature.call.islandSmall
 import com.yaz.dialer.feature.call.ongoingCall
@@ -64,6 +65,7 @@ import com.yaz.dialer.ui.glass.LocalGlassBackdrop
 import com.yaz.dialer.ui.glass.glassSource
 import com.yaz.dialer.ui.glass.rememberGlassBackdrop
 import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 
 /**
  * Where a tab hands its content's scroll state up, to DialerApp, which gives the dock the same vertical drag as the
@@ -119,10 +121,19 @@ fun TabFrame(
             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
             // not ported: wrapContentHeight (foundation-layout's own, called as it is), expressive (the theme's MotionScheme.expressive(), Theme.kt)
             val motionScheme = MaterialTheme.motionScheme
+            // FloatingTop's row as FlorisBoard's ImeUi row: the one-handed side read from the settings, the settings
+            // action laid after the title for END (a right hand) and before it for START (Settings' Left-handed), the
+            // same action in the row's other slot.
+            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+            // portrait-only test, the Ltr provided around the row, SnyggBox, SnyggSurfaceView, bottomOffset
+            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+            val settingsAction: @Composable () -> Unit = { FloatingAction(AppIcons.Settings, "Settings", onOpenSettings) }
             FloatingTop(
                 title = title,
                 modifier = Modifier.zIndex(1f),
-                trailing = { FloatingAction(AppIcons.Settings, "Settings", onOpenSettings) },
+                leading = if (oneHandedMode == OneHandedMode.START) settingsAction else null,
+                trailing = if (oneHandedMode == OneHandedMode.END) settingsAction else null,
                 center = {
                     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         val small = islandSmall(maxWidth)

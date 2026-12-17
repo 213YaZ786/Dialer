@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,18 +60,21 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.SetupTile
 import com.yaz.dialer.ui.component.SetupTileGrid
 import com.yaz.dialer.ui.component.StartCookie
 import com.yaz.dialer.ui.icon.AppIcons
+import org.koin.compose.koinInject
 
 /**
  * The few choices worth making, as tiles: each is read from the system again each time the screen comes back
  * (SetupScreen reads isFlorisBoardEnabled, isFlorisBoardSelected and hasNotificationPermission, and sets the current
  * step from them), and turns done by itself. Steps: the phone app, the spam filter, the notifications, the contacts,
- * the call history, none required: Start never waits, and a refused permission is said by the tab that needs it, as
+ * the call history, the hand, none required: Start never waits, and a refused permission is said by the tab that needs it, as
  * Frontr's rememberSetupTiles (a name, one short fact and the state in words; the user 2026-11-08).
  * Everything else is set to its best value and never asked.
  * Ported from
@@ -82,6 +86,8 @@ fun rememberSetupTiles(): List<SetupTile> {
     val setup = rememberSetup()
     val contacts = rememberPermissions(arrayOf(Manifest.permission.READ_CONTACTS), "contacts")
     val callLog = rememberPermissions(arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG), "callLog")
+    val store: SettingsStore = koinInject()
+    val settings by store.settings.collectAsState()
     var checks by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
         checks++
@@ -140,6 +146,20 @@ fun rememberSetupTiles(): List<SetupTile> {
             summary = "Recents and missed calls",
             done = callLog.granted, required = false, error = callLog.refusedForGood,
             onClick = callLog.request
+        ),
+        // The one-handed side as one more step of SetupScreen's list, shown with the others: Settings' Left-handed
+        // (FlorisBoard's OneHandedMode START), written through the store the Settings screen writes
+        // (SettingsViewModel.setLeftHanded), never waited for.
+        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/app/setup/SetupScreen.kt#SetupScreen
+        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/ime/onehanded/OneHandedMode.kt#OneHandedMode
+        // not ported: SetupScreen's own steps, layout and step order (the tiles are the five above), OneHandedMode.OFF
+        // (the setting has two sides)
+        SetupTile(
+            id = "leftHanded", name = "Left-handed", title = "Left-handed", icon = AppIcons.SwipeLeft,
+            state = if (settings.oneHandedMode == OneHandedMode.START) "On" else "Off",
+            summary = "Buttons on the left",
+            done = settings.oneHandedMode == OneHandedMode.START, required = false,
+            onClick = { store.update { it.copy(leftHanded = !it.leftHanded) } }
         )
     )
 }

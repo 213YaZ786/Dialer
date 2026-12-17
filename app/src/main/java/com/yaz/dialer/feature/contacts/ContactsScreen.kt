@@ -62,7 +62,9 @@ import com.yaz.dialer.data.contacts.ContactRow
 import com.yaz.dialer.data.contacts.ContactsCursor
 import com.yaz.dialer.data.contacts.ContactsCursorLoader
 import com.yaz.dialer.data.contacts.PhoneBook
+import com.yaz.dialer.data.settings.OneHandedMode
 import com.yaz.dialer.data.settings.SettingsStore
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.feature.main.LocalTabScroll
 import com.yaz.dialer.ui.component.ContactAvatar
@@ -192,10 +194,21 @@ fun ContactsScreen(
                 // letter moves nothing, as LineageOS Dialer's list keeps match_parent while its FastScroller is drawn over
                 // it, shown or gone (Apache-2.0, The Android Open Source Project); its start is the rows' header column.
                 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/res/layout/fragment_contacts.xml
+                // The rail's side as FlorisBoard's ImeUi reads its one-handed side: at the end for END (a right hand), at
+                // the start for START (Settings' Left-handed), its room kept on that side.
+                // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+                // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+                // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+                val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(end = RAIL_ROOM, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
+                    contentPadding = PaddingValues(
+                        start = if (oneHandedMode == OneHandedMode.START) RAIL_ROOM else 0.dp,
+                        end = if (oneHandedMode == OneHandedMode.END) RAIL_ROOM else 0.dp,
+                        top = padding.calculateTopPadding(),
+                        bottom = padding.calculateBottomPadding()
+                    ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // The adapter's rows by position, as the model's RecyclerView has onBindViewHolder bind each one it
@@ -226,7 +239,7 @@ fun ContactsScreen(
                         letters = adapter.getHeaders(),
                         onLetter = { letter -> scope.launch { list.scrollToItem(adapter.getPositionForHeader(letter)) } },
                         modifier = Modifier
-                            .align(Alignment.CenterEnd)
+                            .align(if (oneHandedMode == OneHandedMode.START) Alignment.CenterStart else Alignment.CenterEnd)
                             .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
                     )
                 }

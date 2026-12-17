@@ -95,6 +95,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.yaz.dialer.BuildConfig
+import com.yaz.dialer.data.settings.OneHandedMode
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.feature.contacts.ContactsScreen
 import com.yaz.dialer.feature.favorites.FavoritesScreen
@@ -605,13 +606,23 @@ internal fun MainTabs(
             val clearsPill = maxWidth - ReadableWidth >= SideDockClearance * 2
             // The dialpad button rests this far above the navigation bar until moved; the lists end over it (listEnd).
             val buttonAbove = 24.dp
+            // The side dock as FlorisBoard's ImeUi lays its one-handed panel: at the window's start for END (a right
+            // hand, as today), at its end for START (Settings' Left-handed), the tabs' clearance on the dock's side.
+            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+            // not ported: OneHandedPanel's own content, oneHandedModeScaleFactor and keyboardWeight (the tabs keep their
+            // width), the portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+            val clearance = if (clearsPill) 0.dp else SideDockClearance
             Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalListEnd provides listEnd(navigationBar, buttonAbove)) {
                     pages(
                         Modifier
                             .fillMaxSize()
                             .then(tabsSource)
-                            .padding(start = if (clearsPill) 0.dp else SideDockClearance)
+                            .padding(
+                                start = if (oneHandedMode == OneHandedMode.END) clearance else 0.dp,
+                                end = if (oneHandedMode == OneHandedMode.START) clearance else 0.dp
+                            )
                     )
                 }
                 CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
@@ -621,7 +632,11 @@ internal fun MainTabs(
                             position = position,
                             onSelect = ::go,
                             vertical = true,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(start = PageGutter)
+                            modifier = if (oneHandedMode == OneHandedMode.START) {
+                                Modifier.align(Alignment.CenterEnd).padding(end = PageGutter)
+                            } else {
+                                Modifier.align(Alignment.CenterStart).padding(start = PageGutter)
+                            }
                         )
                     }
                     HintDim(hint)

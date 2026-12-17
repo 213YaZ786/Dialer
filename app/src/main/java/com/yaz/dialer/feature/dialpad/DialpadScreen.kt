@@ -136,6 +136,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.resolveAsTypeface
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -156,7 +157,9 @@ import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.PhoneEntry
 import com.yaz.dialer.data.calllog.CallHistory
 import com.yaz.dialer.data.contacts.PhoneIndex
+import com.yaz.dialer.data.settings.OneHandedMode
 import com.yaz.dialer.data.settings.SettingsStore
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.core.dial.T9Match
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.ui.theme.customColors
@@ -814,11 +817,19 @@ fun DialpadScreen(
                     }
                 )
             }
+            // The one-handed side as FlorisBoard's ImeUi reads it: the overflow button at the field's start for END (a
+            // right hand, as today), at its end for START (Settings' Left-handed), the row mirrored.
+            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
             if (overflowAlpha > 0f) {
                 BoldIconButton(
                     onClick = { onClick(DIALPAD_OVERFLOW) },
                     enabled = overflowMenuButtonVisible,
-                    modifier = Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = overflowAlpha }
+                    modifier = Modifier
+                        .align(if (oneHandedMode == OneHandedMode.START) Alignment.CenterEnd else Alignment.CenterStart)
+                        .graphicsLayer { alpha = overflowAlpha }
                 ) {
                     Icon(AppIcons.MoreVert, contentDescription = "More options")
                 }
@@ -920,11 +931,26 @@ fun DialpadScreen(
             // What scrolls up under the top fades out, never a hard clip (FloatingFrame's soft edge, the user 2026-11-01).
             val soft = Modifier.softTopEdge(height = { 0.dp }, strength = { 1f })
             if (wide) {
+                // The wide row as FlorisBoard's ImeUi row: the keypad laid after the matches for END (a right hand) and
+                // before them for START (Settings' Left-handed), each keeping its own layout.
+                // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+                // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (both halves keep their
+                // weight), the portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+                val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
                 Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter), verticalAlignment = Alignment.CenterVertically) {
+                    val keypad: @Composable () -> Unit = {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            Box(Modifier.menuPane(menuPane)) { CompositionLocalProvider(LocalMenuPane provides menuPane) { keys() } }
+                        }
+                    }
+                    if (oneHandedMode == OneHandedMode.START) {
+                        keypad()
+                        Spacer(Modifier.width(32.dp))
+                    }
                     suggestions(Modifier.weight(1f).fillMaxSize().then(soft))
-                    Spacer(Modifier.width(32.dp))
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Box(Modifier.menuPane(menuPane)) { CompositionLocalProvider(LocalMenuPane provides menuPane) { keys() } }
+                    if (oneHandedMode == OneHandedMode.END) {
+                        Spacer(Modifier.width(32.dp))
+                        keypad()
                     }
                 }
             } else {
@@ -1557,40 +1583,57 @@ private fun Keys(
         Spacer(Modifier.height(20.dp))
         // The call row keeps the keys' columns when the keys grow with the font.
         val keySide = keypadKeySide()
+        // The call row as FlorisBoard's ImeUi row: the one-handed side read from the settings, the backspace laid after
+        // the call button for END (a right hand) and before it for START (Settings' Left-handed), the empty column on
+        // the other side; each keeps its own layout.
+        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+        // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (the keys keep their columns), the
+        // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+        val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
         Row(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            Spacer(Modifier.size(keySide))
+            if (oneHandedMode == OneHandedMode.END) Spacer(Modifier.size(keySide)) else Backspace(number, keySide, onDelete, onClear)
             // No halo around it, as the call screen's buttons: the glass lives inside its shape.
             GlassCallButton(icon = AppIcons.Call, label = "Call", color = customColors().answerFill.accent, contentColor = customColors().answerFill.onAccent, size = keySide, onClick = onCall)
-            // Backspace: a tap takes the last digit, held it clears the number.
-            val glass = LocalGlass.current
-            val base = Modifier.size(keySide).clip(CircleShape)
-            if (number.isEmpty()) {
-                Spacer(Modifier.size(keySide))
-                return@Row
-            }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = (if (glass != null) base.glassZone(CircleShape, glass, lens = 1f) else base)
-                    .combinedClickable(
-                        role = Role.Button,
-                        onClickLabel = "Delete",
-                        onLongClickLabel = "Clear",
-                        onClick = {
-                            haptics.tick()
-                            onDelete()
-                        },
-                        onLongClick = {
-                            haptics.firm()
-                            onClear()
-                        }
-                    )
-            ) {
-                Icon(AppIcons.Backspace, contentDescription = "Delete", tint = MaterialTheme.colorScheme.primary)
-            }
+            if (oneHandedMode == OneHandedMode.END) Backspace(number, keySide, onDelete, onClear) else Spacer(Modifier.size(keySide))
         }
+    }
+}
+
+/**
+ * The call row's backspace: a tap takes the last digit, held it clears the number; an empty number keeps its column
+ * empty. Moved out of the call row as it was, so the row can lay it on either side (FlorisBoard's ImeUi).
+ * https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+ */
+@Composable
+private fun Backspace(number: String, keySide: Dp, onDelete: () -> Unit, onClear: () -> Unit) {
+    val haptics = rememberHaptics()
+    val glass = LocalGlass.current
+    val base = Modifier.size(keySide).clip(CircleShape)
+    if (number.isEmpty()) {
+        Spacer(Modifier.size(keySide))
+        return
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = (if (glass != null) base.glassZone(CircleShape, glass, lens = 1f) else base)
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = "Delete",
+                onLongClickLabel = "Clear",
+                onClick = {
+                    haptics.tick()
+                    onDelete()
+                },
+                onLongClick = {
+                    haptics.firm()
+                    onClear()
+                }
+            )
+    ) {
+        Icon(AppIcons.Backspace, contentDescription = "Delete", tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -1759,7 +1802,43 @@ private fun SearchContactViewHolder(
         },
         modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
     ) {
+        // The row as FlorisBoard's ImeUi row: the call to action (setCallToAction's video camera, moved as it was) laid
+        // after the text for END (a right hand) and before the face for START (Settings' Left-handed), as Recents'
+        // cards lay their call button; the rest keeps its order.
+        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#setCallToAction
+        // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+        // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+        val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            val callToAction: @Composable () -> Unit = {
+                when (currentAction) {
+                    CallToAction.NONE -> {}
+                    CallToAction.VIDEO_CALL -> {
+                        // The call to action's own target, a transparent circle of Material's least touch size in the pane.
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(LocalMinimumInteractiveComponentSize.current)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) {
+                                    haptics.tick()
+                                    listener.placeVideoCall(number, position)
+                                }
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.quantum_ic_videocam_vd_white_24),
+                                contentDescription = stringResource(R.string.description_search_video_call),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            if (oneHandedMode == OneHandedMode.START && currentAction != CallToAction.NONE) {
+                callToAction()
+                Spacer(Modifier.width(8.dp))
+            }
             if (showPhoto) {
                 ContactAvatar(if (recent) null else name, match.entry.photo, 44.dp, look = match.entry.look)
             } else {
@@ -1778,28 +1857,7 @@ private fun SearchContactViewHolder(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            when (currentAction) {
-                CallToAction.NONE -> {}
-                CallToAction.VIDEO_CALL -> {
-                    // The call to action's own target, a transparent circle of Material's least touch size in the pane.
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(LocalMinimumInteractiveComponentSize.current)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button) {
-                                haptics.tick()
-                                listener.placeVideoCall(number, position)
-                            }
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.quantum_ic_videocam_vd_white_24),
-                            contentDescription = stringResource(R.string.description_search_video_call),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            if (oneHandedMode == OneHandedMode.END) callToAction()
         }
     }
 }

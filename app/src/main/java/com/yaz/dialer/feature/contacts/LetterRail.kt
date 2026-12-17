@@ -38,7 +38,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.yaz.dialer.data.settings.OneHandedMode
 import com.yaz.dialer.ui.component.ZoneSurface
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.component.rememberHaptics
 import kotlin.math.roundToInt
 
@@ -71,7 +73,14 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
         // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
         // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
         val motionScheme = MaterialTheme.motionScheme
-        Box(Modifier.widthIn(min = 64.dp)) {
+        // The rail as FlorisBoard's ImeUi row: the one-handed side read from the settings, the large letter laid before
+        // the strip for END (a right hand, the strip at the screen's end) and after it for START (Settings'
+        // Left-handed, the strip at the screen's start), each keeping its own layout, the strip's paddings on its side.
+        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+        // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+        // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+        val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+        val bubble: @Composable () -> Unit = { Box(Modifier.widthIn(min = 64.dp)) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = touched != null,
                 enter = scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(motionScheme.defaultEffectsSpec()),
@@ -90,8 +99,7 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
                     )
                 }
             }
-        }
-        Spacer(Modifier.width(6.dp))
+        } }
         // The finger is read on Material's minimum target, LocalMinimumInteractiveComponentSize (48 dp) wide from the
         // screen's edge, laid over the list's end as LineageOS's Dialer lays its FastScroller match_parent over the
         // RecyclerView in a FrameLayout, the scroll bar aligned to the end with its padding to the edge inside the touch
@@ -99,8 +107,8 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
         // the edge; the touch spills 8 dp onto the cards' end padding, the list keeping 40 dp of room (ContactsScreen).
         // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/fragment_contacts.xml#fast_scroller
         // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
-        Box(
-            contentAlignment = Alignment.TopEnd,
+        val strip: @Composable () -> Unit = { Box(
+            contentAlignment = if (oneHandedMode == OneHandedMode.START) Alignment.TopStart else Alignment.TopEnd,
             modifier = Modifier
                 .widthIn(min = LocalMinimumInteractiveComponentSize.current)
                 .onSizeChanged { height = it.height.toFloat().coerceAtLeast(1f) }
@@ -139,7 +147,9 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
             // A chip beside the list: Material 3's large corner (ShapeDefaults,
             // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
             shape = ShapeDefaults.Large,
-            modifier = Modifier.padding(end = 6.dp).widthIn(min = 28.dp)
+            modifier = Modifier
+                .padding(start = if (oneHandedMode == OneHandedMode.START) 6.dp else 0.dp, end = if (oneHandedMode == OneHandedMode.END) 6.dp else 0.dp)
+                .widthIn(min = 28.dp)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 8.dp)) {
                 letters.forEach { letter ->
@@ -153,6 +163,15 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
                 }
             }
         }
+        } }
+        if (oneHandedMode == OneHandedMode.END) {
+            bubble()
+            Spacer(Modifier.width(6.dp))
+            strip()
+        } else {
+            strip()
+            Spacer(Modifier.width(6.dp))
+            bubble()
         }
     }
     }

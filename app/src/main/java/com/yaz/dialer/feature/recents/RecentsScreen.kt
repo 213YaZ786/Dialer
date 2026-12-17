@@ -262,19 +262,36 @@ fun RecentsScreen(
         ) {
             // Only the cards that are still shown (the list moves under a selection).
             val taken = picked.orEmpty().filterTo(HashSet()) { it in existing }
+            // The pill as FlorisBoard's ImeUi row: Leave, the count, Select all and Delete from the start for END (a right
+            // hand, Delete outermost at the end), the same from the end for START (Settings' Left-handed: Delete, Select
+            // all, the count, Leave), each keeping its own layout.
+            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
             FloatingPane(shape = CircleShape) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    com.yaz.dialer.ui.component.FloatingAction(AppIcons.Close, "Leave the selection", { picked = null })
-                    Text("${taken.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 6.dp))
-                    // Select all: every card the list shows now.
-                    if (taken.size < existing.size) com.yaz.dialer.ui.component.FloatingAction(AppIcons.CheckCircle, "Select all", {
-                        picked = HashSet(existing)
-                    })
-                    com.yaz.dialer.ui.component.FloatingAction(AppIcons.Delete, "Delete", {
-                        haptics.done()
-                        deleteSelectedItems(taken, sections.flatMap { it.groups }) { undo.delete(it) }
-                        picked = null
-                    }, tint = MaterialTheme.colorScheme.error)
+                    val leave: @Composable () -> Unit = {
+                        com.yaz.dialer.ui.component.FloatingAction(AppIcons.Close, "Leave the selection", { picked = null })
+                    }
+                    val count: @Composable () -> Unit = {
+                        Text("${taken.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 6.dp))
+                    }
+                    val selectAll: @Composable () -> Unit = {
+                        // Select all: every card the list shows now.
+                        if (taken.size < existing.size) com.yaz.dialer.ui.component.FloatingAction(AppIcons.CheckCircle, "Select all", {
+                            picked = HashSet(existing)
+                        })
+                    }
+                    val delete: @Composable () -> Unit = {
+                        com.yaz.dialer.ui.component.FloatingAction(AppIcons.Delete, "Delete", {
+                            haptics.done()
+                            deleteSelectedItems(taken, sections.flatMap { it.groups }) { undo.delete(it) }
+                            picked = null
+                        }, tint = MaterialTheme.colorScheme.error)
+                    }
+                    val inOrder = listOf(leave, count, selectAll, delete)
+                    (if (oneHandedMode == OneHandedMode.START) inOrder.asReversed() else inOrder).forEach { it() }
                 }
             }
         }

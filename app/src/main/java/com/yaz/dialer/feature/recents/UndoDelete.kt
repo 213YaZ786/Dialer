@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.data.calllog.CallHistory
+import com.yaz.dialer.data.settings.OneHandedMode
+import com.yaz.dialer.ui.theme.LocalLeftHanded
 import com.yaz.dialer.ui.component.FloatingPane
 import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.QuietButton
@@ -162,20 +164,35 @@ fun BoxScope.UndoPane(
             // wrap whole (a long line, the 200 % font), as Material's Snackbar puts its action on a new line. Compose's
             // FlowRow, as the filter pills above Recents.
             // https://developer.android.com/develop/ui/compose/layouts/flow
+            // The row as FlorisBoard's ImeUi row: the action laid after the words for END (a right hand) and before them
+            // for START (Settings' Left-handed), the paddings trading sides with it.
+            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
+            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
+            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 itemVerticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
-            ) {
-                Text(
-                    undoWords[0]?.text.orEmpty(),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                modifier = Modifier.padding(
+                    start = if (oneHandedMode == OneHandedMode.START) 6.dp else 20.dp,
+                    end = if (oneHandedMode == OneHandedMode.START) 20.dp else 6.dp,
+                    top = 4.dp,
+                    bottom = 4.dp
                 )
+            ) {
+                val words: @Composable () -> Unit = {
+                    Text(
+                        undoWords[0]?.text.orEmpty(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+                if (oneHandedMode == OneHandedMode.END) words()
                 QuietButton(onClick = {
                     rememberedHaptics.done()
                     offer?.undo?.invoke()
                 }) { Text(undoWords[0]?.action.orEmpty()) }
+                if (oneHandedMode == OneHandedMode.START) words()
             }
         }
     }
