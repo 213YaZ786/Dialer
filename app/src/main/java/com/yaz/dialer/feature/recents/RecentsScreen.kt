@@ -83,6 +83,8 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.clickable
 import com.yaz.dialer.core.dial.DialRequests
 import com.yaz.dialer.core.dial.NumberActions
 import com.yaz.dialer.core.dial.Numbers
@@ -420,6 +422,11 @@ fun RecentsScreen(
                                         selected = picked?.contains(group.first.id),
                                         onSelect = { picked = setOf(group.first.id) },
                                         onPick = { pickGroup(group) },
+                                        // A tap on the face takes the card or gives it back, a selection going or not,
+                                        // as Thunderbird's message list toggles a message from its avatar.
+                                        // https://raw.githubusercontent.com/thunderbird/thunderbird-android/main/legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/MessageListAdapter.kt#onAvatarClick
+                                        // not ported: MessageListAdapter (Recents' list is its own), onToggleMessageFlag (no star on a call), the swipes, createComposableMessageViewHolder's other listeners
+                                        onAvatarClick = { pickGroup(group) },
                                         onNotSales = { number, allow -> settingsStore.update { it.copy(salesAllowed = com.yaz.dialer.core.call.ScreeningRules.withAllowed(it.salesAllowed, number, allow)) } },
                                         modifier = m,
                                         even = columns > 1
@@ -698,6 +705,8 @@ private fun CallLine(
     onSelect: () -> Unit = {},
     /** With a selection going, a long press takes or gives back this card, as a tap does. */
     onPick: () -> Unit = {},
+    /** A tap on the face: takes this card or gives it back, with or without a selection going. */
+    onAvatarClick: () -> Unit = {},
     /** The card's outer size: a column's width, or a grid cell's. */
     modifier: Modifier = Modifier.widthIn(max = LINE_WIDTH).fillMaxWidth(),
     /** In a grid of several columns every card has the same least height; in one column each is as tall as it needs. */
@@ -827,6 +836,29 @@ private fun CallLine(
                 // beside a short "Missed", a long reason cramped under the face).
                 // The face at the list's one size, Material's list item leading avatar (ContactsScreen.kt).
                 // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ListTokens.kt#ItemLeadingAvatarSize
+                // The face is its own target (onAvatarClick, Thunderbird's avatar toggling the selection), at its own size
+                // and place: Compose's clickable extends its touch bounds to the minimum touch target by itself
+                // (developer.android.com/develop/ui/compose/accessibility/api-defaults, "Minimum touch target sizes"),
+                // taking no room; the tick as the other toggles; TalkBack says Select and the name, or Selected. No clip
+                // (it would cut the face's lock mark and redraw its edge): the press is Material's unbounded ripple, a
+                // circle from the face's centre at the face's radius.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Ripple.kt#ripple
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = null,
+                            indication = androidx.compose.material3.ripple(bounded = false, radius = ItemLeadingAvatarSize / 2),
+                            role = Role.Button,
+                            onClickLabel = if (selected == true) "Unselect" else "Select"
+                        ) {
+                            haptics.tick()
+                            onAvatarClick()
+                        }
+                        .semantics {
+                            contentDescription = if (selected == true) "Selected" else "Select ${name ?: shown}"
+                        }
+                ) {
                 Box {
                     // Taken in the selection: the check stands where the face was, in the accent, as SMS's
                     // ConversationLine draws it. Dialer's check comes in its own disc (Material's check_circle, 20 of
@@ -837,13 +869,14 @@ private fun CallLine(
                     ) {
                         Icon(
                             AppIcons.CheckCircle,
-                            contentDescription = "Selected",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.requiredSize(ItemLeadingAvatarSize * 24 / 20)
                         )
                     }
                     else ContactAvatar(name, contact?.photo, ItemLeadingAvatarSize, look = contact?.look)
                     if (call.encrypted) CallFaceMark(AppIcons.Lock, "End-to-end encrypted", Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
+                }
                 }
                 // Bold if not read: a missed call not seen yet, as the model's call log row sets it (Apache-2.0, The
                 // Android Open Source Project): the name and the call's date in the bold typeface, the date in the
