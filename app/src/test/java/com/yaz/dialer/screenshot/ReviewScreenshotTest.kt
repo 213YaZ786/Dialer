@@ -832,6 +832,17 @@ class ReviewScreenshotTest : ScreenshotBase() {
         }).performSemanticsAction(SemanticsActions.OnLongClick)
     }
 
+    // Requests.md point 82: the frequent tile's "Clear frequents" asks first, as ClearFrequentsDialog.onCreateDialog.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/contacts/common/dialog/ClearFrequentsDialog.java#onCreateDialog
+    @Test
+    fun frequentsClear() = tabs("tabs_frequents_clear", TopDestination.FAVORITES) {
+        longPressed("More", clickLabel("Call") and SemanticsMatcher("a count of calls") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { Regex("\\d+ calls?").matches(it.text) }
+        }).performSemanticsAction(SemanticsActions.OnLongClick)
+        frames()
+        tapText("Clear frequents")
+    }
+
     @Test
     fun contactMenu() = tabs("tabs_contact_menu", TopDestination.CONTACTS) {
         longPressed("More", clickLabel("Open")).performSemanticsAction(SemanticsActions.OnLongClick)

@@ -10,10 +10,14 @@ object Frequents {
     /**
      * The numbers talked with most over the last [days] days, calls that
      * were answered either way; favourites are left out, they have their
-     * own place.
+     * own place. Only calls after [clearedAt] count, the time the user last cleared the list: LineageOS's
+     * ClearFrequentsDialog deletes ContactsContract's DataUsageFeedback.DELETE_USAGE_URI, a usage table Android no
+     * longer feeds; Dialer's frequents come from the call log, so the clear is a starting time and the call history
+     * itself is never touched.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/contacts/common/dialog/ClearFrequentsDialog.java#onCreateDialog
      */
-    fun of(calls: List<CallEntry>, people: List<Person>, now: Long, days: Int = 60, limit: Int = 6): List<Frequent> {
-        val since = now - days * 86_400_000L
+    fun of(calls: List<CallEntry>, people: List<Person>, now: Long, days: Int = 60, limit: Int = 6, clearedAt: Long = 0): List<Frequent> {
+        val since = maxOf(now - days * 86_400_000L, clearedAt)
         val counted = calls
             .filter { it.date >= since && !it.hidden && it.duration > 0 && (it.kind == CallKind.INCOMING || it.kind == CallKind.OUTGOING) }
             .groupBy { it.key.removePrefix("+").takeLast(9) }

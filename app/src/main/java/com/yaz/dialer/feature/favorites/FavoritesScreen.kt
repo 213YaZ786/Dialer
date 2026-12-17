@@ -73,6 +73,9 @@ import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneSurface
+import com.yaz.dialer.ui.component.ZoneAlertDialog
+import com.yaz.dialer.ui.component.BoldButton
+import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPillMenu
 import com.yaz.dialer.ui.icon.AppIcons
@@ -108,8 +111,13 @@ fun FavoritesScreen(
     val prefs by settings.settings.collectAsState()
     val people = remember(entries) { People.of(entries.orEmpty()) }
     val favorites = remember(people) { people.filter { it.starred } }
-    val frequents = remember(calls, people) { Frequents.of(calls.orEmpty(), people, System.currentTimeMillis()) }
+    val frequents = remember(calls, people, prefs.frequentsClearedAt) {
+        Frequents.of(calls.orEmpty(), people, System.currentTimeMillis(), clearedAt = prefs.frequentsClearedAt)
+    }
     val context = LocalContext.current
+    // ClearFrequentsDialog.show, from a frequent tile's menu.
+    var showClearFrequents by remember { mutableStateOf(false) }
+    if (showClearFrequents) ClearFrequentsDialog(settings, onDismissRequest = { showClearFrequents = false })
 
     // The launcher's shortcuts of the favourites, refreshed when the tab leaves the screen, as LineageOS Dialer's
     // SpeedDialFragment does in onPause and onHiddenChanged (Apache-2.0, The Android Open Source Project). Not before
@@ -215,6 +223,7 @@ fun FavoritesScreen(
                             calls = frequent.calls,
                             number = frequent.number,
                             onOpen = { onOpenNumber(frequent.number) },
+                            onClearFrequents = { showClearFrequents = true },
                             modifier = m
                         )
                     }
@@ -227,7 +236,7 @@ fun FavoritesScreen(
 /** Someone called often: a smaller tile of glass; a tap calls, a long press offers the rest (no swipe: it would fight the tabs' pager). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: Int, number: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: Int, number: String, onOpen: () -> Unit, onClearFrequents: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val dial: DialRequests = koinInject()
@@ -296,7 +305,9 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
             } else null,
             PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, number) },
             PillItem(AppIcons.Recents, "Calls", PillMotion.BOUNCE) { onOpen() },
-            if (!known) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, number) } else null
+            if (!known) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, number) } else null,
+            // Last and in red as Recents' "Delete from history": ClearFrequentsDialog asks first.
+            PillItem(AppIcons.Delete, "Clear frequents", PillMotion.DROP, danger = true) { onClearFrequents() }
         )
     )
     }
@@ -403,6 +414,34 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit, m
             )
         )
     }
+}
+
+/**
+ * Dialog that clears the frequently called list after confirming with the user: ClearFrequentsDialog.onCreateDialog,
+ * its title, one line, Cancel and the confirmation, cancelable; drawn as Recents' "Clear call history?" by the kit's
+ * ZoneAlertDialog (Material's AlertDialog and its slots), taps refused under another app's window. The okListener
+ * keeps the time in the settings: Frequents.of counts only the calls after it.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/contacts/common/dialog/ClearFrequentsDialog.java#onCreateDialog
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AlertDialog.kt#AlertDialog
+ * https://github.com/213YaZ786/Dialer/blob/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#RecentsScreen
+ * not ported: AlertDialog (Material's own, drawn by ZoneAlertDialog), RecentsScreen (only its "Clear call history?" dialog's buttons and refused taps), onCreateDialog (Compose draws the dialog while the screen holds it), show (the same), hasContactsReadPermissions (nothing of Contacts read or written), ProgressDialog, ExecutorService, the ContentResolver delete of DataUsageFeedback.DELETE_USAGE_URI (a usage table Android no longer feeds; Dialer's frequents come from the call log, which stays)
+ */
+@Composable
+private fun ClearFrequentsDialog(settings: SettingsStore, onDismissRequest: () -> Unit) {
+    val haptics = rememberHaptics()
+    val okListener = {
+        onDismissRequest()
+        settings.update { it.copy(frequentsClearedAt = System.currentTimeMillis()) }
+        haptics.done()
+    }
+    ZoneAlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text("Clear frequently contacted?") },
+        text = { Text("The list starts again from now, your call history stays.") },
+        confirmButton = { BoldButton(filled = true, onClick = okListener) { Text("Clear") } },
+        dismissButton = { QuietButton(onClick = onDismissRequest) { Text("Cancel") } },
+        refuseObscuredTaps = true
+    )
 }
 
 /** A tile's room at its sides, where its content and the heading over the tiles start. */

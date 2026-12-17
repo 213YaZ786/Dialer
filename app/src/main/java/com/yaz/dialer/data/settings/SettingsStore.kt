@@ -104,7 +104,13 @@ data class Settings(
      * international call warning is first answered (InternationalCallOnWifi reads its two defaults).
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/telecomeventui/InternationalCallOnWifiDialogFragment.java#L77-L78
      */
-    val alwaysShowInternationalCallOnWifiWarning: Boolean? = null
+    val alwaysShowInternationalCallOnWifiWarning: Boolean? = null,
+    /**
+     * When the frequently called were last cleared (ClearFrequentsDialog's confirmation), 0 never: Frequents.of
+     * counts only the calls after it, the call history itself untouched.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/contacts/common/dialog/ClearFrequentsDialog.java#onCreateDialog
+     */
+    val frequentsClearedAt: Long = 0
 ) {
     /** [leftHanded] as FlorisBoard's side: START for a left hand, END otherwise. */
     // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/ime/onehanded/OneHandedMode.kt#OneHandedMode
