@@ -156,7 +156,7 @@ private fun sectionTiles(
  * press does its tap, no pane of text), dockRoom and dockPadding (Settings is no tab of a dock here).
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, viewModel: SettingsViewModel = koinViewModel()) {
+fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenCallStats: () -> Unit = {}, viewModel: SettingsViewModel = koinViewModel()) {
     val settings by viewModel.settings.collectAsState()
     val prefixes by viewModel.prefixes.collectAsState()
     val setup = rememberSetup()
@@ -309,6 +309,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, viewMod
                 id = "helplines", name = "Helplines", title = "Helplines", icon = AppIcons.Call,
                 value = "", summary = "",
                 onClick = onOpenHelplines
+            ),
+            // LineageOS's call statistics, a page of their own (the model's CallStatsFragment, opened from its Dialer's
+            // main menu), after the helplines.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/callstats/CallStatsFragment.java#CallStatsFragment
+            // not ported: CallStatsFragment (feature/callstats/CallStatsScreen.kt ports it; here only its way in)
+            SettingsActionTile(
+                id = "callStats", name = "Call statistics", title = "Call statistics", icon = AppIcons.Call,
+                value = "", summary = "",
+                onClick = onOpenCallStats
             ),
             SettingsActionTile(
                 id = "announce", name = "Announce caller", title = "Announce caller", icon = AppIcons.Speaker,

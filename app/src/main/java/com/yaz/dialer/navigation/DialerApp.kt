@@ -242,7 +242,8 @@ private fun DialerNavHost(navController: NavHostController) {
             ReadableScroll {
                 SettingsScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenHelplines = { navController.navigate(Routes.HELPLINES) }
+                    onOpenHelplines = { navController.navigate(Routes.HELPLINES) },
+                    onOpenCallStats = { navController.navigate(Routes.CALL_STATS) }
                 )
             }
         }
@@ -253,6 +254,16 @@ private fun DialerNavHost(navController: NavHostController) {
         composable(Routes.HELPLINES) {
             com.yaz.dialer.feature.helplines.HelplinesRoute(
                 onLeave = { navController.popBackStack(Routes.HELPLINES, inclusive = true) },
+                onDial = { number ->
+                    dial.open(number)
+                    navController.popBackStack(Routes.MAIN, inclusive = false)
+                }
+            )
+        }
+        // The call statistics, opened from Settings (LineageOS's CallStatsFragment). A call that cannot be placed waits in
+        // the dialpad, in front, as the helplines' onDial.
+        composable(Routes.CALL_STATS) {
+            com.yaz.dialer.feature.callstats.CallStatsRoute(
                 onDial = { number ->
                     dial.open(number)
                     navController.popBackStack(Routes.MAIN, inclusive = false)

@@ -15,6 +15,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val NUMBER = "number?n={n}"
     const val HELPLINES = "helplines"
+    const val CALL_STATS = "callstats"
 
 
     /** A number's page; empty for a hidden number. */
