@@ -1124,7 +1124,9 @@ fun DialpadScreen(
                 haptics.done()
                 assigning = null
             },
-            onDismiss = { assigning = null }
+            onDismiss = { assigning = null },
+            // Each number's type as the matches name it: the phone book's row read for them (searchCursor), getLabel.
+            label = { entry -> searchCursor["${entry.contactId}/${entry.digits}"]?.let { getLabel(context.resources, it.phoneType, it.phoneLabel) }.orEmpty() }
         )
     }
 
@@ -2008,6 +2010,10 @@ private fun Suggestions(
         state = listState,
         reverseLayout = !wide,
         verticalArrangement = Arrangement.spacedBy(10.dp, if (wide) Alignment.Top else Alignment.Bottom),
+        // The model's rows run the whole width of their list (search_action_layout's FrameLayout, match_parent); capped
+        // here at 560 dp, each row stays in the middle of the matches' column on a wide window, never at its start.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/layout/search_action_layout.xml#search_action_image
+        horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(vertical = 8.dp)
     ) {
         // Contacts refused: the permission's ask above the actions, first of the list on a wide window (top down), last
@@ -2891,10 +2897,11 @@ private fun SearchActionViewHolder(action: Int, position: Int, query: String, li
         modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            ZoneSurface(shape = CircleShape, modifier = Modifier.size(44.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(actionImage, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            // search_action_image: a bare icon of 24 dp (48 dp less its 12 dp of padding), tinted as an icon (?colorIcon),
+            // no container of its own, centred in the room the matches' face takes so the text lines up with their names.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/layout/search_action_layout.xml#search_action_image
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                Icon(actionImage, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
             }
             Text(
                 actionText,

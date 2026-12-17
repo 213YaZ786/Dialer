@@ -27,6 +27,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.Person
+import com.yaz.dialer.core.dial.PhoneEntry
+import com.yaz.dialer.feature.contacts.NumberChooser
 import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.QuietButton
@@ -36,12 +38,25 @@ import com.yaz.dialer.ui.icon.AppIcons
 
 /**
  * Giving a key of the dialpad to someone: held from then on, it calls
- * them. Favourites first, then everyone, with a search.
+ * them. Favourites first, then everyone, with a search. A person with one
+ * number is taken at once; with several, each channel's [label] and number
+ * are offered (DisambigDialog) and the tapped one is stored.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/DisambigDialog.java#insertOptions
  */
 @Composable
-fun SpeedDialDialog(digit: Int, people: List<Person>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun SpeedDialDialog(digit: Int, people: List<Person>, onPick: (String) -> Unit, onDismiss: () -> Unit, label: (PhoneEntry) -> String = { "" }) {
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(people, query) { People.search(people, query) }
+    // DisambigDialog.show: the speedDialUiItem whose channels are offered, kept by id across a rotation; dismiss brings
+    // the list back. insertOptions: one option per channel, its label and its number (NumberChooser).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/DisambigDialog.java#insertOptions
+    // not ported: insertOptions (in app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#NumberChooser)
+    var speedDialUiItem by rememberSaveable { mutableStateOf<Long?>(null) }
+    val dialog = people.firstOrNull { it.id == speedDialUiItem }
+    if (dialog != null) {
+        NumberChooser(dialog, onDismiss = { speedDialUiItem = null }, title = dialog.name, label = label, onPick = onPick)
+        return
+    }
     ZoneAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Speed dial $digit") },
@@ -75,7 +90,11 @@ fun SpeedDialDialog(digit: Int, people: List<Person>, onPick: (String) -> Unit, 
                                 // A row inside a dialog: Material 3's large corner (ShapeDefaults,
                                 // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
                                 .clip(ShapeDefaults.Large)
-                                .clickable { onPick(person.number) }
+                                .clickable {
+                                    // One number: taken at once; several: which one, asked first.
+                                    if (person.numbers.distinctBy { it.number }.size > 1) speedDialUiItem = person.id
+                                    else onPick(person.number)
+                                }
                                 .padding(horizontal = 8.dp, vertical = 8.dp)
                         ) {
                             ContactAvatar(person.name, person.photo, 40.dp, look = person.look)

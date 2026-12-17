@@ -57,6 +57,7 @@ import com.yaz.dialer.core.dial.Numbers
 import com.yaz.dialer.ui.component.ChoiceDialog
 import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.Person
+import com.yaz.dialer.core.dial.PhoneEntry
 import com.yaz.dialer.data.contacts.ContactDisplayPreferencesImpl
 import com.yaz.dialer.data.contacts.ContactRow
 import com.yaz.dialer.data.contacts.ContactsCursor
@@ -643,15 +644,31 @@ private fun startActivityWithErrorToast(context: Context, intent: Intent, msg: S
     }
 }
 
-/** A contact with several numbers: the one to call, chosen on a pane of glass. */
+/**
+ * A contact with several numbers: the one to call, chosen on a pane of glass. Each option as DisambigDialog's
+ * insertOption binds a channel: its [label] (speed_dial_label, the number's type) and its number (speed_dial_number),
+ * one capsule per number; [title] names what the pick does (Speed dial's own, or a call).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/DisambigDialog.java#insertOptions
+ * A voice number only; the pick is stored or called by the caller (Speed dial, a contact's call).
+ * not ported: onVideoOptionClicked, rememberThisChoice, setDefaultChannel (point 116)
+ */
 @Composable
-fun NumberChooser(person: Person, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+fun NumberChooser(
+    person: Person,
+    onDismiss: () -> Unit,
+    title: String = "Call ${person.name}",
+    label: (PhoneEntry) -> String = { "" },
+    onPick: (String) -> Unit
+) {
     val context = LocalContext.current
+    val channels = person.numbers.distinctBy { it.number }
     // Glass capsules, one per number: Modules' ChoiceDialog (SMS's commit 8de995b is the model); a tap picks and closes.
     ChoiceDialog(
-        title = "Call ${person.name}",
+        title = title,
         icon = AppIcons.Call,
-        options = person.numbers.distinctBy { it.number }.map { it.number to Numbers.format(context, it.number) },
+        options = channels.map { channel ->
+            channel.number to listOf(label(channel), Numbers.format(context, channel.number)).filter { it.isNotEmpty() }.joinToString(", ")
+        },
         onPick = onPick,
         onDismiss = onDismiss
     )

@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -58,7 +57,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import com.yaz.dialer.ui.component.WholeText
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -192,11 +192,15 @@ fun TabFrame(
                                     Box(Modifier.fillMaxHeight().wrapContentHeight(align = Alignment.Top, unbounded = true), contentAlignment = Alignment.TopCenter) {
                                         ReturnToCallPill(shown)
                                     }
-                                } else Text(
+                                } else WholeText(
+                                    // FloatingTop's title: headlineSmall in bold, the accent, wrapped whole (WholeText),
+                                    // centred, the screen's heading.
+                                    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingTop
+                                    // FloatingTop's row and action slots are FloatingTop itself, called above.
+                                    // not ported: LocalTitleCollapse (in app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingTop)
                                     title,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.semantics { heading() }
                                 )

@@ -62,8 +62,8 @@ private const val HOLD_SECONDS = 3
  *
  * Drawn as the kit's QuietButton draws Voicemail beside it, one look glass on and off: its shape (TextButton's
  * ButtonDefaults.textShape), its container (with glass, the quiet pane of the floating tint, GlassLook's zoneTint set to
- * its floatTint; without, the text button's own containerColor), its content colour (the text button's contentColor),
- * its padding (ContentPadding in glass, TextButtonContentPadding without) and its least size (ButtonDefaults.MinWidth
+ * its floatTint; without, the text button's own containerColor), its words in the error role at rest (the published
+ * SosButton's colour, not the text button's contentColor), its padding (ContentPadding in glass, TextButtonContentPadding without) and its least size (ButtonDefaults.MinWidth
  * and MinHeight); its words labelLarge, TextButton's style, shrinking (TextAutoSize.StepBased) down to 14 sp so the
  * pill holds on its half of the row. Its 3 s hold, its fill, its lift and its haptics stay its own, held, the pill in
  * hang up red as before.
@@ -170,7 +170,9 @@ fun SosButton(onCall: (String) -> Unit, modifier: Modifier = Modifier) {
             Text(
                 candidate,
                 style = style,
-                color = if (holding) hangUp.onAccent else colors.contentColor,
+                // At rest its word in the error role, held the hang up's onAccent, as SosButton drew it.
+                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/Sos.kt#SosButton
+                color = if (holding) hangUp.onAccent else MaterialTheme.colorScheme.error,
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize),
                 modifier = if (candidate == label) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }

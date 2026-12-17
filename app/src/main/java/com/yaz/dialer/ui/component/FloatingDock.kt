@@ -8,8 +8,13 @@ import com.yaz.dialer.ui.glass.glassFloating
 import com.yaz.dialer.ui.glass.LocalGlassBackdrop
 import com.yaz.dialer.ui.glass.LocalGlass
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
@@ -42,6 +47,9 @@ import kotlin.math.roundToInt
  * screens add it to their bottom padding so their last item is not hidden.
  */
 val LocalDockPadding = staticCompositionLocalOf { 0.dp }
+
+/** The ring of the dock around its tabs; each tab's touch target takes its share of it. */
+private val DockPadding: Dp = 8.dp
 
 /** Height of the dock plus the gap under it, for [LocalDockPadding]. */
 val DockClearance: Dp = 96.dp
@@ -112,13 +120,14 @@ fun FloatingDock(
         // after Material Components' HeaderBehavior): no dead zone at the bottom.
         modifier = (if (glass) modifier.glassFloating(backdrop!!, CircleShape, look!!, shadowElevation = dockElevation) else modifier).then(LocalFrameScroll.current)
     ) {
-        Box(Modifier.padding(8.dp)) {
+        Box {
             // Half way between two tabs the drop is at its longest.
             val stretch = if (glass) sin(PI.toFloat() * (animated - floor(animated))) * 0.35f else 0f
             val along = if (vertical) itemHeight else itemWidth
             val extraPx = with(LocalDensity.current) { (along * stretch).toPx() }
             Box(
                 Modifier
+                    .padding(DockPadding)
                     .offset {
                         val step = (animated * stepPx - extraPx / 2f).roundToInt()
                         if (vertical) IntOffset(0, step) else IntOffset(step, 0)
@@ -145,25 +154,58 @@ fun FloatingDock(
                         if (glass && look!!.dark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer,
                         closeness
                     )
+                    // NavigationBarItem: the entire item is selectable (Role.Tab, its own interactionSource, no
+                    // indication of its own) and reaches the bar's edge, while only the indicator pill shows the
+                    // ripple. Here the item takes the dock's padding on its outer sides: across the dock on both
+                    // sides, along it before the first tab and after the last (the tabs touch, so no gap is left
+                    // between neighbours); the 64 by 48 dp pill inside it is drawn as before.
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/NavigationBar.kt#NavigationBarItem
+                    // The dock's own sliding drop and the tint's closeness stand for the item's animated colours and
+                    // indicator.
+                    // not ported: styledIcon, styledLabel, alphaAnimationProgress, sizeAnimationProgress (in app/src/main/java/com/yaz/dialer/ui/component/FloatingDock.kt#FloatingDock)
+                    // not ported: NavigationBarItemLayout (platform: one icon, no label slot)
+                    // not ported: MappedInteractionSource (platform: internal to Material three)
+                    // not ported: weight, defaultMinSize (platform: the dock keeps its tab size)
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val first = index == 0
+                    val last = index == items.lastIndex
+                    val itemPadding = if (vertical) {
+                        PaddingValues(start = DockPadding, end = DockPadding, top = if (first) DockPadding else 0.dp, bottom = if (last) DockPadding else 0.dp)
+                    } else {
+                        PaddingValues(start = if (first) DockPadding else 0.dp, end = if (last) DockPadding else 0.dp, top = DockPadding, bottom = DockPadding)
+                    }
                     Box(
                         modifier = Modifier
-                            .size(itemWidth, itemHeight)
-                            .clip(CircleShape)
-                            .clickable(onClickLabel = item.label, role = Role.Tab) {
-                                // Firm: moving to another tab is taking the
-                                // whole screen somewhere else, not pressing a
-                                // button on the one you are reading.
-                                haptics.firm()
-                                onSelect(index)
-                            },
+                            .selectable(
+                                selected = index == animated.roundToInt(),
+                                onClick = {
+                                    // Firm: moving to another tab is taking the
+                                    // whole screen somewhere else, not pressing a
+                                    // button on the one you are reading.
+                                    haptics.firm()
+                                    onSelect(index)
+                                },
+                                role = Role.Tab,
+                                interactionSource = interactionSource,
+                                indication = null
+                            )
+                            .padding(itemPadding),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(item.icon, contentDescription = item.label, tint = tint)
-                        if (item.dotColor == Color.Unspecified) NewDot(item.dot, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp))
-                        else if (item.dot) Box(
-                            Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp)
-                                .size(10.dp).background(item.dotColor, CircleShape)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(itemWidth, itemHeight)
+                                .clip(CircleShape)
+                                .indication(interactionSource, ripple()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(item.icon, contentDescription = item.label, tint = tint)
+                            if (item.dotColor == Color.Unspecified) NewDot(item.dot, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp))
+                            else if (item.dot) Box(
+                                Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = if (vertical) 6.dp else 14.dp)
+                                    .size(10.dp).background(item.dotColor, CircleShape)
+                            )
+                        }
                     }
                 }
             }
