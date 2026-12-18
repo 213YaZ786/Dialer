@@ -172,8 +172,13 @@ fun IncomingChoice(
             alpha = f
         }
     ) {
+        // Each control drawn at the grid's sizes, read from the same values: incall_labeled_button_size (64 dp, 48 on
+        // a small window) and incall_labeled_button_icon_size (36 dp).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/values/dimens.xml#incall_labeled_button_size
+        // not ported: the other dimens (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#incallLabeledButtonSize)
+        val incallLabeledButtonSize = incallLabeledButtonSize()
         if (onMessage != null) {
-            CallControl(AppIcons.Message, "Message", on = false, order = 0, onClick = onMessage)
+            CallControl(AppIcons.Message, "Message", on = false, order = 0, diameter = incallLabeledButtonSize, imageSize = IncallLabeledButtonIconSize, onClick = onMessage)
         }
         if (isVideoCall) {
             // A ringing video call answered as audio: LineageOS InCallUI's ANSWER_VIDEO_AS_AUDIO (Apache-2.0), the
@@ -181,21 +186,29 @@ fun IncomingChoice(
             // content description and accessibility label the control's words, its performAction acceptCallByUser(true).
             // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#ANSWER_VIDEO_AS_AUDIO
             // not ported: hintText (the swipe hint of its answer method; these controls are tapped)
-            CallControl(AppIcons.VideocamOff, "Audio only", on = false, order = 1, onClick = { acceptCallByUser(true /* answerVideoAsAudio */) })
+            CallControl(AppIcons.VideocamOff, "Audio only", on = false, order = 1, diameter = incallLabeledButtonSize, imageSize = IncallLabeledButtonIconSize, onClick = { acceptCallByUser(true /* answerVideoAsAudio */) })
         }
         if (onEndAndAnswer != null) {
             // With a call going on, Answer holds it; this ends it instead.
             // ANSWER_AND_RELEASE's performAction.
-            CallControl(AppIcons.CallEnd, "End & answer", on = false, order = 2, onClick = { performAnswerAndRelease(onEndAndAnswer) })
+            CallControl(AppIcons.CallEnd, "End & answer", on = false, order = 2, diameter = incallLabeledButtonSize, imageSize = IncallLabeledButtonIconSize, onClick = { performAnswerAndRelease(onEndAndAnswer) })
         }
         if (onSilence != null) {
+            // Silence as the call's checkable buttons, CheckableLabeledButton#setChecked: one icon and one label in both
+            // states, checked once the ringer is silenced (the checked wash, at full strength), its description saying
+            // the state. A tap asking the state it already has does nothing (userRequestedSetChecked's isChecked test):
+            // silenced, it takes no more taps.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#setChecked
+            // not ported: performSetChecked, refreshDrawableState (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CallControl)
             CallControl(
-                if (silenced) AppIcons.VolumeOff else AppIcons.Speaker,
-                if (silenced) "Silenced" else "Silence",
+                AppIcons.NotificationsOff,
+                "Silence",
                 on = silenced,
-                enabled = !silenced,
                 order = 1,
-                onClick = onSilence
+                diameter = incallLabeledButtonSize,
+                imageSize = IncallLabeledButtonIconSize,
+                contentDescription = if (silenced) "Silenced" else "Silence",
+                onClick = { if (!silenced) onSilence() }
             )
         }
     }
@@ -210,9 +223,13 @@ fun IncomingChoice(
     // the portrait-only test (a call is answered in either orientation), the Ltr provided around the row
     // (LocalLayoutDirection is never provided anew in Dialer), SnyggBox, SnyggSurfaceView, bottomOffset, the IME modes
     val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+    // The two targets mirrored whatever their words, as AnswerFragment#onCreateView lays its answer method: two columns
+    // of one width, each circle centred in its own and its label wrapping under it, so the circles stand at equal
+    // distances from the row's centre ("Hold & answer" included).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/answer/impl/AnswerFragment.java#onCreateView
+    // not ported: the rest of onCreateView (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
     ) {
         @Composable
         fun AnswerButton() = GlassCallButton(
@@ -229,22 +246,24 @@ fun IncomingChoice(
             onClick = { acceptCallByUser(false /* answerVideoAsAudio */) }
         )
         if (oneHandedMode == OneHandedMode.START) {
-            AnswerButton()
+            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { AnswerButton() }
         }
-        GlassCallButton(
-            icon = AppIcons.CallEnd,
-            label = "Decline",
-            color = custom.hangUpFill.accent,
-            contentColor = custom.hangUpFill.onAccent,
-            size = 88.dp,
-            swell = declineSwell.value,
-            fade = declineFade.value,
-            onCenter = { declineAt = it },
-            enabled = !buttonAcceptClicked,
-            onClick = { rejectCall() }
-        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+            GlassCallButton(
+                icon = AppIcons.CallEnd,
+                label = "Decline",
+                color = custom.hangUpFill.accent,
+                contentColor = custom.hangUpFill.onAccent,
+                size = 88.dp,
+                swell = declineSwell.value,
+                fade = declineFade.value,
+                onCenter = { declineAt = it },
+                enabled = !buttonAcceptClicked,
+                onClick = { rejectCall() }
+            )
+        }
         if (oneHandedMode == OneHandedMode.END) {
-            AnswerButton()
+            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { AnswerButton() }
         }
     }
     }
@@ -309,7 +328,8 @@ fun GlassCallButton(
         }
         if (labelShown) {
             Spacer(Modifier.height(8.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium)
+            // Centred under the circle, wrapping within its column.
+            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }

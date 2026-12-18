@@ -263,7 +263,7 @@ private class AnchorPositionProvider : PopupPositionProvider {
 // Calculates the position of a Material DropdownMenu: below the anchor, centred on it, above it when there is no room
 // below, kept [horizontalMargin] from the window's sides and [verticalMargin] from its top and bottom.
 // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/MenuPosition.kt#DropdownMenuPositionProvider
-// not ported: the transformOrigin and onPositionCalculated (in app/src/main/java/com/yaz/dialer/ui/component/GlassMenu.kt#GlassMenu,
+// not ported: the transformOrigin and onPositionCalculated (in GlassMenu.kt#GlassMenu,
 // where the menu is placed: calculateTransformOrigin), dropdownMenuAnchorPosition (always
 // Below, centred, so one horizontal candidate), MenuPosition's other alignments (startToAnchorStart, endToAnchorEnd,
 // leftToWindowLeft, rightToWindowRight, topToAnchorTop, bottomToAnchorBottom), MenuPositionScopeImpl

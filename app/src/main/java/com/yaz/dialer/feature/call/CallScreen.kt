@@ -1264,7 +1264,14 @@ internal fun RollingText(text: String, style: androidx.compose.ui.text.TextStyle
     }
 }
 
-/** Minutes and seconds since [since], ticking once a second. */
+/**
+ * The time since [since], ticking once a second: the call's one clock, the bottom row's timer and the island's.
+ * ContactGridManager#updateBottomRow's bottomTimerView is a Chronometer, whose text is Android's
+ * DateUtils.formatElapsedTime of the seconds since its base (hours past the hour).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updateBottomRow
+ * not ported: updateBottomRow's label, icons and forwarded number (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#updateBottomRow)
+ * not ported: setBase, elapsedRealtime, start, stop, isTimerStarted, LogUtil (platform: Compose recomposes the timer text)
+ */
 @Composable
 internal fun elapsed(since: Long): String {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -1276,10 +1283,7 @@ internal fun elapsed(since: Long): String {
     }
     if (since <= 0) return "Connecting"
     val seconds = ((now - since) / 1000).coerceAtLeast(0)
-    val h = seconds / 3600
-    val m = (seconds % 3600) / 60
-    val s = seconds % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    return android.text.format.DateUtils.formatElapsedTime(seconds)
 }
 
 /** The round photo of the call, the visual validated 2026-11-06: 168 dp. */
@@ -1625,23 +1629,40 @@ private fun OnHoldFragment(secondaryInfo: CallInfo, textAppearance: TextStyle) {
 @Composable
 private fun SimChooser(call: CallInfo, actions: CallStore) {
     var isDefaultChecked by rememberSaveable(call.id) { mutableStateOf(false) }
+    // InCallPresenter's addCallClicked for the chooser's rows: false again whenever the call's state changes.
+    var addCallClicked by remember(call) { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (call.sims.isNotEmpty()) ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 8.dp)) {
                 call.sims.forEach { sim ->
+                    // Each row's texts centred as the screen's column centres the caller's lines
+                    // (horizontalAlignment CenterHorizontally, each Text's textAlign Center).
+                    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen
+                    // not ported: the rest of CallScreen (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
+                    // A row taken once, as InCallPresenter#addCallClicked takes Add call once while the screen shows:
+                    // addCallClicked set at the first tap, a second one returning, cleared when the calls' state
+                    // changes (the call given anew to this chooser).
+                    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#addCallClicked
+                    // not ported: automaticallyMutedByAddCall, mute, addCall (in app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#addCallClicked)
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = sim.enabled) { actions.chooseSim(call.id, sim, isDefaultChecked) }
-                            .padding(horizontal = 24.dp, vertical = 16.dp)
+                            .clickable(enabled = sim.enabled) {
+                                if (addCallClicked) return@clickable
+                                addCallClicked = true
+                                actions.chooseSim(call.id, sim, isDefaultChecked)
+                            }
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             sim.label,
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (sim.enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            color = if (sim.enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                            textAlign = TextAlign.Center
                         )
                         sim.hint?.let { hint ->
-                            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
                     }
                 }

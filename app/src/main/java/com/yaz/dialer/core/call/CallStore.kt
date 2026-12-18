@@ -1136,16 +1136,63 @@ class CallStore(
     /** Takes one person out of the conference to talk to them alone; the others wait on hold. */
     fun split(id: Int) = calls[id]?.splitFromConference()
 
-    /** Joins the live call with the other one into a conference. */
+    /**
+     * InCallPresenter#addCallClicked (Apache-2.0): Add call taken once while the call screen shows ("add call button
+     * should only be clicked once during InCallActivity shows"), the current call muted automatically unless it already
+     * was, then the dialer brought up (TelecomAdapter#addCall, here [addCall]); refreshMuteState, when the screen shows
+     * again (CallActivity's onStart, the model's onUiShowing), gives the call its voice back and clears the guard.
+     * Merge and Swap take the same guard (mergeClicked, swapClicked), cleared when the calls' state changes (publish).
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#addCallClicked
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#refreshMuteState
+     * not ported: LogUtil (platform: the app logs nothing of a call)
+     */
+    private var addCallClicked = false
+    private var automaticallyMutedByAddCall = false
+    private var mergeClicked = false
+    private var swapClicked = false
+
+    fun addCallClicked(context: Context) {
+        if (addCallClicked) {
+            // Since clicking add call button brings user to MainActivity and coming back refreshes mute
+            // state, add call button should only be clicked once during InCallActivity shows.
+            return
+        }
+        addCallClicked = true
+        if (!_state.value.muted) {
+            // Automatically mute the current call
+            mute(true)
+            automaticallyMutedByAddCall = true
+        }
+        com.yaz.dialer.feature.call.addCall(context)
+    }
+
+    /** Refresh mute state after call UI resuming from add call screen. */
+    fun refreshMuteState() {
+        if (!addCallClicked) {
+            return
+        }
+        if (automaticallyMutedByAddCall) {
+            // Restore the previous mute state
+            mute(false)
+            automaticallyMutedByAddCall = false
+        }
+        addCallClicked = false
+    }
+
+    /** Joins the live call with the other one into a conference; taken once until the calls' state changes. */
     fun merge(id: Int) {
+        if (mergeClicked) return
         val call = calls[id] ?: return
+        mergeClicked = true
         val other = call.conferenceableCalls.firstOrNull()
         if (other != null) call.conference(other) else call.mergeConference()
     }
 
-    /** Puts the live call on hold and takes the held one back. */
+    /** Puts the live call on hold and takes the held one back; taken once until the calls' state changes. */
     fun swap(id: Int) {
+        if (swapClicked) return
         val call = calls[id] ?: return
+        swapClicked = true
         if (call.details.can(Call.Details.CAPABILITY_SWAP_CONFERENCE)) {
             call.swapConference()
             return
@@ -1158,6 +1205,9 @@ class CallStore(
     private fun idOf(call: Call): Int? = calls.entries.firstOrNull { it.value == call }?.key
 
     private fun publish() {
+        // The calls' state changed: Merge and Swap may be taken again (addCallClicked's guard, above).
+        mergeClicked = false
+        swapClicked = false
         // An answered call stops being "connecting" once it leaves Telecom's ringing state or goes away.
         answeredHere.retainAll { calls[it]?.details?.state == Call.STATE_RINGING }
         // A call inside a conference is shown as the conference, not alone.

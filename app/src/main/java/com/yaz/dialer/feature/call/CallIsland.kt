@@ -486,11 +486,23 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
                 // A status on one line at labelMedium, 14 sp, never smaller (ReadableMinSize, the floor of every
                 // autosize ladder); past the room left it ends in an ellipsis
                 // (TextAutoSize.StepBased, https://developer.android.com/develop/ui/compose/text/autosize).
+                // The label as BottomRow#getLabelForPhoneNumber gives it: the location (here with its hour); else, when
+                // a name shows (nameIsNumber false), the number; else nothing, the empty line keeping its room.
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/BottomRow.java#getLabelForPhoneNumber
+                // not ported: getInfo, Info, isIncoming (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#BottomRow)
+                // not ported: primaryInfo.label() (platform: Telecom gives no number type)
                 val status = MaterialTheme.typography.labelMedium
+                // PrimaryInfo as the call screen fills it: no number for a conference, nameIsNumber for a caller unnamed.
+                val number = call.number.takeUnless { call.isConference }
+                val nameIsNumber = call.name == null && !call.isConference
+                val label = from?.let { listOfNotNull(it.time?.removeSuffix(" there"), it.name).joinToString(", ") }
+                    ?: if (call.encrypted) (if (call.video) "Encrypted video" else "Encrypted") else if (call.video) "Video"
+                    else if (!nameIsNumber && !number.isNullOrEmpty()) number else null
+                // The number reads left to right in every language (the call screen's bottom row).
+                val labelStyle = status.copy(color = if (from?.night == true) custom.night.accent else MaterialTheme.colorScheme.onSurfaceVariant)
                 BasicText(
-                    from?.let { listOfNotNull(it.time?.removeSuffix(" there"), it.name).joinToString(", ") }
-                        ?: if (call.encrypted) (if (call.video) "Encrypted video" else "Encrypted") else if (call.video) "Video" else "Mobile",
-                    style = status.copy(color = if (from?.night == true) custom.night.accent else MaterialTheme.colorScheme.onSurfaceVariant),
+                    label.orEmpty(),
+                    style = if (label != null && label == number) labelStyle.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr) else labelStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     autoSize = TextAutoSize.StepBased(minFontSize = com.yaz.dialer.ui.component.ReadableMinSize, maxFontSize = status.fontSize, stepSize = 0.5.sp)
@@ -538,7 +550,8 @@ private fun Small(call: CallInfo, photo: String?, twoG: Boolean) {
                 val answer = customColors().answer.accent
                 Icon(if (call.encrypted) AppIcons.Lock else AppIcons.Call, contentDescription = if (call.encrypted) "Encrypted" else null, tint = answer, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(clockOf(call), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = answer)
+                // The clock on one line, as the Chronometer's single line.
+                clockOf(call)?.let { Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = answer, maxLines = 1) }
                 if (twoG) TwoG()
             }
         }
@@ -563,7 +576,7 @@ private fun Open(state: CallsState, call: CallInfo, photo: String?, actions: Cal
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 IslandName(call.title, MaterialTheme.typography.titleMedium)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(clockOf(call), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = custom.answer.accent)
+                    clockOf(call)?.let { Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = custom.answer.accent, maxLines = 1) }
                     if (twoG) TwoG()
                 }
             }
@@ -709,18 +722,18 @@ private fun Waves(live: Boolean) {
 /** Each bar's offset and beat, in seconds. */
 private val Beats = listOf(0f to 0.9f, 0.12f to 0.96f, 0.3f to 0.88f, 0.05f to 1.02f, 0.22f to 0.92f, 0.4f to 0.98f, 0.16f to 0.9f, 0.34f to 1f)
 
-/** 0:44, 12:03; "Calling" before it is taken, "Connecting" once answered, "On hold" while held. */
+/**
+ * The call's clock as the call screen's bottom row, ContactGridManager#updateBottomRow: while the call is active its
+ * timer from the connect time (elapsed, the Chronometer's DateUtils.formatElapsedTime: hours past the hour), none
+ * before the connection; "Calling" before it is taken, "Connecting" once answered, "On hold" while held.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/ContactGridManager.java#updateBottomRow
+ * not ported: updateBottomRow's label, icons and forwarded number (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#updateBottomRow)
+ * not ported: setBase, elapsedRealtime, isTimerStarted, LogUtil (platform: Compose recomposes the timer text)
+ */
 @Composable
-private fun clockOf(call: CallInfo): String {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(call.phase) {
-        while (call.phase == CallPhase.ACTIVE) {
-            now = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
+private fun clockOf(call: CallInfo): String? {
     return when (call.phase) {
-        CallPhase.ACTIVE -> if (call.connectedAt > 0) ((now - call.connectedAt) / 1000).coerceAtLeast(0).let { "%d:%02d".format(it / 60, it % 60) } else "0:00"
+        CallPhase.ACTIVE -> if (call.connectedAt > 0) elapsed(call.connectedAt) else null
         CallPhase.HOLDING -> "On hold"
         CallPhase.ENDED -> "Ended"
         else -> if (call.connecting) "Connecting" else "Calling"

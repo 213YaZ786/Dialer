@@ -162,7 +162,7 @@ fun FloatingDock(
                     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/NavigationBar.kt#NavigationBarItem
                     // The dock's own sliding drop and the tint's closeness stand for the item's animated colours and
                     // indicator.
-                    // not ported: styledIcon, styledLabel, alphaAnimationProgress, sizeAnimationProgress (in app/src/main/java/com/yaz/dialer/ui/component/FloatingDock.kt#FloatingDock)
+                    // not ported: styledIcon, styledLabel, alphaAnimationProgress, sizeAnimationProgress (in FloatingDock.kt#FloatingDock)
                     // not ported: NavigationBarItemLayout (platform: one icon, no label slot)
                     // not ported: MappedInteractionSource (platform: internal to Material three)
                     // not ported: weight, defaultMinSize (platform: the dock keeps its tab size)

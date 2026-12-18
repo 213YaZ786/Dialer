@@ -185,7 +185,10 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
                             state = state,
                             keypadOpen = keypad,
                             onKeypad = { keypad = it },
-                            onAddCall = { addCall(this@CallActivity) },
+                            // CallButtonPresenter#addCallClicked: InCallPresenter's, once while the screen shows.
+                            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#addCallClicked
+                            // not ported: automaticallyMutedByAddCall, refreshMuteState (in app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#addCallClicked)
+                            onAddCall = { calls.addCallClicked(this@CallActivity) },
                             actions = calls,
                             dialpadPresenter = dialpadPresenter,
                             onReplying = { smsBottomSheetShown = it }
@@ -207,11 +210,15 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L523-L525
     // Its isVisible set there too, and showMainInCallFragment run once shown, as the model's onStart does.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallActivity.java#L420-L426
+    // InCallPresenter#onUiShowing(true) also calls refreshMuteState: Add call may be taken again, the call's voice back.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#onUiShowing
+    // not ported: updateIsChangingConfigurations, inCallUiListeners, inCallActivity's fragment (in app/src/main/java/com/yaz/dialer/feature/call/CallActivity.kt#showMainInCallFragment)
     override fun onStart() {
         super.onStart()
         isVisible = true
         showMainInCallFragment(calls.state.value)
         calls.screenShown(true)
+        calls.refreshMuteState()
         proximitySensor?.onInCallShowing(true)
     }
 

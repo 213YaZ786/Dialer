@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.Animatable
@@ -464,7 +465,7 @@ private fun updateButtonStates(buttonControllers: Map<Int, CallButton>, buttonCh
 private fun IncallButtonGrid(buttons: List<CallButton>, buttonIds: List<Int>) {
     val configuration = LocalConfiguration.current
     val large = configuration.screenWidthDp >= 260 && configuration.screenHeightDp >= 580
-    val incallLabeledButtonSize = if (large) 64.dp else 48.dp
+    val incallLabeledButtonSize = incallLabeledButtonSize()
     val toolsButtonHeight = if (large) 92.dp else 76.dp
     val incallButtonVerticalPadding = if (large) 16.dp else 8.dp
     // The menus open above the call's sheet, the pane CallScreen provides (LocalMenuPane), as before.
@@ -501,6 +502,28 @@ private fun IncallButtonGrid(buttons: List<CallButton>, buttonIds: List<Int>) {
 
 /** incall_window_margin_horizontal (values/dimens.xml). */
 internal val IncallWindowMarginHorizontal = 24.dp
+
+/**
+ * incall_labeled_button_size, the round icon view of a labeled button: 48 dp in values, 64 dp in values-w260dp-h580dp,
+ * read as the grid read it (a window at least 260 dp wide and 580 dp high). The grid's buttons and the ringing call's
+ * row read it here, so both stay one size.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/res/values/dimens.xml#incall_labeled_button_size
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#IncallButtonGrid
+ * not ported: incall_button_label_margin, incall_button_padding, incall_button_vertical_padding, tools_button_height, incall_window_margin_horizontal (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#IncallButtonGrid)
+ * not ported: incall_button_elevation (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#CheckableLabeledButton)
+ * not ported: incall_avatar_size, incall_dialpad_allowed, incall_num_rows, paginator_dot_radius, paginator_dots_separation, paginator_height, paginator_width (platform: no paginator or avatar resource here)
+ * not ported: IncallButtonGrid's rows, cells and toolsButtonHeight (in app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#IncallButtonGrid)
+ */
+@Composable
+internal fun incallLabeledButtonSize(): Dp {
+    val configuration = LocalConfiguration.current
+    val large = configuration.screenWidthDp >= 260 && configuration.screenHeightDp >= 580
+    val incallLabeledButtonSize = if (large) 64.dp else 48.dp
+    return incallLabeledButtonSize
+}
+
+/** incall_labeled_button_icon_size (values/dimens.xml), the image inside the round icon view, in both windows. */
+internal val IncallLabeledButtonIconSize = 36.dp
 
 /** InCallButtonGridFragment's BUTTONS_PER_ROW and the grid's incall_num_rows. */
 private const val BUTTONS_PER_ROW = 3
@@ -574,7 +597,7 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
     val colors = IconButtonDefaults.filledTonalIconToggleButtonColors()
     val wash = colors.containerColor(button.enabled, checked = true)
     // incall_labeled_button_icon_size, the image inside the round icon view.
-    val imageSize = 36.dp
+    val imageSize = IncallLabeledButtonIconSize
     // The container's shape at this moment, its morph included, as IconToggleButton resolves it (shapeForInteraction):
     // the same Shape draws the container, the checked wash and the waves (requests.md point 88).
     val shape = shapeForInteraction(button.on, shapes, press)
@@ -615,6 +638,7 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
             Box(
                 modifier = Modifier
                     .size(iconSize)
+                    .testTag("iconView")
                     .graphicsLayer {
                         scaleX = sink
                         scaleY = sink
@@ -657,7 +681,7 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                             shown,
                             contentDescription = null,
                             tint = lerpColor(colors.contentColor(button.enabled, checked = false), colors.contentColor(button.enabled, checked = true), fill),
-                            modifier = Modifier.size(imageSize).graphicsLayer { rotationZ = turn.value }
+                            modifier = Modifier.size(imageSize).testTag("iconDrawable").graphicsLayer { rotationZ = turn.value }
                         )
                     }
                 }
@@ -1097,14 +1121,16 @@ fun CallControl(
     onLongPress: (() -> Unit)? = null,
     extra: @Composable () -> Unit = {},
     diameter: androidx.compose.ui.unit.Dp = ControlSize,
+    imageSize: androidx.compose.ui.unit.Dp = diameter * 0.36f,
     labelShown: Boolean = true,
+    contentDescription: String = label,
     onClick: () -> Unit
 ) {
-    // The round drop [diameter] wide, its icon a little over a third of it; the label 8 dp under it, as
-    // CheckableLabeledButton.init's labelParams.topMargin (the grid's own sizes left with the pills, CallPill).
+    // The round drop [diameter] wide, its icon [imageSize] (a little over a third of it unless the caller gives the
+    // grid's incall_labeled_button_icon_size); the label 8 dp under it, as CheckableLabeledButton.init's
+    // labelParams.topMargin. [contentDescription] the words TalkBack says (setContentDescription), the label by default.
     // https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#init
     val iconSize = diameter
-    val imageSize = iconSize * 0.36f
     val haptics = rememberHaptics()
     val accent = MaterialTheme.colorScheme.primary
     val press = remember { MutableInteractionSource() }
@@ -1153,12 +1179,13 @@ fun CallControl(
                         onClick()
                     }
                 )
-                .semantics { contentDescription = label }
+                .semantics { this.contentDescription = contentDescription }
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(iconSize)
+                    .testTag("iconView")
                     .graphicsLayer {
                         scaleX = sink
                         scaleY = sink
@@ -1196,7 +1223,7 @@ fun CallControl(
                             shown,
                             contentDescription = null,
                             tint = lerpColor(colors.contentColor(enabled, checked = false), colors.contentColor(enabled, checked = true), fill),
-                            modifier = Modifier.size(imageSize).graphicsLayer { rotationZ = turn.value }
+                            modifier = Modifier.size(imageSize).testTag("iconDrawable").graphicsLayer { rotationZ = turn.value }
                         )
                     }
                 }
