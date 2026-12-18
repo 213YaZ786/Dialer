@@ -103,7 +103,8 @@ internal fun createWebViewClient(onPageFinished: () -> Unit, onRenderProcessGone
 /**
  * The WebView's settings: Thunderbird's configure for content from outside (JavaScript off, the page zoomed to the
  * window's width, pinch zoom without on-screen buttons where the screen takes two fingers) and PdfViewer's (content
- * and file access off, no cache, cookies refused). Safe Browsing keeps Android's default, on. No JavaScript interface,
+ * and file access off, no cache, cookies refused). The manifest switches Safe Browsing and the WebView's metrics off,
+ * as GrapheneOS's PdfViewer and DuckDuckGo do, since Safe Browsing can send the visited address to Google. No JavaScript interface,
  * no WebChromeClient (so no file chooser, no geolocation prompt, no new window) and no DownloadListener are ever set.
  * https://raw.githubusercontent.com/thunderbird/thunderbird-android/main/legacy/ui/legacy/src/main/java/com/fsck/k9/view/MessageWebView.kt#configure
  * not ported: configureDarkLightMode, textZoom, blockNetworkData, setWebContentsDebuggingEnabled, setLayerType, isLongClickable (platform: a live site shown as published)

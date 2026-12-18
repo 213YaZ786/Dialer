@@ -3,7 +3,6 @@ package com.yaz.dialer.feature.contacts
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
@@ -68,6 +67,8 @@ import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.feature.main.LocalTabScroll
+import com.yaz.dialer.feature.dialpad.allContactsGroupPermissionsUsedInDialer
+import com.yaz.dialer.feature.dialpad.getPermissionsCurrentlyDenied
 import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.EmptyZone
 import com.yaz.dialer.ui.component.PillItem
@@ -120,8 +121,12 @@ fun ContactsScreen(
     // Asked while Android still asks; refused for good, the dialog says so and opens Android's page for the app, as
     // SMS's place and microphone (ui/component/PermissionHelp.kt).
     // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/ui/component/PermissionHelp.kt#rememberPermissionAsk
+    // The contacts group asked whole, its denied ones only (the write too, for a favourite's star), as the model's
+    // SpeedDialFragment asks them; the read alone decides the list.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#onEmptyViewActionButtonClicked
+    // not ported: Assert.checkArgument (platform: the ask shows only while the read is denied), LogUtil.i (platform: no personal data in logs)
     val ask = rememberPermissionAsk(
-        arrayOf(Manifest.permission.READ_CONTACTS),
+        getPermissionsCurrentlyDenied(LocalContext.current, allContactsGroupPermissionsUsedInDialer),
         title = "Contacts are off",
         message = "Allow Contacts for Dialer in Android's settings",
         onRefused = { haptics.reject() }

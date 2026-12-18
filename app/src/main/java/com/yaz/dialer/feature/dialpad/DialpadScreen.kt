@@ -234,9 +234,13 @@ fun DialpadScreen(
     DisposableEffect(Unit) { onDispose { tones.release() } }
 
     var contactsAllowed by remember { mutableStateOf(book.canRead()) }
-    val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        contactsAllowed = granted
-        if (granted) book.refresh()
+    // The contacts group asked whole, its denied ones only, as the model's SpeedDialFragment asks them
+    // (getPermissionsCurrentlyDenied of allContactsGroupPermissionsUsedInDialer); the read alone decides the matches.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#onEmptyViewActionButtonClicked
+    // not ported: Assert.checkArgument (platform: the ask shows only while the read is denied), LogUtil.i (platform: no personal data in logs)
+    val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        contactsAllowed = hasContactsReadPermissions(context)
+        if (contactsAllowed) book.refresh()
     }
     LaunchedEffect(contactsAllowed) { if (contactsAllowed) book.refresh() }
     // Numbers called or calling lately that are not saved: found too, as
@@ -629,7 +633,10 @@ fun DialpadScreen(
             actionQuery = actionQuery,
             rowClickListener = rowClickListener,
             contactsAllowed = contactsAllowed,
-            onAllowContacts = { askContacts.launch(Manifest.permission.READ_CONTACTS) },
+            onAllowContacts = {
+                val deniedPermissions = getPermissionsCurrentlyDenied(context, allContactsGroupPermissionsUsedInDialer)
+                if (deniedPermissions.isNotEmpty()) askContacts.launch(deniedPermissions)
+            },
             onSearchListTouch = { onSearchListTouch() },
             modifier = modifier
         )
@@ -2419,6 +2426,29 @@ private fun hasContactsReadPermissions(context: Context): Boolean =
 
 internal fun hasPermission(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+// The contacts group the app uses, asked whole wherever contacts are asked (the guide, the three tabs, the launcher
+// shortcuts' PhoneNumberInteraction): the read for every list, the write for a favourite's star.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#L81-L82
+internal val allContactsGroupPermissionsUsedInDialer: List<String> =
+    listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#hasContactsWritePermissions
+internal fun hasContactsWritePermissions(context: Context): Boolean =
+    hasPermission(context, Manifest.permission.WRITE_CONTACTS)
+
+// Returns a list of permissions currently not granted to the application from the supplied list: a subset of
+// permissionsList, those that are currently DENIED to the application (getPermissionsCurrentlyDenied).
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#L223-L242
+internal fun getPermissionsCurrentlyDenied(context: Context, permissionsList: List<String>): Array<String> {
+    val permissionsCurrentlyDenied = ArrayList<String>()
+    for (permission in permissionsList) {
+        if (!hasPermission(context, permission)) {
+            permissionsCurrentlyDenied.add(permission)
+        }
+    }
+    return permissionsCurrentlyDenied.toTypedArray()
+}
 
 // LineageOS's PAUSE and WAIT: a 2-second pause (,) and a wait (;) in the dial string.
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#L123-L124

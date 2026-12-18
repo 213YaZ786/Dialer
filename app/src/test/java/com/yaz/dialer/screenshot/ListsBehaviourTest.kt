@@ -38,6 +38,8 @@ import com.yaz.dialer.core.dial.NumberActions
 import com.yaz.dialer.feature.callstats.ALL_TIME
 import com.yaz.dialer.feature.callstats.CALL_TYPE_ALL
 import com.yaz.dialer.feature.callstats.CallStatsScreen
+import com.yaz.dialer.feature.dialpad.allContactsGroupPermissionsUsedInDialer
+import com.yaz.dialer.feature.dialpad.getPermissionsCurrentlyDenied
 import com.yaz.dialer.feature.favorites.FavoritesScreen
 import com.yaz.dialer.feature.recents.NumberScreen
 import com.yaz.dialer.navigation.MainTabs
@@ -219,6 +221,69 @@ class ListsBehaviourTest : ScreenshotBase() {
         tabs(TopDestination.FAVORITES, calls = emptyList(), contacts = emptyList())
         compose.onNode(hasText("Add favorite")).performClick()
         assertEquals("No app for that on this device", ShadowToast.getTextOfLatestToast())
+    }
+
+    // ---- 165. The contacts group asked whole, the write before a favourite's star ----
+
+    // Every activity the screen started for a result, the permission request's included: Robolectric's
+    // getPermission_shouldReturnRequestedPermissions reads the request and the intent it starts.
+    // https://raw.githubusercontent.com/robolectric/robolectric/master/robolectric/src/test/java/org/robolectric/shadows/ShadowActivityTest.java#getPermission_shouldReturnRequestedPermissions
+    private fun startedActions(): List<String?> =
+        generateSequence { shadowOf(compose.activity).nextStartedActivityForResult }.map { it.intent.action }.toList()
+
+    // https://raw.githubusercontent.com/robolectric/robolectric/master/robolectric/src/test/java/org/robolectric/shadows/ShadowActivityTest.java#getPermission_shouldReturnRequestedPermissions
+    @Test
+    fun favoritesWriteDeniedAsksWriteFirst() {
+        allow(contacts = false)
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_CONTACTS)
+        shadowOf(compose.activity.application).denyPermissions(Manifest.permission.WRITE_CONTACTS)
+        tabs(TopDestination.FAVORITES, calls = emptyList(), contacts = emptyList())
+        compose.onNode(hasText("Add favorite")).performClick()
+        compose.waitForIdle()
+        val request = shadowOf(compose.activity).lastRequestedPermission
+        assertNotNull("Add favorite asks the write", request)
+        assertEquals(listOf(Manifest.permission.WRITE_CONTACTS), request.requestedPermissions.toList())
+        assertEquals("no pick before the write", false, Intent.ACTION_PICK in startedActions())
+    }
+
+    // https://raw.githubusercontent.com/robolectric/robolectric/master/robolectric/src/test/java/org/robolectric/shadows/ShadowActivityTest.java#requestPermissions_granted_doesNotStartRequestIntent
+    @Test
+    fun favoritesBothHeldPicksAtOnce() {
+        allow()
+        tabs(TopDestination.FAVORITES, calls = emptyList(), contacts = emptyList())
+        compose.onNode(hasText("Add favorite")).performClick()
+        assertEquals(null, shadowOf(compose.activity).lastRequestedPermission)
+        assertEquals(listOf(Intent.ACTION_PICK), startedActions())
+    }
+
+    // The model's getPermissionsCurrentlyDenied on a fresh install, then with the group held.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#L223-L242
+    @Test
+    fun contactsGroupDeniedOnFreshInstall() {
+        allow(contacts = false)
+        val permissionsCurrentlyDenied = getPermissionsCurrentlyDenied(compose.activity, allContactsGroupPermissionsUsedInDialer)
+        assertEquals(listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS), permissionsCurrentlyDenied.toList())
+    }
+
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#L223-L242
+    @Test
+    fun contactsGroupDeniedEmptyWhenHeld() {
+        allow()
+        val permissionsCurrentlyDenied = getPermissionsCurrentlyDenied(compose.activity, allContactsGroupPermissionsUsedInDialer)
+        assertEquals(0, permissionsCurrentlyDenied.size)
+    }
+
+    // The empty view's Allow asks the group whole, as the model's onEmptyViewActionButtonClicked launches it.
+    // https://raw.githubusercontent.com/robolectric/robolectric/master/robolectric/src/test/java/org/robolectric/shadows/ShadowActivityTest.java#getPermission_shouldReturnRequestedPermissions
+    @Test
+    fun favoritesRefusedAsksTheGroup() {
+        allow(contacts = false)
+        firstFrame { FavoritesScreen(query = "", padding = PaddingValues(), onOpenNumber = {}, entries = emptyList(), calls = emptyList()) }
+        compose.onNode(hasText("Allow")).performClick()
+        compose.waitForIdle()
+        val request = shadowOf(compose.activity).lastRequestedPermission
+        assertNotNull("Allow asks Contacts", request)
+        assertEquals(listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS), request.requestedPermissions.toList())
     }
 
     @Test

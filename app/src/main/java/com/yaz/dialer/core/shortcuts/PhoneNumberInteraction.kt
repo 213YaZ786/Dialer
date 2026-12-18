@@ -20,6 +20,8 @@ import com.yaz.dialer.MainActivity
 import com.yaz.dialer.R
 import com.yaz.dialer.core.call.Dialing
 import com.yaz.dialer.core.dial.Numbers
+import com.yaz.dialer.feature.dialpad.allContactsGroupPermissionsUsedInDialer
+import com.yaz.dialer.feature.dialpad.getPermissionsCurrentlyDenied
 import com.yaz.dialer.ui.component.ChoiceDialog
 import com.yaz.dialer.ui.icon.AppIcons
 import kotlinx.coroutines.Dispatchers
@@ -39,14 +41,14 @@ import kotlinx.coroutines.withContext
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/interactions/PhoneNumberInteraction.java#L428-L437
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#hasPhonePermissions
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#hasPermission
- * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#L81-L82
- * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/PermissionsUtil.java#L233-L242
  * Its performAction's PreCall intent is the app's Dialing.call, Telecom's placeCall as every call of the app; a call
  * Telecom refuses opens the dialpad with the number, as the favourites do. Its disambiguation dialog fragment (a list
  * of the numbers under "Choose number": a tap calls one, the dismissal finishes the activity) is the kit's ChoiceDialog.
  * not ported: PhoneItemAdapter, PhoneDisambiguationDialogFragment (the list and its fragment: the kit's ChoiceDialog)
  * not ported: ContactUpdateService's set primary checkbox (it writes a contact's default number: Contacts' job)
  * not ported: INTERACTION_SMS (the shortcuts only call)
+ * not ported: allContactsGroupPermissionsUsedInDialer (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#allContactsGroupPermissionsUsedInDialer)
+ * not ported: getPermissionsCurrentlyDenied (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#getPermissionsCurrentlyDenied)
  */
 class PhoneNumberInteraction private constructor(private val context: CallContactActivity) {
 
@@ -264,8 +266,6 @@ class PhoneNumberInteraction private constructor(private val context: CallContac
 
         private const val UNKNOWN_CONTACT_ID = -1L
 
-        private val allContactsGroupPermissionsUsedInDialer = listOf(permission.READ_CONTACTS, permission.WRITE_CONTACTS)
-
         /** Places the call (the model's PreCall), else opens the dialpad with the number; the activity then leaves. */
         private fun performAction(context: CallContactActivity, phoneNumber: String) {
             if (!Dialing.call(context, phoneNumber)) {
@@ -295,15 +295,5 @@ class PhoneNumberInteraction private constructor(private val context: CallContac
 
         private fun hasPermission(context: Context, permission: String): Boolean =
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-
-        private fun getPermissionsCurrentlyDenied(context: Context, permissionsList: List<String>): Array<String> {
-            val permissionsCurrentlyDenied = ArrayList<String>()
-            for (permission in permissionsList) {
-                if (!hasPermission(context, permission)) {
-                    permissionsCurrentlyDenied.add(permission)
-                }
-            }
-            return permissionsCurrentlyDenied.toTypedArray()
-        }
     }
 }

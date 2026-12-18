@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.feature.contacts.ContactsScreen
+import com.yaz.dialer.feature.dialpad.allContactsGroupPermissionsUsedInDialer
 import com.yaz.dialer.feature.recents.RecentsScreen
 import com.yaz.dialer.screenshot.Calls
 import com.yaz.dialer.screenshot.ContactsStandIn
@@ -61,7 +62,8 @@ import java.time.Duration
 class PermissionAskTest : ScreenshotBase() {
 
     private val callLog = arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG)
-    private val contacts = arrayOf(Manifest.permission.READ_CONTACTS)
+    // The contacts group a fresh install asks, both denied (requests.md point 165).
+    private val contacts = allContactsGroupPermissionsUsedInDialer.toTypedArray()
 
     // The Recents tab over the fixed calls, without a missed call not yet seen: its badge rings for ever, and this test
     // lets the clock run. As TabsScreenshotTest hands its calls to the real tab.

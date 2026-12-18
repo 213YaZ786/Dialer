@@ -82,6 +82,9 @@ import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.ui.theme.customColors
 import com.yaz.dialer.feature.contacts.NumberChooser
+import com.yaz.dialer.feature.dialpad.allContactsGroupPermissionsUsedInDialer
+import com.yaz.dialer.feature.dialpad.getPermissionsCurrentlyDenied
+import com.yaz.dialer.feature.dialpad.hasContactsWritePermissions
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.yaz.dialer.feature.main.LocalTabScroll
@@ -146,8 +149,13 @@ fun FavoritesScreen(
         hasContactsReadPermissions = book.canRead()
         onPauseOrDispose { }
     }
+    // The contacts group asked whole, its denied ones only (the read for the lists, the write for the star): the
+    // model's SpeedDialContactPermissionEmptyViewListener; the read alone decides the list.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#onEmptyViewActionButtonClicked
+    // not ported: Assert.checkArgument (platform: the ask shows only while the read is denied), LogUtil.i (platform: no personal data in logs)
+    val deniedPermissions = getPermissionsCurrentlyDenied(context, allContactsGroupPermissionsUsedInDialer)
     val contactPermissionLauncher = rememberPermissionAsk(
-        arrayOf(Manifest.permission.READ_CONTACTS),
+        deniedPermissions,
         title = "Contacts are off",
         message = "Allow Contacts for Dialer in Android's settings",
         onRefused = { haptics.reject() }
@@ -164,6 +172,24 @@ fun FavoritesScreen(
             }
         }
     }
+    // The model's SpeedDialNoContactsEmptyViewListener: the number picked on Phone.CONTENT_URI, its contact then starred.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#L619-L622
+    fun onAddFavorite() {
+        val intent = Intent(Intent.ACTION_PICK, Phone.CONTENT_URI)
+        try {
+            addFavoriteLauncher.launch(intent)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, NumberActions.activity_not_available, Toast.LENGTH_SHORT).show()
+        }
+    }
+    // The star needs the write: an install that held the read alone asks the group's denied ones first (Android grants
+    // the write inside the group without a dialog), the pick opening once granted; refused, the same refused ask.
+    val addFavoritePermissionLauncher = rememberPermissionAsk(
+        deniedPermissions,
+        title = "Contacts are off",
+        message = "Allow Contacts for Dialer in Android's settings",
+        onRefused = { haptics.reject() }
+    ) { if (hasContactsWritePermissions(context)) onAddFavorite() }
     // ClearFrequentsDialog.show, from the frequents' heading.
     var showClearFrequents by remember { mutableStateOf(false) }
     if (showClearFrequents) ClearFrequentsDialog(settings, onDismissRequest = { showClearFrequents = false })
@@ -237,12 +263,7 @@ fun FavoritesScreen(
             icon = AppIcons.Star,
             actionLabel = "Add favorite",
             onAction = {
-                val intent = Intent(Intent.ACTION_PICK, Phone.CONTENT_URI)
-                try {
-                    addFavoriteLauncher.launch(intent)
-                } catch (e: ActivityNotFoundException) {
-                    Toast.makeText(context, NumberActions.activity_not_available, Toast.LENGTH_SHORT).show()
-                }
+                if (hasContactsWritePermissions(context)) onAddFavorite() else addFavoritePermissionLauncher()
             },
             modifier = Modifier.fillMaxSize().padding(padding)
         )
@@ -585,6 +606,8 @@ private fun ClearFrequentsDialog(settings: SettingsStore, onDismissRequest: () -
 @WorkerThread
 private fun starContact(context: Context, contactUri: Uri) {
     if (contactUri.authority != ContactsContract.AUTHORITY) return
+    // The star is a write of Contacts: without the write it is never tried (PermissionsUtil.hasContactsWritePermissions).
+    if (!hasContactsWritePermissions(context)) return
     runCatching {
         context.contentResolver.query(contactUri, arrayOf(Phone.CONTACT_ID, Phone.STARRED), null, null, null)?.use { cursor ->
             if (!cursor.moveToFirst()) return@use

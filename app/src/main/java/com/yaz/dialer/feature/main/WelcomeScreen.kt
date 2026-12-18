@@ -62,6 +62,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.data.settings.SettingsStore
+import com.yaz.dialer.feature.dialpad.allContactsGroupPermissionsUsedInDialer
+import com.yaz.dialer.feature.dialpad.getPermissionsCurrentlyDenied
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.SetupTile
@@ -84,7 +86,8 @@ import org.koin.compose.koinInject
 fun rememberSetupTiles(): List<SetupTile> {
     val context = LocalContext.current
     val setup = rememberSetup()
-    val contacts = rememberPermissions(arrayOf(Manifest.permission.READ_CONTACTS), "contacts")
+    // The contacts group whole, as the model's PermissionsUtil lists it: the read first, the one the tile reads.
+    val contacts = rememberPermissions(allContactsGroupPermissionsUsedInDialer.toTypedArray(), "contacts")
     val callLog = rememberPermissions(arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG), "callLog")
     val store: SettingsStore = koinInject()
     val settings by store.settings.collectAsState()
@@ -208,7 +211,10 @@ fun rememberPermissions(permissions: Array<String>, key: String): PermissionsSta
             )
         } else {
             prefs.edit().putBoolean("asked_$key", true).apply()
-            ask.launch(permissions)
+            // The denied ones only, as the model's SpeedDialFragment asks the contacts group.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#onEmptyViewActionButtonClicked
+            // not ported: Assert.checkArgument (platform: an empty request returns at once, nothing shown), LogUtil.i (platform: no personal data in logs)
+            ask.launch(getPermissionsCurrentlyDenied(context, permissions.toList()))
         }
     }
 }
