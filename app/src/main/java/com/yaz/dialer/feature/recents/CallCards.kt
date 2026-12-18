@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +31,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.R
@@ -40,6 +40,9 @@ import com.yaz.dialer.core.calllog.CallKind
 import com.yaz.dialer.core.calllog.FEATURES_ASSISTED_DIALING
 import com.yaz.dialer.data.calllog.CallLogCache
 import com.yaz.dialer.data.calllog.TelecomUtil
+import com.yaz.dialer.ui.component.ZoneSurface
+import com.yaz.dialer.ui.icon.AppIcons
+import com.yaz.dialer.ui.theme.customColors
 
 /** A card is at least this wide: its face column, a bubble of words and the call button (SMS's rule). */
 internal val CARD_MIN_WIDTH = 280.dp
@@ -60,7 +63,8 @@ internal val CARD_FACE_COLUMN = 80.dp
  * with a small call type icon before it (new_call_log_entry.xml call_type_icon); a glyph and words for each kind
  * of event as Signal's conversation list item (getThreadDisplayBody in
  * https://github.com/signalapp/Signal-Android/blob/main/app/src/main/java/org/thoughtcrime/securesms/conversationlist/ConversationListItem.java).
- * Two lines at most, then an ellipsis; no fixed height, so the largest font only makes it taller. A blocked call's
+ * Its words wrap whole, with no line limit (point 141): no fixed height, so the largest font only makes the card
+ * taller, its face and call button staying centred on it. A blocked call's
  * reason is in the secondary colour, never red. Not clickable: the card is the tap target.
  *
  * After the kind's glyph, the group's marks and under the line its account, as LineageOS's PhoneCallDetailsHelper
@@ -68,7 +72,9 @@ internal val CARD_FACE_COLUMN = 80.dp
  * assisted dialing and RTT symbols of any of its calls' features (getCallFeatures, CallTypeIconsView), then the account
  * label, "SIM 1 via 555..." when the call came through another number, in the account's own highlight colour, else the
  * secondary text colour; Telecom's label only when the phone has more than one call capable account (CallLogCache,
- * PhoneAccountUtils). One line, ellipsised, as the model's Secondary2.Ellipsize.
+ * PhoneAccountUtils), wrapped whole as the call's words.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/CallCards.kt#LastCallBubble
+ * not ported: Secondary2.Ellipsize (point 141)
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/PhoneCallDetailsHelper.java#setPhoneCallDetails
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#L880-L915
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/values/dimens.xml
@@ -112,8 +118,6 @@ internal fun LastCallBubble(group: CallGroup, why: String?, allowed: Boolean, ca
             Text(
                 words,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -124,8 +128,6 @@ internal fun LastCallBubble(group: CallGroup, why: String?, allowed: Boolean, ca
                 label,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (color == PhoneAccount.NO_HIGHLIGHT_COLOR) secondary else Color(color),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 // call_log_call_account_margin_bottom, the label's top margin under the type and date line.
                 modifier = Modifier.padding(top = 2.dp)
             )
@@ -169,6 +171,45 @@ internal fun getCallTypeIcons(features: Int): CallTypeIcons = CallTypeIcons(
  */
 internal fun shouldShowWifiIconInCallLog(features: Int): Boolean =
     (features and Calls.FEATURES_WIFI) == Calls.FEATURES_WIFI
+
+/**
+ * A card's call button, one look wherever a card calls (Recents' cards, Helplines' cards): a round zone as large as
+ * Material's minimum target, the answer's green handset. [selected] not null (a selection going) or [hidden] (a hidden
+ * number) leave it greyed and inert in its place.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#CallButton
+ */
+@Composable
+internal fun CallButton(selected: Boolean?, hidden: Boolean, callBack: () -> Unit) {
+    // The call circle as large as Material's minimum target, so the whole target is the circle's own: a touch
+    // beside a smaller one would land on the card first.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
+    val target = LocalMinimumInteractiveComponentSize.current
+    if (selected != null) {
+        // A selection going: the card's own action rests, as SMS turns its cards' swipes off while
+        // selecting; the button keeps its place, greyed and inert as a hidden number's below.
+        ZoneSurface(shape = CircleShape, modifier = Modifier.size(target)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(AppIcons.Call, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+            }
+        }
+    } else if (!hidden) {
+        ZoneSurface(shape = CircleShape, onClick = callBack, modifier = Modifier.size(target)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
+            }
+        }
+    } else {
+        // A hidden number cannot be called back: the same button, greyed and inert, so every row keeps
+        // its time in one column. Material 3's disabled icon: onSurface at 38 % (FilledTonalIconButtonTokens
+        // DisabledColor / DisabledOpacity,
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledTonalIconButtonTokens.kt).
+        ZoneSurface(shape = CircleShape, modifier = Modifier.size(target)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(AppIcons.Call, contentDescription = "Hidden number, no call back", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+            }
+        }
+    }
+}
 
 /**
  * A small mark on a face's bottom corner (the lock of an encrypted call): a round of the card's colour so the

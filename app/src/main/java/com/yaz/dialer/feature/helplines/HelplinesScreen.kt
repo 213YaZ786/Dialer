@@ -76,7 +76,7 @@ import com.yaz.dialer.core.helplines.HelplineUtils
 import com.yaz.dialer.core.helplines.LoadHelplinesTask
 import com.yaz.dialer.feature.recents.CARD_MIN_WIDTH
 import com.yaz.dialer.feature.recents.CardRow
-import com.yaz.dialer.ui.component.BoldIconButton
+import com.yaz.dialer.feature.recents.CallButton
 import com.yaz.dialer.ui.component.EmptyZone
 import com.yaz.dialer.ui.component.FloatingFrame
 import com.yaz.dialer.ui.component.FloatingTop
@@ -225,11 +225,11 @@ private fun bind(item: HelplineItem, modifier: Modifier, initiateCall: (String) 
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(start = if (leftHanded) 10.dp else 20.dp, end = if (leftHanded) 20.dp else 10.dp, top = 14.dp, bottom = 14.dp)
             ) {
+                // Recents' call button, one look for every card that calls: its size, its round zone, the answer's green.
+                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#CallButton
                 @Composable
                 fun CallButton() {
-                    if (number.isNotEmpty()) BoldIconButton(onClick = { initiateCall(number) }) {
-                        Icon(AppIcons.Call, contentDescription = "Call")
-                    }
+                    if (number.isNotEmpty()) CallButton(selected = null, hidden = false, callBack = { initiateCall(number) })
                 }
                 if (leftHanded) {
                     CallButton()

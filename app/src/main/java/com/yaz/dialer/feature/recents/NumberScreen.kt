@@ -152,6 +152,9 @@ fun NumberScreen(
     val prefixRegion = rememberPrefixRegion()
     var askPrefix by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // The rhythm's growth is played once per opening of this page, the flag held here and saved, never by its list item
+    // (RhythmCard's played).
+    var rhythmPlayed by androidx.compose.runtime.saveable.rememberSaveable(number) { mutableStateOf(false) }
 
     // The page is a lazy list so the rhythm and each call of the history come and go by animateItem (below).
     val pageList = rememberLazyListState()
@@ -313,7 +316,7 @@ fun NumberScreen(
                     Spacer(Modifier.height(16.dp))
                     val rhythm = remember(calls) { Rhythms.of(calls, System.currentTimeMillis()) }
                     Box(Modifier.fillMaxWidth()) {
-                        RhythmCard(rhythm) { hour ->
+                        RhythmCard(rhythm, played = rhythmPlayed, onPlayed = { rhythmPlayed = true }) { hour ->
                             timeLabel(context, today().atTime(hour, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
                         }
                     }
@@ -457,7 +460,11 @@ private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?
     val menu = rememberPillMenu()
     com.yaz.dialer.ui.component.SwipeRow(
         start = null,
-        end = com.yaz.dialer.ui.component.SwipeAction(AppIcons.Delete, "Delete", danger = true) { onDelete() },
+        // The delete confirms its value: the row settles out at the side it was thrown to and stays there while the
+        // Undo bar hides it; Undo brings the call back as a new row at rest (Material's SwipeToDismissBox settle).
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/SwipeToDismissBox.kt#SwipeToDismissBox
+        // not ported: SwipeToDismissBox (in app/src/main/java/com/yaz/dialer/ui/component/SwipeRow.kt#SwipeRow)
+        end = com.yaz.dialer.ui.component.SwipeAction(AppIcons.Delete, "Delete", danger = true, confirmValueChange = { true }) { onDelete() },
         modifier = Modifier.fillMaxWidth().clipToBounds()
     ) {
         Box(Modifier.fillMaxWidth().then(menu.tracker)) {

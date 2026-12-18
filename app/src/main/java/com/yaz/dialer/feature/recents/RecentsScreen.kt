@@ -858,38 +858,9 @@ private fun CallLine(
                     bottom = 10.dp
                 )
             ) {
-                // The call circle as large as Material's minimum target, so the whole target is the circle's own: a touch
-                // beside a smaller one would land on the card first.
-                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
-                val target = LocalMinimumInteractiveComponentSize.current
+                // The card's call button, shared with Helplines' cards (CallCards.kt).
                 @Composable
-                fun CallButton() {
-                    if (selected != null) {
-                        // A selection going: the card's own action rests, as SMS turns its cards' swipes off while
-                        // selecting; the button keeps its place, greyed and inert as a hidden number's below.
-                        ZoneSurface(shape = CircleShape, modifier = Modifier.size(target)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(AppIcons.Call, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-                            }
-                        }
-                    } else if (!call.hidden) {
-                        ZoneSurface(shape = CircleShape, onClick = ::callBack, modifier = Modifier.size(target)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(AppIcons.Call, contentDescription = "Call", tint = customColors().answer.accent)
-                            }
-                        }
-                    } else {
-                        // A hidden number cannot be called back: the same button, greyed and inert, so every row keeps
-                        // its time in one column. Material 3's disabled icon: onSurface at 38 % (FilledTonalIconButtonTokens
-                        // DisabledColor / DisabledOpacity,
-                        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilledTonalIconButtonTokens.kt).
-                        ZoneSurface(shape = CircleShape, modifier = Modifier.size(target)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(AppIcons.Call, contentDescription = "Hidden number, no call back", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-                            }
-                        }
-                    }
-                }
+                fun CallButton() = CallButton(selected, call.hidden, ::callBack)
                 if (oneHandedMode == OneHandedMode.START) {
                     CallButton()
                     Spacer(Modifier.width(6.dp))
@@ -1110,7 +1081,7 @@ private fun CallLine(
                         // (PrivateNames.CONTACT_ID, -2) gets neither item.
                         // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/favorites/FavoritesScreen.kt#FavoriteTile
                         // not ported: FavoriteTile's tile and its Call, Send a message, Calls items (Recents has its own)
-                        // not ported: NumberActions.openContact (the kit's, called as it is)
+                        // not ported: NumberActions.openContact (in app/src/main/java/com/yaz/dialer/core/dial/NumberActions.kt#NumberActions)
                         add(PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, contact.contactId) })
                     }
                 }

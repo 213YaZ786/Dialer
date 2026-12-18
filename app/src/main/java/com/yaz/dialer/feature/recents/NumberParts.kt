@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,9 +42,13 @@ import androidx.compose.ui.text.style.TextAlign
  * calls in the accent, the others in red on top. Under it how much was
  * said in all, and the hour they usually happen at.
  */
+// The bars grow once per opening of the number page: [played] is held and saved by the page, so the card made again
+// when it scrolls back shows them at full height from its first frame; [onPlayed] tells the page the growth has begun.
+// In a right-to-left layout the weeks run from the right, as the words under them do.
+// https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/NumberParts.kt#RhythmCard
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RhythmCard(rhythm: Rhythm, hourLabel: (Int) -> String) {
+fun RhythmCard(rhythm: Rhythm, played: Boolean = false, onPlayed: () -> Unit = {}, hourLabel: (Int) -> String) {
     val accent = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     // Missed calls in hang up red as the theme's custom colour, a tint on the surface (CustomColors.kt).
@@ -51,8 +57,14 @@ fun RhythmCard(rhythm: Rhythm, hourLabel: (Int) -> String) {
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
     // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
     val motionScheme = MaterialTheme.motionScheme
-    val grow = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { grow.animateTo(1f, motionScheme.slowSpatialSpec()) }
+    val grow = remember { Animatable(if (played) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!played) {
+            onPlayed()
+            grow.animateTo(1f, motionScheme.slowSpatialSpec())
+        }
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // A card on the page: Material 3's extra large corner (ShapeDefaults,
     // https://developer.android.com/reference/kotlin/androidx/compose/material3/ShapeDefaults).
     ZoneSurface(shape = ShapeDefaults.ExtraLarge, modifier = Modifier.fillMaxWidth()) {
@@ -99,7 +111,7 @@ fun RhythmCard(rhythm: Rhythm, hourLabel: (Int) -> String) {
                 val w = (size.width - gap * (n - 1)) / n
                 val radius = CornerRadius(w / 2f, w / 2f)
                 rhythm.weeks.forEachIndexed { i, week ->
-                    val x = i * (w + gap)
+                    val x = if (rtl) size.width - w - i * (w + gap) else i * (w + gap)
                     drawRoundRect(empty, Offset(x, 0f), Size(w, size.height), radius)
                     val talked = size.height * week.talked / most * grow.value
                     val missed = size.height * week.missed / most * grow.value

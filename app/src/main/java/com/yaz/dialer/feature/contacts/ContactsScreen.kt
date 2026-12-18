@@ -27,6 +27,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -192,12 +195,27 @@ fun ContactsScreen(
             else -> Box(Modifier.fillMaxSize()) {
                 // A long list gets the letters at its edge to jump through it, as the tab's list did before
                 // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#L146-L196
-                val rail = query.isBlank() && (shown?.cursor?.getCount() ?: 0) >= RAIL_FROM
+                // The fast scroller only when the list holds more than it shows, as the model's layout manager decides it
+                // once its children are laid out (Apache-2.0, The Android Open Source Project): the items shown read from
+                // the list's last layout; before the first layout nothing is shown yet, so no rail.
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLayoutChildren
+                // not ported: setOnScrollChangeListener (in app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#ContactsScreen, the
+                // list's own state scrolls the headers)
+                val itemsShown by remember(list) {
+                    derivedStateOf {
+                        val visible = list.layoutInfo.visibleItemsInfo
+                        if (visible.isEmpty()) Int.MAX_VALUE else visible.last().index - visible.first().index + 1
+                    }
+                }
+                val rail = query.isBlank() && adapter.getItemCount() > itemsShown
                 val scope = rememberCoroutineScope()
-                // The list never resizes: the rail's room is kept at its end whether the letters show or not, so a typed
-                // letter moves nothing, as LineageOS Dialer's list keeps match_parent while its FastScroller is drawn over
-                // it, shown or gone (Apache-2.0, The Android Open Source Project); its start is the rows' header column.
-                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/res/layout/fragment_contacts.xml
+                // The list keeps no room for a rail it does not show: the rows centred in the window as every tab's. With
+                // the rail, the rows end where its touch strip begins, the strip's width as measured (LetterRail's
+                // onTouchTargetWidth), so a touch on a row is the row's and a touch on the strip the rail's, as the
+                // model's FastScroller takes only the touches inside its target.
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/FastScroller.java#onTouchEvent
+                var touchTargetWidth by remember { mutableIntStateOf(0) }
+                val railRoom = if (rail) with(LocalDensity.current) { touchTargetWidth.toDp() } else 0.dp
                 // The rail's side as FlorisBoard's ImeUi reads its one-handed side: at the end for END (a right hand), at
                 // the start for START (Settings' Left-handed), its room kept on that side.
                 // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
@@ -208,8 +226,8 @@ fun ContactsScreen(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = if (oneHandedMode == OneHandedMode.START) RAIL_ROOM else 0.dp,
-                        end = if (oneHandedMode == OneHandedMode.END) RAIL_ROOM else 0.dp,
+                        start = if (oneHandedMode == OneHandedMode.START) railRoom else 0.dp,
+                        end = if (oneHandedMode == OneHandedMode.END) railRoom else 0.dp,
                         top = padding.calculateTopPadding(),
                         bottom = padding.calculateBottomPadding()
                     ),
@@ -242,6 +260,7 @@ fun ContactsScreen(
                     LetterRail(
                         letters = adapter.getHeaders(),
                         onLetter = { letter -> scope.launch { list.scrollToItem(adapter.getPositionForHeader(letter)) } },
+                        onTouchTargetWidth = { touchTargetWidth = it },
                         modifier = Modifier
                             .align(if (oneHandedMode == OneHandedMode.START) Alignment.CenterStart else Alignment.CenterEnd)
                             .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
@@ -252,21 +271,12 @@ fun ContactsScreen(
       }
 }
 
-/** From this many contacts, the letters stand at the edge of the list. */
-private const val RAIL_FROM = 12
-
-/**
- * The list's room at its end: the letter rail's (its 28 dp letters and 6 dp from the edge) with a gap, shown or not.
- * The rail's 48 dp touch lies over the list's end and spills 8 dp onto the rows' end (LetterRail).
- */
-private val RAIL_ROOM = 40.dp
-
 /** The space above each letter's group of rows, and above the add row (add_contact_row's layout_marginTop). */
 private val LIST_GAP = 8.dp
 
 // A row's sizes, the model's contactsfragment dimens (Apache-2.0, The Android Open Source Project): header_width,
 // row_height, row_start_padding, row_top_bottom_padding, text_padding_start, text_padding_end; photo_size is
-// ItemLeadingAvatarSize, row_end_margin the rail's room (RAIL_ROOM).
+// ItemLeadingAvatarSize, row_end_margin the rail's touch strip, measured (railRoom).
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/values/dimens.xml
 private val HEADER_WIDTH = 56.dp
 private val ROW_HEIGHT = 56.dp

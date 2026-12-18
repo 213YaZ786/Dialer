@@ -47,10 +47,11 @@ import kotlin.math.roundToInt
 /**
  * The letters of the list on a slim pane of glass at the edge: the finger
  * slides along it and the list jumps from letter to letter, a tick each,
- * the letter large beside the finger.
+ * the letter large beside the finger. [onTouchTargetWidth] gets the touch strip's measured width, where the list's
+ * rows end.
  */
 @Composable
-fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modifier = Modifier) {
+fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modifier = Modifier, onTouchTargetWidth: (Int) -> Unit = {}) {
     val haptics = rememberHaptics()
     val density = LocalDensity.current
     val jump by rememberUpdatedState(onLetter)
@@ -104,28 +105,50 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
         // screen's edge, laid over the list's end as LineageOS's Dialer lays its FastScroller match_parent over the
         // RecyclerView in a FrameLayout, the scroll bar aligned to the end with its padding to the edge inside the touch
         // (Apache-2.0, The Android Open Source Project, The LineageOS Project). The strip keeps its 28 dp look 6 dp from
-        // the edge; the touch spills 8 dp onto the cards' end padding, the list keeping 40 dp of room (ContactsScreen).
+        // the edge; the list's rows end where this touch strip begins, its width measured and handed to the list
+        // (onTouchTargetWidth), so the strip lies over no row.
         // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/fragment_contacts.xml#fast_scroller
         // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#LocalMinimumInteractiveComponentSize
+        val reportWidth by rememberUpdatedState(onTouchTargetWidth)
         val strip: @Composable () -> Unit = { Box(
             contentAlignment = if (oneHandedMode == OneHandedMode.START) Alignment.TopStart else Alignment.TopEnd,
             modifier = Modifier
                 .widthIn(min = LocalMinimumInteractiveComponentSize.current)
-                .onSizeChanged { height = it.height.toFloat().coerceAtLeast(1f) }
+                .onSizeChanged {
+                    height = it.height.toFloat().coerceAtLeast(1f)
+                    reportWidth(it.width)
+                }
                 .semantics { contentDescription = "Jump to a letter" }
-                .pointerInput(letters) {
+                .pointerInput(letters, oneHandedMode) {
                     fun at(y: Float): String {
                         fingerY = y.coerceIn(0f, height)
                         val i = (fingerY / height * letters.size).toInt().coerceIn(0, letters.size - 1)
                         return letters[i]
                     }
+                    // FastScroller's onTouchEvent: a touch is taken only inside the touch target, the strip at the
+                    // screen's edge, or once a drag has started there; the drag follows the finger until it lifts or is
+                    // cancelled (Apache-2.0, The Android Open Source Project).
+                    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/FastScroller.java#onTouchEvent
+                    // not ported: setContainerAndScrollBarPosition and setRecyclerViewPosition (in
+                    // app/src/main/java/com/yaz/dialer/feature/contacts/LetterRail.kt#LetterRail, at() and jump() by letter),
+                    // scrollBar.setSelected (in app/src/main/java/com/yaz/dialer/feature/contacts/LetterRail.kt#LetterRail,
+                    // the touched letter drawn bold)
+                    val touchTargetWidth = size.width
+                    var dragStarted = false
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        // Don't take the touch if it isn't within the touch target and dragging hasn't started.
+                        val outside = if (oneHandedMode == OneHandedMode.START) down.position.x - touchTargetWidth > 0
+                            else size.width - touchTargetWidth - down.position.x > 0
+                        if (!dragStarted && outside) return@awaitEachGesture
+                        // ACTION_DOWN: the drag starts, the large letter shows.
+                        dragStarted = true
                         down.consume()
                         var current = at(down.position.y)
                         touched = current
                         haptics.tick()
                         jump(current)
+                        // ACTION_MOVE: the letter under the finger.
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -139,6 +162,8 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
                                 jump(letter)
                             }
                         }
+                        // ACTION_UP and ACTION_CANCEL: the drag ends, the large letter hides.
+                        dragStarted = false
                         touched = null
                     }
                 }
