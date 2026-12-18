@@ -24,6 +24,10 @@
     <string name="helplines_name">Helplines</string>
     <string name="helplines_empty_title">No helplines found</string>
     <string name="helplines_empty_message">Insert a SIM card and try again</string>
+    <!-- The empty view by its cause (requests.md point 137): a SIM whose country has no entry, the phone permission refused. -->
+    <string name="helplines_empty_country">No helplines for this country</string>
+    <string name="helplines_not_allowed">Phone access not allowed</string>
+    <string name="helplines_allow">Allow</string>
 
     <string name="unknown_helpline_name">Unknown organization</string>
 

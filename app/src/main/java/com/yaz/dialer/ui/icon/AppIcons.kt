@@ -494,6 +494,62 @@ object AppIcons {
     /** A faked number: notification/report. */
     val Report: ImageVector by lazy { build("Report", "M15.73 3H8.27L3 8.27v7.46L8.27 21h7.46L21 15.73V8.27L15.73 3zM12 17.3c-.72 0-1.3-.58-1.3-1.3 0-.72.58-1.3 1.3-1.3.72 0 1.3.58 1.3 1.3 0 .72-.58 1.3-1.3 1.3zm1-4.3h-2V7h2v6z") }
 
+    /** A SIM (Material "sim_card",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/hardware/sim_card/materialicons/24px.svg). */
+    val SimCard: ImageVector by lazy { build("SimCard", "M19.99 4c0-1.1-.89-2-1.99-2h-8L4 8v12c0 1.1.9 2 2 2h12.01c1.1 0 1.99-.9 1.99-2l-.01-16zM9 19H7v-2h2v2zm8 0h-2v-2h2v2zm-8-4H7v-4h2v4zm4 4h-2v-4h2v4zm0-6h-2v-2h2v2zm4 2h-2v-4h2v4z") }
+
+    /** No SIM (Material "no_sim",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/communication/no_sim/materialicons/24px.svg). */
+    val NoSim: ImageVector by lazy { build("NoSim", "M18.99 5c0-1.1-.89-2-1.99-2h-7L7.66 5.34 19 16.68 18.99 5zM3.65 3.88L2.38 5.15 5 7.77V19c0 1.1.9 2 2 2h10.01c.35 0 .67-.1.96-.26l1.88 1.88 1.27-1.27L3.65 3.88z") }
+
+    /** The mobile network's generations, 2G (Material "signal_cellular_alt",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/device/signal_cellular_alt/materialicons/24px.svg). */
+    val SignalCellularAlt: ImageVector by lazy { build("SignalCellularAlt", "M17 4h3v16h-3zM5 14h3v6H5zm6-5h3v11h-3z") }
+
+    /** The phone turned over, flip to silence (Material "screen_rotation",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/device/screen_rotation/materialicons/24px.svg). */
+    val ScreenRotation: ImageVector by lazy { build("ScreenRotation", "M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-6.25-.77c-.59-.59-1.54-.59-2.12 0L1.75 8.11c-.59.59-.59 1.54 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32z") }
+
+    /** Calls forwarded, the carrier's call settings (Material "phone_forwarded",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/notification/phone_forwarded/materialicons/24px.svg). */
+    val PhoneForwarded: ImageVector by lazy { build("PhoneForwarded", "M18 11l5-5-5-5v3h-4v4h4v3zm2 4.5c-1.25 0-2.45-.2-3.57-.57-.35-.11-.74-.03-1.02.24l-2.2 2.2c-2.83-1.44-5.15-3.75-6.59-6.59l2.2-2.21c.28-.26.36-.65.25-1C8.7 6.45 8.5 5.25 8.5 4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1 0 9.39 7.61 17 17 17 .55 0 1-.45 1-1v-3.5c0-.55-.45-1-1-1z") }
+
+    /** Helplines (Material "support",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/action/support/materialicons/24px.svg). */
+    val Support: ImageVector by lazy { build("Support", "M12,2C6.48,2,2,6.48,2,12c0,5.52,4.48,10,10,10s10-4.48,10-10C22,6.48,17.52,2,12,2z M19.46,9.12l-2.78,1.15 c-0.51-1.36-1.58-2.44-2.95-2.94l1.15-2.78C16.98,5.35,18.65,7.02,19.46,9.12z M12,15c-1.66,0-3-1.34-3-3s1.34-3,3-3s3,1.34,3,3 S13.66,15,12,15z M9.13,4.54l1.17,2.78c-1.38,0.5-2.47,1.59-2.98,2.97L4.54,9.13C5.35,7.02,7.02,5.35,9.13,4.54z M4.54,14.87 l2.78-1.15c0.51,1.38,1.59,2.46,2.97,2.96l-1.17,2.78C7.02,18.65,5.35,16.98,4.54,14.87z M14.88,19.46l-1.15-2.78 c1.37-0.51,2.45-1.59,2.95-2.97l2.78,1.17C18.65,16.98,16.98,18.65,14.88,19.46z") }
+
+    /** Call statistics (Material "bar_chart", its three rects as paths,
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/editor/bar_chart/materialicons/24px.svg). */
+    val BarChart: ImageVector by lazy { build("BarChart", "M4 9h4v11H4zM16 13h4v7h-4zM10 4h4v16h-4z") }
+
+    /** Do not disturb (Material "do_not_disturb_on",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/notification/do_not_disturb_on/materialicons/24px.svg). */
+    val DoNotDisturbOn: ImageVector by lazy { build("DoNotDisturbOn", "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 11H7v-2h10v2z") }
+
+    /** The ringtone (Material "music_note",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/image/music_note/materialicons/24px.svg). */
+    val MusicNote: ImageVector by lazy { build("MusicNote", "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z") }
+
+    /** A call going on, call waiting (Material "phone_in_talk",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/notification/phone_in_talk/materialicons/24px.svg). */
+    val PhoneInTalk: ImageVector by lazy { build("PhoneInTalk", "M20 15.5c-1.25 0-2.45-.2-3.57-.57-.35-.11-.74-.03-1.02.24l-2.2 2.2c-2.83-1.44-5.15-3.75-6.59-6.59l2.2-2.21c.28-.26.36-.65.25-1C8.7 6.45 8.5 5.25 8.5 4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1 0 9.39 7.61 17 17 17 .55 0 1-.45 1-1v-3.5c0-.55-.45-1-1-1zM19 12h2c0-4.97-4.03-9-9-9v2c3.87 0 7 3.13 7 7zm-4 0h2c0-2.76-2.24-5-5-5v2c1.66 0 3 1.34 3 3z") }
+
+    /** Every 45 seconds (Material "timer", its rect as a path,
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/image/timer/materialicons/24px.svg). */
+    val Timer: ImageVector by lazy { build("Timer", "M9 1h6v2H9zM19.03,7.39l1.42-1.42c-0.43-0.51-0.9-0.99-1.41-1.41l-1.42,1.42C16.07,4.74,14.12,4,12,4c-4.97,0-9,4.03-9,9 c0,4.97,4.02,9,9,9s9-4.03,9-9C21,10.88,20.26,8.93,19.03,7.39z M13,14h-2V8h2V14z") }
+
+    /** Recent apps (Material "history",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/action/history/materialicons/24px.svg). */
+    val History: ImageVector by lazy { build("History", "M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z") }
+
+    /** How updates come, the Updates choice (Material "update"; the switch keeps Update, Material "system_update",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/action/update/materialicons/24px.svg). */
+    val ActionUpdate: ImageVector by lazy { build("ActionUpdate", "M21,10.12h-6.78l2.74-2.82c-2.73-2.7-7.15-2.8-9.88-0.1c-2.73,2.71-2.73,7.08,0,9.79s7.15,2.71,9.88,0 C18.32,15.65,19,14.08,19,12.1h2c0,1.98-0.88,4.55-2.64,6.29c-3.51,3.48-9.21,3.48-12.72,0c-3.5-3.47-3.53-9.11-0.02-12.58 s9.14-3.47,12.65,0L21,3V10.12z M12.5,8v4.25l3.5,2.08l-0.72,1.21L11,13V8H12.5z") }
+
+    /** Thanks (Material "favorite",
+     * https://raw.githubusercontent.com/google/material-design-icons/master/src/action/favorite/materialicons/24px.svg). */
+    val Favorite: ImageVector by lazy { build("Favorite", "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z") }
+
     private fun build(name: String, pathData: String): ImageVector =
         ImageVector.Builder(
             name = name,

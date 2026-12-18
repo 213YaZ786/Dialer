@@ -25,10 +25,13 @@
  * not ported: onLoadListProgress (no percentage), onLoadCompleted (the list is HelplinesScreen's parameter)
  * not ported: onPause (HelplinesRoute's LifecycleEventEffect on ON_PAUSE), showUi (HelplinesRoute's produceState)
  * not ported: getPrefs (no first launch dialog), prefs (the same), showHelp (the next point), showMoreInfo (the same)
- * not ported: onPageFinished (no WebView in Dialer), shouldOverrideUrlLoading (the same)
+ * not ported: onPageFinished, shouldOverrideUrlLoading (in app/src/main/java/com/yaz/dialer/feature/helplines/HelplineSite.kt#createWebViewClient)
  */
 package com.yaz.dialer.feature.helplines
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +67,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -87,6 +92,7 @@ import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.ZoneAlertDialog
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
+import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.component.LocalLeftHanded
 
@@ -97,8 +103,13 @@ import com.yaz.dialer.ui.component.LocalLeftHanded
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/helplines/HelplineActivity.java#HelplineActivity
  * not ported: onCreate (Compose's own views and insets), onCreateOptionsMenu (no top bar), onOptionsItemSelected (same)
  * not ported: showHelp, showMoreInfo, getPrefs (the first launch dialog "These are safe to call" and its More: the
- * promise is the system's on LineageOS, the next point); the website's WebView dialog in fillOrHideDialogRow (Dialer
- * holds no web engine; an address opened elsewhere would leave a trace: the website is text that can be selected).
+ * promise is the system's on LineageOS, the next point).
+ *
+ * The empty view says its cause (requests.md point 137): the phone permission refused, the ask as Recents' refused call
+ * history (rememberPermissionAsk, the list read again once allowed); no SIM, the model's line; a SIM whose country has
+ * no entry, its own line. Android's permission dialog pauses the activity: while it is up, onPause does not leave.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#RecentsScreen
+ * not ported: RecentsScreen, pickGroup (point 137: its ask and its refused empty view only)
  *
  * [onLeave] pops this screen; [onDial] gives a number to the dialpad when the call cannot be placed (no call permission),
  * as NumberScreen's Call does.
@@ -106,23 +117,51 @@ import com.yaz.dialer.ui.component.LocalLeftHanded
 @Composable
 fun HelplinesRoute(onLeave: () -> Unit, onDial: (String) -> Unit) {
     val context = LocalContext.current
-    // showUi: LoadHelplinesTask on the subscriptions, the list when it completes (null while it loads).
-    val helplineList by produceState<List<HelplineItem>?>(null) {
+    val haptics = rememberHaptics()
+    var allowed by remember { mutableStateOf(canReadPhoneState(context)) }
+    var asking by remember { mutableStateOf(false) }
+    // showUi: LoadHelplinesTask on the subscriptions, the list when it completes (null while it loads), again once allowed.
+    val helplineList by produceState<List<HelplineItem>?>(null, allowed) {
         value = LoadHelplinesTask(context).execute()
+    }
+    // Null while it is read: the page keeps its loading mark until both are known.
+    val hasSubscriptionInfos by produceState<Boolean?>(null, allowed) {
+        value = LoadHelplinesTask(context).hasSubscriptionInfos()
+    }
+    val ask = rememberPermissionAsk(
+        arrayOf(Manifest.permission.READ_PHONE_STATE),
+        title = "Phone access is off",
+        message = "Allow Phone for Dialer in Android's settings",
+        onRefused = {
+            asking = false
+            haptics.reject()
+        }
+    ) {
+        asking = false
+        allowed = canReadPhoneState(context)
     }
     // onPause: finish(). The activity's own lifecycle, so a dialog of this screen (its own window) never closes it.
     val activity = LocalActivity.current as? LifecycleOwner
     if (activity != null) {
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE, lifecycleOwner = activity) { onLeave() }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE, lifecycleOwner = activity) { if (!asking) onLeave() }
     }
     HelplinesScreen(
-        helplineList = helplineList,
+        helplineList = if (hasSubscriptionInfos == null) null else helplineList,
         initiateCall = { number ->
             // Start the call and finish this screen - we don't want to leave traces of the call
             if (Dialing.call(context, number)) onLeave() else onDial(number)
+        },
+        allowed = allowed,
+        hasSubscriptionInfos = hasSubscriptionInfos == true,
+        onAllow = {
+            asking = true
+            ask()
         }
     )
 }
+
+private fun canReadPhoneState(context: Context): Boolean =
+    context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
 
 /**
  * The helplines as cards in as many columns as the width holds (Recents' grid), each card the model's item_helpline
@@ -137,7 +176,11 @@ fun HelplinesRoute(onLeave: () -> Unit, onDial: (String) -> Unit) {
 fun HelplinesScreen(
     helplineList: List<HelplineItem>?,
     initiateCall: (String) -> Unit,
-    initialDetails: HelplineItem? = null
+    initialDetails: HelplineItem? = null,
+    // The empty view's cause: the phone permission ([allowed], [onAllow] asks it), then a SIM read or not.
+    allowed: Boolean = true,
+    hasSubscriptionInfos: Boolean = false,
+    onAllow: () -> Unit = {}
 ) {
     var mDialog by remember { mutableStateOf(initialDetails) }
     val listState = rememberLazyListState()
@@ -151,11 +194,25 @@ fun HelplinesScreen(
             helplineList == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 LoadingMark(size = 72.dp)
             }
-            // onLoadCompleted: an empty result shows the empty view.
+            // onLoadCompleted: an empty result shows the empty view, by its cause (Recents' refused view, then the model's).
+            helplineList.isEmpty() && !allowed -> EmptyZone(
+                title = stringResource(R.string.helplines_not_allowed),
+                message = "",
+                icon = AppIcons.Support,
+                actionLabel = stringResource(R.string.helplines_allow),
+                onAction = onAllow,
+                modifier = Modifier.fillMaxSize().padding(padding)
+            )
+            helplineList.isEmpty() && hasSubscriptionInfos -> EmptyZone(
+                title = stringResource(R.string.helplines_empty_country),
+                message = "",
+                icon = AppIcons.Support,
+                modifier = Modifier.fillMaxSize().padding(padding)
+            )
             helplineList.isEmpty() -> EmptyZone(
                 title = stringResource(R.string.helplines_empty_title),
                 message = stringResource(R.string.helplines_empty_message),
-                icon = AppIcons.Call,
+                icon = AppIcons.NoSim,
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
             else -> BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -260,8 +317,9 @@ private fun bind(item: HelplineItem, modifier: Modifier, initiateCall: (String) 
 
 /**
  * The listener's onItemClicked: dialog_helpline_details, each row a small label above its value, an empty one hidden
- * (fillOrHideDialogRow), one OK; drawn on ZoneAlertDialog with QuietButton as Settings' dialogs. The website is text that
- * can be selected, never opened.
+ * (fillOrHideDialogRow), one OK; drawn on ZoneAlertDialog with QuietButton as Settings' dialogs. An https website is
+ * underlined and its tap shows it in the model's WebView dialog (HelplineSite.kt), this dialog dismissed as the model
+ * dismisses mDialog; any other address stays text that can be selected.
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/helplines/HelplineActivity.java#HelplineActivity
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/settings/SettingsScreen.kt#SettingsScreen
  */
@@ -269,6 +327,11 @@ private fun bind(item: HelplineItem, modifier: Modifier, initiateCall: (String) 
 private fun onItemClicked(helplineItem: HelplineItem, onDismiss: () -> Unit) {
     val res = LocalContext.current.resources
     val item = helplineItem.item
+    var website by remember { mutableStateOf<String?>(null) }
+    website?.let { content ->
+        HelplineSiteDialog(content, onDismiss = onDismiss)
+        return
+    }
     ZoneAlertDialog(
         onDismissRequest = onDismiss,
         text = {
@@ -284,20 +347,34 @@ private fun onItemClicked(helplineItem: HelplineItem, onDismiss: () -> Unit) {
                 fillOrHideDialogRow(item.organization, stringResource(R.string.helpline_org))
                 fillOrHideDialogRow(remember(helplineItem) { HelplineUtils.getCategories(res, helplineItem) }, stringResource(R.string.helpline_categories))
                 fillOrHideDialogRow(item.number, stringResource(R.string.helpline_number))
-                fillOrHideDialogRow(item.website, stringResource(R.string.helpline_website), isUrl = true)
+                fillOrHideDialogRow(item.website, stringResource(R.string.helpline_website), isUrl = true) { website = it }
             }
         },
         confirmButton = { QuietButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) } }
     )
 }
 
-/** One row of the details: its header above its content, both hidden when the content is empty. */
+/**
+ * One row of the details: its header above its content, both hidden when the content is empty. A website the WebView may
+ * show (isHttpsSite) is underlined (UNDERLINE_TEXT_FLAG) and its tap runs [onClick] with it, the model's
+ * setOnClickListener.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/helplines/HelplineActivity.java#fillOrHideDialogRow
+ * not ported: initiateCall, onCreate, onCreateOptionsMenu, onItemClicked, onLoadCompleted, onLoadListProgress, onOptionsItemSelected, onPause, prefs, getPrefs, showHelp, showMoreInfo, showUi, setupInsets (in app/src/main/java/com/yaz/dialer/feature/helplines/HelplinesScreen.kt#HelplinesRoute)
+ * not ported: shouldOverrideUrlLoading, onPageFinished (in app/src/main/java/com/yaz/dialer/feature/helplines/HelplineSite.kt#createWebViewClient)
+ */
 @Composable
-private fun fillOrHideDialogRow(content: String?, header: String, isUrl: Boolean = false) {
+private fun fillOrHideDialogRow(content: String?, header: String, isUrl: Boolean = false, onClick: (String) -> Unit = {}) {
     if (content.isNullOrEmpty()) return
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(header, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-        if (isUrl) {
+        if (isUrl && isHttpsSite(content)) {
+            Text(
+                content,
+                style = MaterialTheme.typography.bodyLarge.copy(textDecoration = TextDecoration.Underline),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clickable(role = Role.Button) { onClick(content) }
+            )
+        } else if (isUrl) {
             SelectionContainer {
                 Text(content, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
             }

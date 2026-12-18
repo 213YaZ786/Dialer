@@ -236,7 +236,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 checked = settings.blockSalesCalls, onChange = viewModel::setBlockSalesCalls
             ) else null,
             SettingsSwitchTile(
-                id = "flip", name = "Flip to silence", title = "Flip to silence", icon = AppIcons.Smartphone,
+                id = "flip", name = "Flip to silence", title = "Flip to silence", icon = AppIcons.ScreenRotation,
                 summary = "Turn the phone face down to stop the ringing.",
                 checked = settings.flipToSilence, onChange = viewModel::setFlipToSilence
             ),
@@ -251,7 +251,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 onChange = viewModel::setPureBlack
             ),
             SettingsSwitchTile(
-                id = "recents", name = "Hide in recents", title = "Hide in recents", icon = AppIcons.VisibilityOff,
+                id = "recents", name = "Hide in recents", title = "Hide in recents", icon = AppIcons.History,
                 summary = "Dialer's preview stays blank in recent apps.",
                 checked = settings.hideInRecents, onChange = viewModel::setHideInRecents
             ),
@@ -320,7 +320,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
             // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/helplines/HelplineActivity.java#HelplineActivity
             // not ported: HelplineActivity (feature/helplines/HelplinesScreen.kt ports it; here only its way in)
             SettingsActionTile(
-                id = "helplines", name = "Helplines", title = "Helplines", icon = AppIcons.Call,
+                id = "helplines", name = "Helplines", title = "Helplines", icon = AppIcons.Support,
                 value = "", summary = "",
                 onClick = onOpenHelplines
             ),
@@ -329,7 +329,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
             // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/callstats/CallStatsFragment.java#CallStatsFragment
             // not ported: CallStatsFragment (feature/callstats/CallStatsScreen.kt ports it; here only its way in)
             SettingsActionTile(
-                id = "callStats", name = "Call statistics", title = "Call statistics", icon = AppIcons.Call,
+                id = "callStats", name = "Call statistics", title = "Call statistics", icon = AppIcons.BarChart,
                 value = "", summary = "",
                 onClick = onOpenCallStats
             ),
@@ -360,14 +360,14 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
             val simTiles = if (sims.isEmpty()) {
                 listOf(
                     SettingsActionTile(
-                        id = "nosim", name = "SIM", title = "No SIM", icon = AppIcons.Smartphone,
+                        id = "nosim", name = "SIM", title = "No SIM", icon = AppIcons.NoSim,
                         value = "No SIM", summary = ""
                     )
                 )
             } else sims.mapIndexed { index, sim ->
                 val protection = sim.protection
                 SettingsActionTile(
-                    id = "sim$index", name = sim.name, title = "${sim.name}, ${protection.label}", icon = AppIcons.Smartphone,
+                    id = "sim$index", name = sim.name, title = "${sim.name}, ${protection.label}", icon = AppIcons.SimCard,
                     value = protection.label,
                     summary = buildString {
                         append("Calls on ${sim.voice.label}")
@@ -381,14 +381,14 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
             // the SIMs' network icon beside the SIM tiles, and opens Android's screens.
             // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Settings/lineage-23.0/src/com/android/settings/network/telephony/Enable2gPreferenceController.java#updateState
             simTiles + SettingsActionTile(
-                id = "2g", name = "2G", title = "2G", icon = AppIcons.Smartphone,
+                id = "2g", name = "2G", title = "2G", icon = AppIcons.SignalCellularAlt,
                 value = "", summary = "",
                 onClick = { openFirst(context, "android.settings.CELLULAR_NETWORK_SECURITY", android.provider.Settings.ACTION_NETWORK_OPERATOR_SETTINGS, android.provider.Settings.ACTION_WIRELESS_SETTINGS) }
             )
         },
         PHONE to listOf(
             SettingsActionTile(
-                id = "forwarding", name = "Call settings", title = "Call settings", icon = AppIcons.Call,
+                id = "forwarding", name = "Call settings", title = "Call settings", icon = AppIcons.PhoneForwarded,
                 value = "", summary = "",
                 onClick = { open(context, Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS)) }
             ),
@@ -403,7 +403,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 onClick = { open(context, Intent(TelephonyManager.ACTION_CONFIGURE_VOICEMAIL)) }
             ),
             SettingsActionTile(
-                id = "ringtone", name = "Ringtone", title = "Ringtone", icon = AppIcons.Vibration,
+                id = "ringtone", name = "Ringtone", title = "Ringtone", icon = AppIcons.MusicNote,
                 value = "", summary = "",
                 onClick = { open(context, Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
             ),
@@ -451,7 +451,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
             ),
             // Only while the app updates itself (no Store, or "Update by itself" on): with Store it does nothing.
             if (!present || own) SettingsActionTile(
-                id = "updates", name = "Updates", title = "Updates", icon = AppIcons.Update,
+                id = "updates", name = "Updates", title = "Updates", icon = AppIcons.ActionUpdate,
                 value = updatesLabel(settings.updates), summary = updatesLabel(settings.updates),
                 onClick = { dialog = OpenDialog.UPDATES }
             ) else null,
@@ -469,7 +469,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 value = BuildConfig.VERSION_NAME, summary = ""
             ),
             SettingsActionTile(
-                id = "thanks", name = "Thanks", title = "Thanks", icon = AppIcons.Info,
+                id = "thanks", name = "Thanks", title = "Thanks", icon = AppIcons.Favorite,
                 value = "", summary = "libphonenumber, SpamBlocker, Noto Animated Emoji, Lottie"
             )
         )
@@ -533,7 +533,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                         SettingsHeaderSpacer(padding)
                         Spacer(Modifier.height(16.dp))
                         if (setup.screeningMissing) ScreeningWarning(setup, Modifier.align(Alignment.CenterHorizontally))
-                        SettingsFoldedSections(SECTIONS, open = openSection, onOpen = { openId = it?.id.orEmpty() }) { which -> body(which) }
+                        SettingsFoldedSections(SECTIONS, open = openSection, onOpen = { openId = it?.id.orEmpty() }, padding = padding) { which -> body(which) }
                         Spacer(Modifier.height(24.dp))
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                     }
@@ -712,7 +712,7 @@ private fun rememberedSimsTile(onClick: () -> Unit): SettingsActionTile? {
     }
     if (callCapablePhoneAccounts <= 1 && rememberedSims == 0) return null
     return SettingsActionTile(
-        id = "rememberedSims", name = "Remembered SIMs", title = "Remembered SIMs", icon = AppIcons.Smartphone,
+        id = "rememberedSims", name = "Remembered SIMs", title = "Remembered SIMs", icon = AppIcons.SimCard,
         value = if (rememberedSims == 0) "None" else "$rememberedSims contact" + (if (rememberedSims > 1) "s" else ""),
         summary = "The SIM each contact is called with",
         onClick = onClick
@@ -812,7 +812,7 @@ private fun incallTiles(
     return listOfNotNull(
         SettingsSwitchTile(
             id = "dnd", name = stringResource(R.string.incall_enable_dnd_title),
-            title = stringResource(R.string.incall_enable_dnd_title), icon = AppIcons.NotificationsOff,
+            title = stringResource(R.string.incall_enable_dnd_title), icon = AppIcons.DoNotDisturbOn,
             summary = "", checked = settings.enableDndInCall,
             onChange = { newValue ->
                 if (onPreferenceChange(context, newValue)) viewModel.setEnableDndInCall(newValue) else dndAsked = true
@@ -825,17 +825,17 @@ private fun incallTiles(
         ) else null,
         if (vibrator) SettingsSwitchTile(
             id = "callWaiting", name = stringResource(R.string.incall_vibrate_call_waiting_title),
-            title = stringResource(R.string.incall_vibrate_call_waiting_title), icon = AppIcons.Vibration,
+            title = stringResource(R.string.incall_vibrate_call_waiting_title), icon = AppIcons.PhoneInTalk,
             summary = "", checked = settings.vibrateCallWaiting, onChange = viewModel::setVibrateCallWaiting
         ) else null,
         if (vibrator) SettingsSwitchTile(
             id = "hangup", name = stringResource(R.string.incall_vibrate_hangup_title),
-            title = stringResource(R.string.incall_vibrate_hangup_title), icon = AppIcons.Vibration,
+            title = stringResource(R.string.incall_vibrate_hangup_title), icon = AppIcons.CallEnd,
             summary = "", checked = settings.vibrateHangup, onChange = viewModel::setVibrateHangup
         ) else null,
         if (vibrator) SettingsSwitchTile(
             id = "vibrate45", name = stringResource(R.string.incall_vibrate_45_title),
-            title = stringResource(R.string.incall_vibrate_45_title), icon = AppIcons.Vibration,
+            title = stringResource(R.string.incall_vibrate_45_title), icon = AppIcons.Timer,
             summary = stringResource(R.string.incall_vibrate_45_summary),
             checked = settings.vibrate45Secs, onChange = viewModel::setVibrate45Secs
         ) else null

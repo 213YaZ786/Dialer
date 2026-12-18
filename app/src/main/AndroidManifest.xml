@@ -344,5 +344,11 @@
             android:authorities="${applicationId}.people"
             android:exported="true"
             android:permission="${applicationId}.permission.PEOPLE" />
+
+        <!-- https://raw.githubusercontent.com/GrapheneOS/PdfViewer/main/app/src/main/AndroidManifest.xml#application -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut"
+                android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing"
+                android:value="false" />
     </application>
 </manifest>

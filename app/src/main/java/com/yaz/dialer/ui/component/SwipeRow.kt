@@ -73,9 +73,9 @@ fun SwipeRow(start: SwipeAction?, end: SwipeAction?, modifier: Modifier = Modifi
     // has settled (onDismiss). Its anchors follow the item's width (draggableAnchors: StartToEnd at width, EndToStart at
     // -width), so a dismissed item stays out when its width changes.
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/SwipeToDismissBox.kt#SwipeToDismissBox
-    // not ported: anchoredDraggable and its flingBehavior (in SwipeRow.kt#SwipeRow, the drag and its threshold are the
-    // kit's own above), backgroundContent's Row (in SwipeRow.kt#SwipeRow, the action's icon and label), the deprecated
-    // SwipeToDismissBox without onDismiss (platform: binary compatibility only, nothing to call)
+    // The drag and its threshold are the kit's own above; the action's icon and label are drawn by SwipeRow.
+    // not ported: anchoredDraggable and its flingBehavior, backgroundContent's Row (in ui/component/SwipeRow.kt#SwipeRow)
+    // not ported: the deprecated SwipeToDismissBox without onDismiss (platform: binary compatibility only, nothing to call)
     var settledValue by remember { mutableStateOf(SwipeToDismissBoxValue.Settled) }
     // The direction in which the item has been or is being dismissed, from its offset, as SwipeToDismissBoxState's.
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/SwipeToDismissBox.kt#dismissDirection

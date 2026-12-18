@@ -88,6 +88,16 @@ class LoadHelplinesTask(
         helplineList
     }
 
+    /**
+     * Whether execute found a SIM to read, so an empty list tells "no SIM" (the model's empty view) from "no helplines
+     * for this SIM's country": execute's own getSubscriptionInfos, off the main thread as execute.
+     * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/helplines/LoadHelplinesTask.java#getSubscriptionInfos
+     */
+    suspend fun hasSubscriptionInfos(): Boolean = withContext(Dispatchers.IO) {
+        val subList = getSubscriptionInfos()
+        subList != null && subList.isNotEmpty()
+    }
+
     // Without READ_PHONE_STATE an installed app reads no subscription (SecurityException): no list, as when the model
     // finds no SIM.
     @SuppressLint("MissingPermission")
