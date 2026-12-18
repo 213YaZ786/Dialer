@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +50,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -73,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.yaz.dialer.BuildConfig
 import com.yaz.dialer.R
 import com.yaz.dialer.core.dial.SalesCalls
@@ -285,7 +291,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
         )
     )
 
-    // What opens a choice, a page or a link: tiles of the same grid, the value as the second line.
+    // What opens a choice, a page or a link: tiles of the same grid, the value as the second line, only for a live value
+    // (a count, a choice, a state), as Frontr's tiles; a tile that opens Android's or the carrier's page has its title alone.
+    // https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
     val actions: Map<SettingsSection, List<SettingsActionTile>> = mapOf(
         CALLS to listOfNotNull(
             // Numbers said to be no sales call (from Recents): kept here, never in Android's blocked list. Hidden while
@@ -335,13 +343,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
             if (quickResponseSettings) {
                 SettingsActionTile(
                     id = "quickResponses", name = "Quick responses", title = "Quick responses", icon = AppIcons.Message,
-                    value = "Android's texts", summary = "The texts a call is declined with",
+                    value = "", summary = "",
                     onClick = { open(context, quickResponseSettingsIntent()) }
                 )
             } else null,
             SettingsActionTile(
                 id = "blocked", name = "Blocked numbers", title = "Blocked numbers", icon = AppIcons.Block,
-                value = "Android's list", summary = "The list Android keeps for every app",
+                value = "", summary = "",
                 onClick = { open(context, context.getSystemService(TelecomManager::class.java).createManageBlockedNumbersIntent()) }
             )
         ),
@@ -374,34 +382,34 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
             // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Settings/lineage-23.0/src/com/android/settings/network/telephony/Enable2gPreferenceController.java#updateState
             simTiles + SettingsActionTile(
                 id = "2g", name = "2G", title = "2G", icon = AppIcons.Smartphone,
-                value = "Android's settings", summary = "Allow 2G or not, in Android's SIM settings.",
+                value = "", summary = "",
                 onClick = { openFirst(context, "android.settings.CELLULAR_NETWORK_SECURITY", android.provider.Settings.ACTION_NETWORK_OPERATOR_SETTINGS, android.provider.Settings.ACTION_WIRELESS_SETTINGS) }
             )
         },
         PHONE to listOf(
             SettingsActionTile(
                 id = "forwarding", name = "Call settings", title = "Call settings", icon = AppIcons.Call,
-                value = "Your carrier's", summary = "Call forwarding, call waiting, caller ID: your carrier's settings",
+                value = "", summary = "",
                 onClick = { open(context, Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS)) }
             ),
             SettingsActionTile(
                 id = "accounts", name = "SIMs and accounts", title = "SIMs and accounts", icon = AppIcons.Smartphone,
-                value = "Which SIM calls", summary = "Which SIM calls, Wi-Fi calling",
+                value = "", summary = "",
                 onClick = { open(context, Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS)) }
             ),
             SettingsActionTile(
                 id = "voicemail", name = "Voicemail", title = "Voicemail", icon = AppIcons.Voicemail,
-                value = "Number, alerts", summary = "Number and notifications",
+                value = "", summary = "",
                 onClick = { open(context, Intent(TelephonyManager.ACTION_CONFIGURE_VOICEMAIL)) }
             ),
             SettingsActionTile(
                 id = "ringtone", name = "Ringtone", title = "Ringtone", icon = AppIcons.Vibration,
-                value = "Android's sound settings", summary = "Ringtone and vibration: Android's sound settings",
+                value = "", summary = "",
                 onClick = { open(context, Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
             ),
             SettingsActionTile(
                 id = "accessibility", name = "Accessibility", title = "Accessibility", icon = AppIcons.Headset,
-                value = "Hearing aids, text", summary = "Hearing aids, real-time text",
+                value = "", summary = "",
                 onClick = { open(context, Intent(TelecomManager.ACTION_SHOW_CALL_ACCESSIBILITY_SETTINGS)) }
             )
         ),
@@ -467,10 +475,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
         )
     )
 
-    // A section's body: its tiles in sectionTiles' order (About's Guide first). Another app being the caller
-    // ID and spam app means Telecom never asks Dialer to screen: the warning stays on top of Calls.
+    // A section's body: its tiles in sectionTiles' order (About's Guide first). The screening role's warning is above the
+    // sections (ScreeningWarning), never inside one.
     val body: @Composable (SettingsSection) -> Unit = { which ->
-        if (which == CALLS && setup.screeningMissing) ScreeningWarning(setup)
         val list: List<SettingsTile> = sectionTiles(which, tiles, actions)
         // A tile's long press does its tap (the kit's TileFace, Modules 255bb15): no pane that only shows text.
         if (list.isNotEmpty()) SettingsTileGrid(list)
@@ -498,15 +505,22 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 top = { FloatingTop("Settings") }
             ) { padding ->
                 if (wide) {
-                    SettingsListDetail(
-                        // SettingsListDetail adds its own 24 dp: 8 dp less in the header gives the 16.
-                        padding = PaddingValues(top = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(0.dp)),
-                        sections = SECTIONS,
-                        section = section,
-                        onSection = { sectionId = it.id },
-                        detailScroll = detailScroll,
-                        detail = { page(section) }
-                    )
+                    // The warning above both panes, as the main screen's setup card sat above its list.
+                    Column(Modifier.fillMaxSize()) {
+                        if (setup.screeningMissing) {
+                            SettingsHeaderSpacer(padding)
+                            ScreeningWarning(setup, Modifier.align(Alignment.CenterHorizontally))
+                        }
+                        SettingsListDetail(
+                            // SettingsListDetail adds its own 24 dp: 8 dp less in the header gives the 16.
+                            padding = if (setup.screeningMissing) PaddingValues() else PaddingValues(top = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(0.dp)),
+                            sections = SECTIONS,
+                            section = section,
+                            onSection = { sectionId = it.id },
+                            detailScroll = detailScroll,
+                            detail = { page(section) }
+                        )
+                    }
                 } else {
                     // Scrolls at full width, rows pushed in by the readable inset, so the
                     // margins of a tablet scroll like the rest. See ReadableScroll.
@@ -518,6 +532,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                     ) {
                         SettingsHeaderSpacer(padding)
                         Spacer(Modifier.height(16.dp))
+                        if (setup.screeningMissing) ScreeningWarning(setup, Modifier.align(Alignment.CenterHorizontally))
                         SettingsFoldedSections(SECTIONS, open = openSection, onOpen = { openId = it?.id.orEmpty() }) { which -> body(which) }
                         Spacer(Modifier.height(24.dp))
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -584,7 +599,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
                 // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
                 val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
-                Column {
+                // A long list scrolls inside the dialog, its buttons kept in reach (FadedEdgeBox).
+                FadedEdgeBox {
                     settings.salesAllowed.sorted().forEach { number ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                             val numberText: @Composable () -> Unit = {
@@ -615,7 +631,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 // not ported: AlertDialogContent (the kit's ZoneAlertDialog is its port; only its sizing is read here)
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 var tallest by remember { mutableStateOf(0.dp) }
-                Column(
+                // A long list scrolls inside the dialog, its buttons kept in reach (FadedEdgeBox).
+                FadedEdgeBox(
                     Modifier
                         .onSizeChanged { size -> with(density) { size.height.toDp() }.let { if (it > tallest) tallest = it } }
                         .heightIn(min = tallest)
@@ -731,20 +748,29 @@ private fun RememberedSimsDialog(onDismiss: () -> Unit) {
 }
 
 /**
- * The warning on top of Calls while another app is the caller ID and spam app: one line saying what is wrong, and
- * the button that fixes it. Plain text on the page (it does nothing), only the button is a tap target. This is where
- * a spam filter refused in the guide is told (the guide never waits for it).
+ * The warning above the sections while another app is the caller ID and spam app, on every width, folded or not, laid
+ * as the main screen's setup card sat above its list: a centred column of at most 520 dp straight on the page, its line,
+ * then the button that runs the step. Only the button is a tap target. This is where a spam filter refused in the guide
+ * is told (the guide never waits for it).
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/164e69f0ebde50bdcaf27add18370694cbdc39b0b2546fee2e187b2e207bd828/app/src/main/java/com/yaz/dialer/feature/main/SetupZone.kt#SetupZone
+ * not ported: cardStep (the one step here is SetupStep.SCREENING, shown while setup.screeningMissing)
+ * not ported: step.message, setup.warning (point 132)
+ * not ported: skip, step.refuse (point 132)
  */
 @Composable
-private fun ScreeningWarning(setup: Setup) {
+private fun ScreeningWarning(setup: Setup, modifier: Modifier = Modifier) {
+    val step = SetupStep.SCREENING
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         // Laid on the page, so its words start at the page's one gutter.
-        modifier = Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter, bottom = 16.dp)
+        modifier = modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = PageGutter).padding(bottom = 22.dp)
     ) {
+        // In the error colour: a filter that is not working, as the guide's tile shows it.
         Text("Spam calls can ring", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-        BoldButton(filled = true, onClick = { setup.run(SetupStep.SCREENING) }) { Text(setup.action(SetupStep.SCREENING)) }
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BoldButton(filled = true, onClick = { setup.run(step) }) { Text(setup.action(step)) }
+        }
     }
 }
 
@@ -768,12 +794,29 @@ private fun incallTiles(
     context: Context
 ): List<SettingsSwitchTile> {
     val vibrator = remember { hasVibrator(context) }
+    // The switch asked for while Android's access page is open, turned on when the screen comes back with the access
+    // given; refused, it stays off. Changed in Android's settings, so read again each time the screen returns, as
+    // Frontr's Settings reads its Reddit links state.
+    // https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
+    // not ported: redditLinksOn, redditLinksEnabled, notificationsAllowed, notifier (point 131)
+    var dndAsked by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        if (dndAsked) {
+            dndAsked = false
+            if (context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted) {
+                viewModel.setEnableDndInCall(true)
+            }
+        }
+        onPauseOrDispose { }
+    }
     return listOfNotNull(
         SettingsSwitchTile(
             id = "dnd", name = stringResource(R.string.incall_enable_dnd_title),
             title = stringResource(R.string.incall_enable_dnd_title), icon = AppIcons.NotificationsOff,
             summary = "", checked = settings.enableDndInCall,
-            onChange = { newValue -> if (onPreferenceChange(context, newValue)) viewModel.setEnableDndInCall(newValue) }
+            onChange = { newValue ->
+                if (onPreferenceChange(context, newValue)) viewModel.setEnableDndInCall(newValue) else dndAsked = true
+            }
         ),
         if (vibrator) SettingsSwitchTile(
             id = "vibrate", name = stringResource(R.string.incall_vibrate_outgoing_title),
@@ -828,6 +871,51 @@ private fun onPreferenceChange(context: Context, newValue: Boolean): Boolean {
 private fun hasVibrator(context: Context): Boolean {
     val vibrator = context.getSystemService(Vibrator::class.java)
     return vibrator != null && vibrator.hasVibrator()
+}
+
+/**
+ * A dialog's long body: it scrolls as ChoiceDialog's list does, its height bound at 420 dp and verticalScroll inside the
+ * dialog's text slot (which takes what is left above the buttons, so the buttons stay in reach), its top and its bottom
+ * faded while more waits there with Android's FadedEdgeBox recipe: an offscreen layer, then a vertical gradient drawn
+ * over the content with BlendMode.DstIn, here one per edge, only while the scroll can go that way.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/ChoiceDialog.kt#ChoiceDialog
+ * https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt#FadedEdgeBox
+ * not ported: ChoiceDialog's ZoneAlertDialog, its icon, text, options, ZoneSurface rows and Tick (in app/src/main/java/com/yaz/dialer/ui/component/ChoiceDialog.kt#ChoiceDialog)
+ * not ported: FadingLazyComments, ListCommentItem (platform: the snippet's preview content only)
+ */
+@Composable
+internal fun FadedEdgeBox(
+    modifier: Modifier = Modifier,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scrollState = rememberScrollState()
+    Column(
+        modifier
+            .heightIn(max = 420.dp)
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                val fade = 24.dp.toPx()
+                if (scrollState.canScrollBackward) {
+                    drawRect(
+                        brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = 0f, endY = fade),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+                if (scrollState.canScrollForward) {
+                    drawRect(
+                        brush = Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - fade, endY = size.height),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+            }
+            .verticalScroll(scrollState),
+        horizontalAlignment = horizontalAlignment,
+        verticalArrangement = verticalArrangement,
+        content = content
+    )
 }
 
 private fun announceLabel(mode: AnnounceMode): String = when (mode) {

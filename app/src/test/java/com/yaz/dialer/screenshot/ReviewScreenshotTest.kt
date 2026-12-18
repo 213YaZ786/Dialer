@@ -1189,12 +1189,20 @@ class ReviewScreenshotTest : ScreenshotBase() {
         shadowOf(compose.activity.getSystemService(TelephonyManager::class.java)).setNetworkCountryIso("fr")
     }
 
-    // [field]: the last tap opens a dialog with a text field, which never rests.
+    // [field]: the last tap opens a dialog with a text field, which never rests: its window, which replaces the dialog
+    // before it, is laid once the main looper has run, so thirty frames are run with the looper idled between them, as
+    // ScreenshotBase's framesUntil runs them (never asking the nodes, which waits for an idle that never comes).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ScreenshotBase.kt#framesUntil
+    // not ported: framesUntil's present and its limit (no node is asked)
     private fun settingsScreen(name: String, section: String, vararg taps: String, field: Boolean = false) {
         inFrance()
         captureMultiDevice(name, held = false, interact = {
             tapText(section)
             taps.forEachIndexed { index, text -> if (field && index == taps.lastIndex) openRestless(text) else tapText(text) }
+            if (field) repeat(30) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.mainClock.advanceTimeByFrame()
+            }
         }) {
             ReadableScroll { SettingsScreen(onBack = {}) }
         }

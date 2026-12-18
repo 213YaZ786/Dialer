@@ -72,6 +72,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.yaz.dialer.R
 import com.yaz.dialer.core.call.Dialing
 import com.yaz.dialer.core.helplines.HelplineItem
+import com.yaz.dialer.feature.settings.FadedEdgeBox
 import com.yaz.dialer.core.helplines.HelplineUtils
 import com.yaz.dialer.core.helplines.LoadHelplinesTask
 import com.yaz.dialer.feature.recents.CARD_MIN_WIDTH
@@ -271,7 +272,10 @@ private fun onItemClicked(helplineItem: HelplineItem, onDismiss: () -> Unit) {
     ZoneAlertDialog(
         onDismissRequest = onDismiss,
         text = {
-            Column(
+            // Long details, or the 200 % font, scroll inside the dialog as Settings' long dialogs do, OK kept in reach.
+            // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/ChoiceDialog.kt#ChoiceDialog
+            // not ported: ChoiceDialog (in app/src/main/java/com/yaz/dialer/feature/settings/SettingsScreen.kt#FadedEdgeBox)
+            FadedEdgeBox(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)

@@ -154,11 +154,15 @@ fun rememberSetupTiles(): List<SetupTile> {
         // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/ime/onehanded/OneHandedMode.kt#OneHandedMode
         // not ported: SetupScreen's own steps, layout and step order (the tiles are the five above), OneHandedMode.OFF
         // (the setting has two sides)
+        // A preference, never a step left: done either way, its state line On or Off, as Frontr's Save media and
+        // Refresh at launch tiles (done = true, required = false).
+        // https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/feature/welcome/WelcomeScreen.kt#WelcomeScreen
+        // not ported: Frontr's media, refresh, updates, notify and links tiles and their menus (point 136)
         SetupTile(
             id = "leftHanded", name = "Left-handed", title = "Left-handed", icon = AppIcons.SwipeLeft,
             state = if (settings.oneHandedMode == OneHandedMode.START) "On" else "Off",
             summary = "Buttons on the left",
-            done = settings.oneHandedMode == OneHandedMode.START, required = false,
+            done = true, required = false,
             onClick = { store.update { it.copy(leftHanded = !it.leftHanded) } }
         )
     )
