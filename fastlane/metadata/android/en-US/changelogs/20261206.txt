@@ -1,0 +1,15 @@
+New
+Search behind a magnifier, results above the keyboard.
+Number page: Call via, and every number of a contact.
+Favorites: Add favorite. Speed dial takes any number of a person.
+Settings: one icon per setting.
+
+Fixes
+Call buttons act at the tap.
+The caller's name and the timer stay in place.
+Missed calls are read once the tab is left.
+The launcher's icon opens the tabs.
+Long dialogs scroll.
+
+Security
+A helpline's site opens inside Dialer, with no script, no cookie, nothing kept.
