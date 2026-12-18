@@ -266,6 +266,14 @@ fun FavoritesScreen(
         val inner = minOf(maxWidth, 672.dp) - PageGutter * 2
         val columns = ((inner + gap) / (150.dp + gap)).toInt().coerceAtLeast(1)
         val cell = (inner - gap * (columns - 1)) / columns
+        // Each row of tiles, and the heading, moves in place when the search changes the list, by LazyItemScope's
+        // animateItem on the theme's MotionScheme.expressive() specs, as Recents' rows: the fades on defaultEffectsSpec,
+        // the move on defaultSpatialSpec. A row's key is every tile it holds, by the contact's id or the number: a row
+        // whose tiles stay keeps its key and slides to its new place; a row whose tiles change is another row, faded in
+        // while the old one fades out (Apache-2.0, The Android Open Source Project).
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyItemScope.kt#animateItem
+        // not ported: animateItem (platform: Compose's own modifier, called with the scheme's specs)
+        val motionScheme = MaterialTheme.motionScheme
         // The first row one list spacing under the header, as every row under the one above it.
         LazyColumn(
             state = listState,
@@ -273,8 +281,12 @@ fun FavoritesScreen(
             contentPadding = PaddingValues(start = PageGutter, end = PageGutter, top = padding.calculateTopPadding() + gap, bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
-            items(shownFavorites.chunked(columns), key = { row -> "fav/${row.first().id}" }) { row ->
-                CardRow(row, cell, gap, id = { it.id }) { person, m ->
+            items(shownFavorites.chunked(columns), key = { row -> "fav/" + row.joinToString("/") { it.id.toString() } }) { row ->
+                CardRow(row, cell, gap, id = { it.id }, modifier = Modifier.animateItem(
+                    fadeInSpec = motionScheme.defaultEffectsSpec(),
+                    placementSpec = motionScheme.defaultSpatialSpec(),
+                    fadeOutSpec = motionScheme.defaultEffectsSpec()
+                )) { person, m ->
                     val digit = prefs.speedDial.entries.firstOrNull { (_, n) -> person.numbers.any { T9.clean(n) == it.digits } }?.key
                     FavoriteTile(person, digit, onOpen = { onOpenNumber(person.number) }, modifier = m)
                 }
@@ -295,7 +307,11 @@ fun FavoritesScreen(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(start = TILE_PADDING, top = 12.dp)
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = motionScheme.defaultEffectsSpec(),
+                            placementSpec = motionScheme.defaultSpatialSpec(),
+                            fadeOutSpec = motionScheme.defaultEffectsSpec()
+                        ).fillMaxWidth().padding(start = TILE_PADDING, top = 12.dp)
                     ) {
                         if (oneHandedMode == OneHandedMode.START) clearFrequents()
                         Text(
@@ -308,8 +324,12 @@ fun FavoritesScreen(
                     }
                 }
                 // Tiles in the same columns as the favourites, smaller: never cut, never off screen.
-                items(shownFrequents.chunked(columns), key = { row -> "frequent/${row.first().number}" }) { row ->
-                    CardRow(row, cell, gap, id = { it.number }) { frequent, m ->
+                items(shownFrequents.chunked(columns), key = { row -> "frequent/" + row.joinToString("/") { it.number } }) { row ->
+                    CardRow(row, cell, gap, id = { it.number }, modifier = Modifier.animateItem(
+                        fadeInSpec = motionScheme.defaultEffectsSpec(),
+                        placementSpec = motionScheme.defaultSpatialSpec(),
+                        fadeOutSpec = motionScheme.defaultEffectsSpec()
+                    )) { frequent, m ->
                         FrequentTile(
                             name = frequent.person?.name ?: Numbers.format(context, frequent.number),
                             photo = frequent.person?.photo,

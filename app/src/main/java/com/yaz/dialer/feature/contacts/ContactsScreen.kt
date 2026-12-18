@@ -199,8 +199,8 @@ fun ContactsScreen(
                 // once its children are laid out (Apache-2.0, The Android Open Source Project): the items shown read from
                 // the list's last layout; before the first layout nothing is shown yet, so no rail.
                 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLayoutChildren
-                // not ported: setOnScrollChangeListener (in app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#ContactsScreen, the
-                // list's own state scrolls the headers)
+                // The list's own state scrolls the headers.
+                // not ported: setOnScrollChangeListener (in app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#ContactsScreen)
                 val itemsShown by remember(list) {
                     derivedStateOf {
                         val visible = list.layoutInfo.visibleItemsInfo
@@ -222,6 +222,7 @@ fun ContactsScreen(
                 // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
                 // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
                 val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+                val motionScheme = MaterialTheme.motionScheme
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
@@ -237,7 +238,18 @@ fun ContactsScreen(
                     // shows: the add row first, then each contact's view holder bound, its header shown on its letter's
                     // first row only, its tile one of the letter's segmented group, a list spacing above each group.
                     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsAdapter.java#L138-L142
+                    // Each row moves in place when the search changes the list, keyed by its contact's id
+                    // (getItemKey), by LazyItemScope's animateItem on the theme's MotionScheme.expressive() specs, as
+                    // Recents' rows: the fades on defaultEffectsSpec, the move on defaultSpatialSpec (Apache-2.0, The
+                    // Android Open Source Project).
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyItemScope.kt#animateItem
+                    // not ported: animateItem (platform: Compose's own modifier, called with the scheme's specs)
                     items(adapter.getItemCount(), key = { position -> adapter.getItemKey(position) }) { position ->
+                      Box(Modifier.animateItem(
+                          fadeInSpec = motionScheme.defaultEffectsSpec(),
+                          placementSpec = motionScheme.defaultSpatialSpec(),
+                          fadeOutSpec = motionScheme.defaultEffectsSpec()
+                      )) {
                         if (adapter.getItemViewType(position) == ADD_CONTACT_VIEW_TYPE) {
                             AddContactViewHolder(top = LIST_GAP)
                         } else {
@@ -254,6 +266,7 @@ fun ContactsScreen(
                                 )
                             }
                         }
+                      }
                     }
                 }
                 if (rail) {

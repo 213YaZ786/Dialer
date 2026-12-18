@@ -15,6 +15,9 @@ import android.provider.CallLog
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.yaz.dialer.core.dial.DialRequests
 import com.yaz.dialer.feature.dialpad.configureScreenFromIntent
 import com.yaz.dialer.feature.dialpad.isAddCallMode
@@ -38,15 +41,24 @@ class MainActivity : ComponentActivity() {
         // Only on a real launch: a recreated activity already took it.
         if (savedInstanceState == null) onHandleIntent(intent)
         setContent {
-            DialerSurface { DialerApp() }
+            DialerSurface { DialerApp(clearTaskOnLaunch = clearTaskOnLaunch) }
         }
         hideWhenAsked(this, settings)
     }
+
+    // The model's MainActivity is declared clearTaskOnLaunch: a start from the launcher's icon brings back its root
+    // alone. Here the inner pages live in this one activity, singleTask, so the launcher's MAIN and LAUNCHER intent
+    // arrives in onNewIntent and counts one more launch; DialerApp pops its pages back to the tabs at each count. A
+    // plain resume, a return from a call or any other intent keeps the page.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/AndroidManifest.xml#MainActivity
+    // not ported: directBootAware, LaunchTheme and the model's intent filters (point 89)
+    private var clearTaskOnLaunch by mutableIntStateOf(0)
 
     /** singleTask: a dial intent while the app runs arrives here. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (isLauncherIntent(intent)) clearTaskOnLaunch++
         onHandleIntent(intent)
     }
 
@@ -86,6 +98,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/**
+ * The launcher's start: the MAIN action in the LAUNCHER category, as the model's MainActivity filter declares it.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/AndroidManifest.xml#MainActivity
+ */
+internal fun isLauncherIntent(intent: Intent?): Boolean =
+    intent != null && Intent.ACTION_MAIN == intent.action && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
 
 /**
  * Returns true if the given intent is a Dial intent with data or an Add Call intent. LineageOS Dialer's

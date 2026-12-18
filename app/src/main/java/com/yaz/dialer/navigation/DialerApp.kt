@@ -167,9 +167,19 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
+/**
+ * [clearTaskOnLaunch] counts the starts from the launcher's icon (MainActivity's onNewIntent): at each one the inner
+ * pages are popped back to the tabs, as the model's MainActivity, clearTaskOnLaunch, comes back as its root alone.
+ * Navigation's popBackStack to a destination drops every page above it.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/AndroidManifest.xml#MainActivity
+ * not ported: directBootAware, LaunchTheme and the model's intent filters (point 89)
+ */
 @Composable
-fun DialerApp() {
+fun DialerApp(clearTaskOnLaunch: Int = 0) {
     val navController = rememberNavController()
+    LaunchedEffect(clearTaskOnLaunch) {
+        if (clearTaskOnLaunch > 0) navController.popBackStack(Routes.MAIN, inclusive = false)
+    }
     // The only owner of the window insets: screens below draw under the bars
     // and take them as padding themselves. Transparent, because the page's
     // ground with its ambient light is painted once under the whole app.

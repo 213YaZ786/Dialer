@@ -71,6 +71,7 @@ import com.yaz.dialer.core.calllog.CallGrouping
 import com.yaz.dialer.core.calllog.Rhythms
 import com.yaz.dialer.core.dial.NumberActions
 import com.yaz.dialer.core.dial.Numbers
+import com.yaz.dialer.core.dial.People
 import com.yaz.dialer.core.dial.T9
 import com.yaz.dialer.data.calllog.CallHistory
 import com.yaz.dialer.data.calllog.CallLogCache
@@ -123,10 +124,22 @@ fun NumberScreen(
     val entries = remember(everyCall, undo.hidden) { if (undo.hidden.isEmpty()) everyCall else everyCall.filter { it.id !in undo.hidden } }
     val key = remember(number) { T9.clean(number) }
     val hidden = key.isEmpty()
-    val calls = remember(entries, key) {
-        entries.filter { if (hidden) it.hidden else !it.hidden && CallGrouping.sameDigits(it.key, key) }
-    }
     val contact = remember(contacts, com.yaz.dialer.core.dial.PrivateNames.version.intValue, key) { if (hidden) null else PhoneIndex(contacts).find(key) }
+    // A saved contact of several numbers is shown whole, as the model's onContactSelected opens the contact's own card
+    // with every number on it (QuickContact.showQuickContact): the person read from the phone book by the contact's id,
+    // their numbers as NumberChooser lists them. A private contact (its id -2) or a number of one contact stays as it is.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#onContactSelected
+    // not ported: showQuickContact (platform: this page lists every number's calls)
+    val contactId = contact?.contactId
+    val person = remember(contacts, contactId) {
+        contactId?.takeIf { it > 0 }?.let { id -> People.of(contacts.filter { it.contactId == id }).firstOrNull() }
+            ?.takeIf { it.numbers.distinctBy { channel -> channel.number }.size > 1 }
+    }
+    // The page's calls: with this number, or with any of the person's numbers.
+    val keys = remember(person, key) { person?.numbers?.map { T9.clean(it.number) }?.filter { it.isNotEmpty() }?.distinct() ?: listOf(key) }
+    val calls = remember(entries, keys, hidden) {
+        entries.filter { if (hidden) it.hidden else !it.hidden && keys.any { k -> CallGrouping.sameDigits(it.key, k) } }
+    }
     val shown = if (hidden) "Private number" else Numbers.format(context, number)
 
     // Recents' video call rule for this number's calls: any of them a video call (getCallFeatures), the newest's account.
@@ -155,6 +168,78 @@ fun NumberScreen(
     // The rhythm's growth is played once per opening of this page, the flag held here and saved, never by its list item
     // (RhythmCard's played).
     var rhythmPlayed by androidx.compose.runtime.saveable.rememberSaveable(number) { mutableStateOf(false) }
+
+    // The Undo's generation: one more each time a call leaves UndoDelete's hidden set (Undo tapped, or the log read
+    // again), never when one goes into it. The history's rows are keyed by it (Compose's key), so a call brought back
+    // is a new showing of its row, its swipe at rest, even while the list still fades the row that left; a row thrown
+    // out keeps its state until it has gone.
+    val undoGeneration = remember { intArrayOf(0) }
+    val lastHidden = remember { arrayOf(undo.hidden) }
+    if (!undo.hidden.containsAll(lastHidden[0])) undoGeneration[0]++
+    lastHidden[0] = undo.hidden
+    val generation = undoGeneration[0]
+
+    // With several numbers, Call asks which one first, as a contact's row of the Contacts tab calls (PersonLine's
+    // call: NumberChooser, then the call), the account chosen in Call via given to it.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#PersonLine
+    // not ported: PersonLine's row, its menu and video channel (in app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#PersonLine)
+    var choosing by remember { mutableStateOf(false) }
+    var selectedAccountHandle by remember { mutableStateOf<android.telecom.PhoneAccountHandle?>(null) }
+    fun placeVoiceCall(phoneNumber: String) {
+        haptics.firm()
+        val extras = com.yaz.dialer.feature.dialpad.CallIntentBuilder().setPhoneAccountHandle(selectedAccountHandle).build()
+        selectedAccountHandle = null
+        // Without the call permission the number waits in the dialpad, in front.
+        if (!Dialing.call(context, phoneNumber, extras)) onDial(phoneNumber)
+    }
+    fun call() {
+        if (person != null) {
+            haptics.tick()
+            choosing = true
+            return
+        }
+        placeVoiceCall(number)
+    }
+    if (choosing && person != null) {
+        com.yaz.dialer.feature.contacts.NumberChooser(person, onDismiss = {
+            choosing = false
+            selectedAccountHandle = null
+        }) { picked ->
+            choosing = false
+            placeVoiceCall(picked)
+        }
+    }
+
+    // The model's call button, held, chooses the account, then calls (onLongClick: AccountSelectionActivity with the
+    // accounts that call tel: numbers, only when there are two or more and a number). Its way in here is a tile, Call
+    // via, shown only then; the accounts are the dialpad's Call via rows (OptionsPopupMenu.show, callViaItems) on the
+    // kit's PillMenu, lifted from the page's tiles; the account chosen, the call is placed with it as CallIntentBuilder
+    // sets it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calldetails/CallDetailsHeaderViewHolder.java#onLongClick
+    // not ported: AccountSelectionActivity.createIntent (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#OptionsPopupMenu), DialerUtils.startActivityWithErrorToast (platform: the choice opens on this page)
+    val callbackButton = rememberPillMenu()
+    val popupMenu = remember { com.yaz.dialer.feature.dialpad.buildOptionsMenu() }
+    val callWithItem = remember(number, hidden) {
+        popupMenu.show(context, isDigitsEmpty = hidden || number.isEmpty(), selectedAccount = null)
+        popupMenu.menu.first { it.itemId == com.yaz.dialer.feature.dialpad.CALL_WITH }
+    }
+    val canCallVia = callWithItem.isVisible && callWithItem.isEnabled
+    fun onLongClick(): Boolean {
+        if (canCallVia) {
+            popupMenu.show(context, isDigitsEmpty = hidden || number.isEmpty(), selectedAccount = null)
+            callbackButton.open()
+            return true
+        }
+        return false
+    }
+    fun onPhoneAccountSelected(item: com.yaz.dialer.feature.dialpad.OptionsMenuItem): Boolean {
+        val intent = item.intent ?: return false
+        selectedAccountHandle = androidx.core.content.IntentCompat.getParcelableExtra(
+            intent, android.telecom.TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, android.telecom.PhoneAccountHandle::class.java
+        )
+        call()
+        return true
+    }
 
     // The page is a lazy list so the rhythm and each call of the history come and go by animateItem (below).
     val pageList = rememberLazyListState()
@@ -240,15 +325,11 @@ fun NumberScreen(
 
                 if (!hidden) {
                     Spacer(Modifier.height(28.dp))
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth().then(callbackButton.tracker), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         PersonActions(
                             number = if (hidden) null else number,
                             contactId = contact?.contactId,
-                            onCall = {
-                                haptics.firm()
-                                // Without the call permission the number waits in the dialpad, in front.
-                                if (!Dialing.call(context, number)) onDial(number)
-                            },
+                            onCall = { call() },
                             // Dialer's own tiles, appended to the shared flow. First Edit before call, right after Copy as
                             // the model's call details footer sets its edit beside copy (hidden with it for an empty
                             // number, its setPhoneNumber; here also for a number that cannot be dialled, as Recents'
@@ -268,6 +349,10 @@ fun NumberScreen(
                                         haptics.firm()
                                         if (!placeVideoCall(context, number)) onDial(number)
                                     })
+                                }
+                                // Call via, after the video call: the account chosen, then the call (onLongClick above).
+                                if (canCallVia) {
+                                    add(PersonActionSpec(AppIcons.Smartphone, "Call via") { onLongClick() })
                                 }
                                 if (canEditBeforeCall(number, hidden)) {
                                     add(PersonActionSpec(AppIcons.Dialpad, "Edit before call") { onDial(number) })
@@ -294,6 +379,7 @@ fun NumberScreen(
                             Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight)))
                             Text("Block numbers starting like this")
                         }
+                        PillMenu(callbackButton, com.yaz.dialer.feature.dialpad.callViaItems(callWithItem, ::onPhoneAccountSelected))
                     }
                 }
 
@@ -350,7 +436,14 @@ fun NumberScreen(
                     ).then(column)) {
                         ZoneSurface(shape = segmentedShapes(i, calls.size), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(top = if (i == 0) 6.dp else 0.dp, bottom = if (i == calls.lastIndex) 6.dp else 0.dp)) {
-                                HistoryRow(call, blockedWhy(context, call, prefixes), onDial = onDial) { undo.delete(listOf(call.id)) }
+                                // A new showing of the row after each Undo (generation, above); with several numbers, the
+                                // call names its number.
+                                androidx.compose.runtime.key(generation) {
+                                    HistoryRow(
+                                        call, blockedWhy(context, call, prefixes), onDial = onDial,
+                                        numberShown = if (person != null) Numbers.format(context, call.number) else null
+                                    ) { undo.delete(listOf(call.id)) }
+                                }
                             }
                         }
                     }
@@ -455,7 +548,13 @@ private fun segmentedShapes(index: Int, count: Int): Shape {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?, onDial: (String) -> Unit, onDelete: () -> Unit) {
+private fun HistoryRow(
+    call: com.yaz.dialer.core.calllog.CallEntry,
+    why: String?,
+    onDial: (String) -> Unit,
+    numberShown: String? = null,
+    onDelete: () -> Unit
+) {
     val context = LocalContext.current
     val menu = rememberPillMenu()
     com.yaz.dialer.ui.component.SwipeRow(
@@ -504,6 +603,10 @@ private fun HistoryRow(call: com.yaz.dialer.core.calllog.CallEntry, why: String?
                         )
                         if (call.duration > 0) {
                             WholeText(durationLabel(call.duration), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        // The number of the call, on a page of a person with several numbers.
+                        if (numberShown != null) {
+                            WholeText(numberShown, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {

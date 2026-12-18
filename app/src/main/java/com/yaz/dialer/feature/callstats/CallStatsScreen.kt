@@ -356,6 +356,23 @@ fun CallStatsScreen(
             val columns = ((inner + gap) / (CARD_MIN_WIDTH + gap)).toInt().coerceIn(1, 4)
             val cell = (inner - gap * (columns - 1)) / columns
             val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            // Each card moves in place when a filter or the sort changes the list, by LazyItemScope's animateItem on the
+            // theme's MotionScheme.expressive() specs, as Recents' cards: the fades on defaultEffectsSpec, the move on
+            // defaultSpatialSpec (Apache-2.0, The Android Open Source Project). A card's key is its number with its
+            // presentation, the same across two reads of the log; a second card of the same key (two hidden numbers)
+            // takes its rank after it. A row of cards is keyed by every card it holds.
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/lazy/LazyItemScope.kt#animateItem
+            // not ported: animateItem (platform: Compose's own modifier, called with the scheme's specs)
+            val motionScheme = MaterialTheme.motionScheme
+            val shownKeys = remember(shown) {
+                val seen = HashMap<String, Int>()
+                shown.map { details ->
+                    val key = "stat/${details.numberPresentation}/${details.number.orEmpty()}"
+                    val rank = (seen[key] ?: 0) + 1
+                    seen[key] = rank
+                    details to if (rank == 1) key else "$key/$rank"
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -422,14 +439,22 @@ fun CallStatsScreen(
                             modifier = Modifier.fillParentMaxHeight(0.7f)
                         )
                     }
-                    columns == 1 -> items(shown, key = { System.identityHashCode(it) }) { details ->
+                    columns == 1 -> items(shownKeys, key = { (_, key) -> key }) { (details, _) ->
                         CallStatsListItem(
                             details, shown.first(), mAdapter.mTotalItem, callTypeFilter, sortByDuration, index,
-                            Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                            Modifier.animateItem(
+                                fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                placementSpec = motionScheme.defaultSpatialSpec(),
+                                fadeOutSpec = motionScheme.defaultEffectsSpec()
+                            ).widthIn(max = 640.dp).fillMaxWidth()
                         ) { mDialog = it }
                     }
-                    else -> items(shown.chunked(columns)) { row ->
-                        CardRow(row, cell, gap, id = { System.identityHashCode(it) }) { details, m ->
+                    else -> items(shownKeys.chunked(columns), key = { row -> row.joinToString("+") { it.second } }) { row ->
+                        CardRow(row, cell, gap, id = { it.second }, modifier = Modifier.animateItem(
+                            fadeInSpec = motionScheme.defaultEffectsSpec(),
+                            placementSpec = motionScheme.defaultSpatialSpec(),
+                            fadeOutSpec = motionScheme.defaultEffectsSpec()
+                        )) { (details, _), m ->
                             CallStatsListItem(details, shown.first(), mAdapter.mTotalItem, callTypeFilter, sortByDuration, index, m) { mDialog = it }
                         }
                     }

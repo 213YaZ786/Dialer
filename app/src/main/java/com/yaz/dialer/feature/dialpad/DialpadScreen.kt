@@ -2947,10 +2947,19 @@ private fun DialpadOptionsMenu(
                 add(PillItem(icon, item.title.toString(), PillMotion.BOUNCE, group = 0) { onMenuItemClick(item) })
             }
             if (callWithItem.isVisible && callWithItem.isEnabled) {
-                callWithItem.subMenu.filter { it.isVisible }.forEach { item ->
-                    add(PillItem(AppIcons.Smartphone, item.title.toString(), PillMotion.BOUNCE, selected = item.isChecked, group = 1) { onMenuItemClick(item) })
-                }
+                addAll(callViaItems(callWithItem, onMenuItemClick))
             }
         }
     )
 }
+
+/**
+ * Call via's accounts as the menu's rows, one per visible item of its submenu, the checked one selected, a click handed
+ * to [onMenuItemClick]: the dialpad's three-dot menu and the number page's Call via tile list the accounts alike.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#DialpadOptionsMenu
+ * not ported: DialpadOptionsMenu's first group, Add 2-sec pause, Add wait and Call with a note (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#DialpadOptionsMenu)
+ */
+internal fun callViaItems(callWithItem: OptionsMenuItem, onMenuItemClick: (OptionsMenuItem) -> Boolean): List<PillItem> =
+    callWithItem.subMenu.filter { it.isVisible }.map { item ->
+        PillItem(AppIcons.Smartphone, item.title.toString(), PillMotion.BOUNCE, selected = item.isChecked, group = 1) { onMenuItemClick(item) }
+    }

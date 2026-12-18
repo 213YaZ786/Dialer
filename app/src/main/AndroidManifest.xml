@@ -116,9 +116,13 @@
              https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/AndroidManifest.xml#MainActivity
              adjustResize in place of the model's adjustNothing: Compose reads the keyboard's insets only
              with adjustResize, and the search fields rise above the keyboard by them.
-             not ported: clearTaskOnLaunch, directBootAware, LaunchTheme and the model's intent filters (requests.md point 89 takes the window mode alone) -->
+             clearTaskOnLaunch as the model's: a start from the launcher's icon shows the tabs (MainActivity's
+             onNewIntent pops the inner pages, the one activity holding them all).
+             Requests.md point 89 took the window mode alone.
+             not ported: directBootAware, LaunchTheme and the model's intent filters (point 89) -->
         <activity
             android:name=".MainActivity"
+            android:clearTaskOnLaunch="true"
             android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
