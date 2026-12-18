@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.yaz.dialer.feature.call.islandSmall
 import com.yaz.dialer.feature.call.tabsIslandRoom
 import androidx.compose.foundation.layout.fillMaxSize
@@ -105,10 +107,11 @@ class RecentsBehaviourTest : ScreenshotBase() {
     }
 
     // firstFrame's frame: the app's theme, look and ground around [body], at [qualifiers].
-    private fun firstFrame(qualifiers: String = PHONE, leftHanded: Boolean = false, body: @Composable () -> Unit) {
+    // [direction] right to left as CallNetworkLineTest's firstFrame provides it.
+    private fun firstFrame(qualifiers: String = PHONE, leftHanded: Boolean = false, direction: LayoutDirection = LayoutDirection.Ltr, body: @Composable () -> Unit) {
         RuntimeEnvironment.setQualifiers(qualifiers)
         compose.activity.setContent {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
+            CompositionLocalProvider(LocalInspectionMode provides true, LocalLayoutDirection provides direction) {
                 DialerTheme(darkTheme = false, dynamicColor = false) {
                     val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true, liquidZones = true)
                     CompositionLocalProvider(
@@ -390,14 +393,14 @@ class RecentsBehaviourTest : ScreenshotBase() {
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/TabsFirstFrameTest.kt#headerBottom
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/TabsFirstFrameTest.kt#firstFrame
     // not ported: firstRowTop, check (TabsFirstFrameTest's own checks)
-    private fun foldEndsOnIsland(qualifiers: String, leftHanded: Boolean) {
+    private fun foldEndsOnIsland(qualifiers: String, leftHanded: Boolean, direction: LayoutDirection = LayoutDirection.Ltr) {
         callGoingOn("Joëlle Martin")
         settings.update { it.copy(welcomeSeen = true, dialpadHintSeen = true, lastTab = TopDestination.RECENTS.ordinal) }
         val log = Calls.log(compose.activity.packageName)
         var foldWidth = 0f
         var foldMiddle = 0f
         compose.mainClock.autoAdvance = false
-        firstFrame(qualifiers, leftHanded) {
+        firstFrame(qualifiers, leftHanded, direction) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val (room, middleX) = tabsIslandRoom(maxWidth, LocalLeftHanded.current)
                 val density = LocalDensity.current
@@ -422,6 +425,20 @@ class RecentsBehaviourTest : ScreenshotBase() {
 
     @Test
     fun foldEndsOnIslandTablet() = foldEndsOnIsland(TABLET, leftHanded = false)
+
+    // Right to left (point 164's leftover): TabFrame mirrors the row, the fold's middle with it. Each a window of its
+    // own, as TabsFirstFrameTest's tests each check one tab.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/TabsFirstFrameTest.kt#recents
+    // not ported: check (in app/src/test/java/com/yaz/dialer/screenshot/RecentsBehaviourTest.kt#foldEndsOnIsland)
+    @Test
+    fun foldEndsOnIslandPhoneRtl() = foldEndsOnIsland(PHONE, leftHanded = false, LayoutDirection.Rtl)
+
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/TabsFirstFrameTest.kt#recents
+    @Test
+    fun foldEndsOnIslandPhoneLeftHandedRtl() = foldEndsOnIsland(PHONE, leftHanded = true, LayoutDirection.Rtl)
+
+    @Test
+    fun foldEndsOnIslandTabletRtl() = foldEndsOnIsland(TABLET, leftHanded = false, LayoutDirection.Rtl)
 
     @Test
     fun titleCentredWithoutCall() {

@@ -850,7 +850,11 @@ fun tabsIslandRoom(window: Dp, leftHanded: Boolean, magnifier: Boolean = true): 
         val titleWidth = islandSmall(room).width.roundToPx()
         val titleX = bar.placeTopAppBar(titleWidth)
         val barLeft = start + (tabs - column) / 2 + com.yaz.dialer.ui.component.PageGutter
-        return room to (barLeft.toPx() + titleX + titleWidth / 2f).toDp()
+        val middle = (barLeft.toPx() + titleX + titleWidth / 2f).toDp()
+        // Right to left, TabFrame and the tabs place every piece relative to the start (placeRelative, the dock's
+        // clearance at the start): the whole row mirrors, so the middle is read from the window's right.
+        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+        return room to (if (rtl) window - middle else middle)
     }
 }
 

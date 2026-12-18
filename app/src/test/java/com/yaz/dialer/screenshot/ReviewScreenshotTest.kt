@@ -823,6 +823,8 @@ class ReviewScreenshotTest : ScreenshotBase() {
         tap: () -> Unit = {}
     ) {
         if (allowed) allowTabs()
+        // A phone's messaging and contacts apps, so the menus list the rows they answer (point 127).
+        standInApps(compose.activity)
         settings.update { it.copy(welcomeSeen = true, dialpadHintSeen = hintSeen, lastTab = tab.ordinal) }
         if (tab == TopDestination.CONTACTS) ContactsStandIn.serve(contacts)
         captureMultiDevice(name, interact = {
@@ -852,15 +854,11 @@ class ReviewScreenshotTest : ScreenshotBase() {
         }).performSemanticsAction(SemanticsActions.OnLongClick)
     }
 
-    // Requests.md point 82: the frequent tile's "Clear frequents" asks first, as ClearFrequentsDialog.onCreateDialog.
+    // Requests.md points 82 and 128: the frequents' heading's Clear asks first, as ClearFrequentsDialog.onCreateDialog.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/contacts/common/dialog/ClearFrequentsDialog.java#onCreateDialog
     @Test
     fun frequentsClear() = tabs("tabs_frequents_clear", TopDestination.FAVORITES) {
-        longPressed("More", clickLabel("Call") and SemanticsMatcher("a count of calls") { node ->
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { Regex("\\d+ calls?").matches(it.text) }
-        }).performSemanticsAction(SemanticsActions.OnLongClick)
-        frames()
-        tapText("Clear frequents")
+        tapText("Clear")
     }
 
     @Test

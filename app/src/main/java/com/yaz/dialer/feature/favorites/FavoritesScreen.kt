@@ -1,7 +1,27 @@
 package com.yaz.dialer.feature.favorites
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.WorkerThread
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.rememberCoroutineScope
+import com.yaz.dialer.ui.component.LocalLeftHanded
+import com.yaz.dialer.ui.component.OneHandedMode
+import com.yaz.dialer.ui.component.rememberPermissionAsk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -115,7 +135,36 @@ fun FavoritesScreen(
         Frequents.of(calls.orEmpty(), people, System.currentTimeMillis(), clearedAt = prefs.frequentsClearedAt)
     }
     val context = LocalContext.current
-    // ClearFrequentsDialog.show, from a frequent tile's menu.
+    val haptics = rememberHaptics()
+    // The model's two launchers: the Contacts permission asked from its empty view, and the number picked for "Add
+    // favorite", its contact then starred (addFavoriteLauncher: RESULT_OK with a uri, starContact, the list read again).
+    // The permission is read in the screen as the Contacts tab reads it, again on each return.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#showContactsPermissionEmptyContentView
+    // not ported: updateSpeedDialItemsOnResume, speedDialLoaderListener (platform: the phone book's flow redraws it), the throwable rethrown (platform: a failed star leaves the list as it is)
+    var hasContactsReadPermissions by remember { mutableStateOf(book.canRead()) }
+    LifecycleResumeEffect(Unit) {
+        hasContactsReadPermissions = book.canRead()
+        onPauseOrDispose { }
+    }
+    val contactPermissionLauncher = rememberPermissionAsk(
+        arrayOf(Manifest.permission.READ_CONTACTS),
+        title = "Contacts are off",
+        message = "Allow Contacts for Dialer in Android's settings",
+        onRefused = { haptics.reject() }
+    ) { hasContactsReadPermissions = book.canRead() }
+    LaunchedEffect(hasContactsReadPermissions) { if (hasContactsReadPermissions) book.refresh() }
+    val scope = rememberCoroutineScope()
+    val addFavoriteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null && data.data != null) {
+            val contactUri = data.data!!
+            scope.launch {
+                withContext(Dispatchers.IO) { starContact(context, contactUri) }
+                book.refresh()
+            }
+        }
+    }
+    // ClearFrequentsDialog.show, from the frequents' heading.
     var showClearFrequents by remember { mutableStateOf(false) }
     if (showClearFrequents) ClearFrequentsDialog(settings, onDismissRequest = { showClearFrequents = false })
 
@@ -157,17 +206,44 @@ fun FavoritesScreen(
     // are back and empty, as LineageOS Dialer's ContactsFragment shows its empty view only in onLoadFinished
     // (Apache-2.0, The Android Open Source Project).
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLoadFinished
+    // Contacts refused comes first, before the empty view, as the model's loadContacts asks
+    // showContactsPermissionEmptyContentView before it loads: the Contacts tab's ask, one line and Allow (point 125).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#showContactsPermissionEmptyContentView
+    // not ported: SpeedDialContactPermissionEmptyViewListener (in app/src/main/java/com/yaz/dialer/ui/component/PermissionHelp.kt#rememberPermissionAsk)
+    if (!hasContactsReadPermissions) {
+        EmptyZone(
+            title = "Contacts not allowed",
+            message = "",
+            icon = AppIcons.Star,
+            actionLabel = "Allow",
+            onAction = contactPermissionLauncher,
+            modifier = Modifier.fillMaxSize().padding(padding)
+        )
+        return
+    }
     if (entries == null || calls == null) {
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { LoadingMark(size = 72.dp) }
         return
     }
     if (favorites.isEmpty() && frequents.isEmpty()) {
-        // Each empty state one line, on the kit's EmptyZone (an empty message draws nothing), as Frontr's views say only
-        // their state (requests.md point 42; Suite U2). No action: a favourite is starred in Contacts.
+        // Each empty state one line and its one action, on the kit's EmptyZone (an empty message draws nothing), as
+        // the model's no contacts view: "Add favorite" picks a number (ACTION_PICK on Phone.CONTENT_URI), its contact
+        // then starred (point 125).
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#maybeShowNoContactsEmptyContentView
+        // not ported: SpeedDialNoContactsEmptyViewListener, emptyContentView (in app/src/main/java/com/yaz/dialer/ui/component/EmptyZone.kt#EmptyZone)
         EmptyZone(
             title = "No favorites yet",
             message = "",
             icon = AppIcons.Star,
+            actionLabel = "Add favorite",
+            onAction = {
+                val intent = Intent(Intent.ACTION_PICK, Phone.CONTENT_URI)
+                try {
+                    addFavoriteLauncher.launch(intent)
+                } catch (e: ActivityNotFoundException) {
+                    Toast.makeText(context, NumberActions.activity_not_available, Toast.LENGTH_SHORT).show()
+                }
+            },
             modifier = Modifier.fillMaxSize().padding(padding)
         )
         return
@@ -205,13 +281,31 @@ fun FavoritesScreen(
             }
             if (shownFrequents.isNotEmpty()) {
                 item(key = "frequent-heading") {
-                    // The heading on the tiles' gutter: it starts where their content starts.
-                    Text(
-                        "Frequently called",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = TILE_PADDING, top = 12.dp)
-                    )
+                    // The heading on the tiles' gutter: it starts where their content starts. Clear frequents once for
+                    // the list, as the model's main menu holds it (menu_clear_frequents), shown only while there are
+                    // frequents (setHasFrequents: showClearFrequents(hasFrequents)): this heading exists only then. A
+                    // quiet Clear at its end, at its start Left-handed as FloatingTop lays its trailing action (point 128).
+                    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#setHasFrequents
+                    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/toolbar/res/menu/main_menu.xml#menu_clear_frequents
+                    // not ported: the toolbar and its overflow menu (platform: the tabs have no overflow menu), menu_call_history, menu_helplines, settings (in app/src/main/java/com/yaz/dialer/feature/main/TabFrame.kt#TabFrame)
+                    val hasFrequents = shownFrequents.isNotEmpty()
+                    val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+                    val clearFrequents: @Composable () -> Unit = {
+                        if (hasFrequents) QuietButton(onClick = { showClearFrequents = true }) { Text("Clear") }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(start = TILE_PADDING, top = 12.dp)
+                    ) {
+                        if (oneHandedMode == OneHandedMode.START) clearFrequents()
+                        Text(
+                            "Frequently called",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (oneHandedMode == OneHandedMode.END) clearFrequents()
+                    }
                 }
                 // Tiles in the same columns as the favourites, smaller: never cut, never off screen.
                 items(shownFrequents.chunked(columns), key = { row -> "frequent/${row.first().number}" }) { row ->
@@ -223,7 +317,6 @@ fun FavoritesScreen(
                             calls = frequent.calls,
                             number = frequent.number,
                             onOpen = { onOpenNumber(frequent.number) },
-                            onClearFrequents = { showClearFrequents = true },
                             modifier = m
                         )
                     }
@@ -236,7 +329,7 @@ fun FavoritesScreen(
 /** Someone called often: a smaller tile of glass; a tap calls, a long press offers the rest (no swipe: it would fight the tabs' pager). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: Int, number: String, onOpen: () -> Unit, onClearFrequents: () -> Unit, modifier: Modifier = Modifier) {
+private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: Int, number: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val dial: DialRequests = koinInject()
@@ -295,6 +388,16 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
     val videoChannel = remember(menu.shown, number) {
         menu.shown && isVideoCallButtonVisible(context, number, false, isVideoShown = false, accountHandle = null, callLogCache = callLogCache)
     }
+    // A row whose intent no app answers is not listed, as PersonActions hides its tiles (point 127): asked when the
+    // menu opens, through NumberActions' intents and isIntentRegistered. Clear frequents is the list's, at its heading.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PersonActions.kt#PersonActions
+    // not ported: PersonActions' tiles, their flow and sizes (in app/src/main/java/com/yaz/dialer/ui/component/PersonActions.kt#PersonActions)
+    val canMessage = remember(menu.shown, number) {
+        menu.shown && NumberActions.isIntentRegistered(context, NumberActions.messageIntent(number))
+    }
+    val canAdd = remember(menu.shown, number, known) {
+        menu.shown && !known && NumberActions.isIntentRegistered(context, NumberActions.addIntent(number))
+    }
     PillMenu(
         menu,
         listOfNotNull(
@@ -303,11 +406,9 @@ private fun FrequentTile(name: String, photo: String?, known: Boolean, calls: In
                 haptics.firm()
                 if (!placeVideoCall(context, number)) dial.open(number)
             } else null,
-            PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, number) },
+            if (canMessage) PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, number) } else null,
             PillItem(AppIcons.Recents, "Calls", PillMotion.BOUNCE) { onOpen() },
-            if (!known) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, number) } else null,
-            // Last and in red as Recents' "Delete from history": ClearFrequentsDialog asks first.
-            PillItem(AppIcons.Delete, "Clear frequents", PillMotion.DROP, danger = true) { onClearFrequents() }
+            if (canAdd) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, number) } else null
         )
     )
     }
@@ -399,6 +500,15 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit, m
             menu.shown && person.numbers.size == 1 &&
                 isVideoCallButtonVisible(context, person.number, false, isVideoShown = false, accountHandle = null, callLogCache = callLogCache)
         }
+        // A row whose intent no app answers is not listed, as PersonActions hides its tiles (point 127).
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PersonActions.kt#PersonActions
+        // not ported: PersonActions' tiles, their flow and sizes (in app/src/main/java/com/yaz/dialer/ui/component/PersonActions.kt#PersonActions)
+        val canMessage = remember(menu.shown, person.number) {
+            menu.shown && NumberActions.isIntentRegistered(context, NumberActions.messageIntent(person.number))
+        }
+        val canOpen = remember(menu.shown, person.id) {
+            menu.shown && NumberActions.isIntentRegistered(context, NumberActions.openIntent(person.id))
+        }
         PillMenu(
             menu,
             listOfNotNull(
@@ -407,10 +517,10 @@ private fun FavoriteTile(person: Person, speedDigit: Int?, onOpen: () -> Unit, m
                     haptics.firm()
                     if (!placeVideoCall(context, person.number)) dial.open(person.number)
                 } else null,
-                PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) },
+                if (canMessage) PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) } else null,
                 PillItem(AppIcons.Recents, "Calls", PillMotion.BOUNCE) { onOpen() },
                 // Favourites are set in Contacts (one job each): the menu opens the person there.
-                PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, person.id) }
+                if (canOpen) PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, person.id) } else null
             )
         )
     }
@@ -442,6 +552,27 @@ private fun ClearFrequentsDialog(settings: SettingsStore, onDismissRequest: () -
         dismissButton = { QuietButton(onClick = onDismissRequest) { Text("Cancel") } },
         refuseObscuredTaps = true
     )
+}
+
+/**
+ * Takes a contact uri from [Phone.CONTENT_URI] and updates [Phone.STARRED] to be true, if it isn't already:
+ * SpeedDialUiItemMutator.starContact and its insertNewContactEntry, on the caller's IO thread; the star written through
+ * the kit's NumberActions.star (Contacts' STARRED of the contact's id). A uri of another provider than Android's
+ * contacts is refused, the picker being any app.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/loader/SpeedDialUiItemMutator.java#starContact
+ * not ported: dialerFutureSerializer, backgroundExecutor (platform: a coroutine on Dispatchers.IO instead), getSpeedDialEntryDao().insert and loadSpeedDialUiItemsInternal (platform: no speed dial database, the phone book's list), SpeedDialUiItem.fromCursor (platform: only two columns read)
+ */
+@WorkerThread
+private fun starContact(context: Context, contactUri: Uri) {
+    if (contactUri.authority != ContactsContract.AUTHORITY) return
+    runCatching {
+        context.contentResolver.query(contactUri, arrayOf(Phone.CONTACT_ID, Phone.STARRED), null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use
+            val contactId = cursor.getLong(0)
+            // Star the contact if it isn't starred already.
+            if (cursor.getInt(1) == 0) NumberActions.star(context, contactId, true)
+        }
+    }
 }
 
 /** A tile's room at its sides, where its content and the heading over the tiles start. */

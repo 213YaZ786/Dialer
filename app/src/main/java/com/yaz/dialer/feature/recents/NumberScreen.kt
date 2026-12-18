@@ -53,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import com.yaz.dialer.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -400,8 +402,8 @@ fun NumberScreen(
     if (confirmDelete) {
         ZoneAlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete these calls?") },
-            text = { Text("The ${calls.size} calls with ${contact?.name ?: shown} leave the call history.") },
+            // A title alone, its count in the plural's own form (point 126).
+            title = { Text(pluralStringResource(R.plurals.delete_calls_confirmation_dialog_title, calls.size, calls.size)) },
             confirmButton = {
                 BoldButton(filled = true, onClick = {
                     confirmDelete = false

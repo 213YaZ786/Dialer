@@ -4,12 +4,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import android.Manifest
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
-import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -173,10 +170,16 @@ fun ContactsScreen(
             // onLoadFinished (Apache-2.0, The Android Open Source Project).
             // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-22.2/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLoadFinished
             entries == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { LoadingMark(size = 72.dp) }
+            // Empty, the model's action under its line: "Create new contact" opens the system's new contact screen
+            // through DialerUtils' door, a toast when no contacts app takes it (onEmptyViewActionButtonClicked, point 125).
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/ContactsFragment.java#onLoadFinished
+            // not ported: onLoadFinished's else branch (the list below), fastScroller.setup (in app/src/main/java/com/yaz/dialer/feature/contacts/ContactsScreen.kt#ContactsScreen)
             people.isEmpty() -> EmptyZone(
                 title = "No contacts yet",
                 message = "",
                 icon = AppIcons.Person,
+                actionLabel = "Create new contact",
+                onAction = { NumberActions.startActivityWithErrorToast(context, getNewContactIntent(), ADD_CONTACT_NOT_AVAILABLE) },
                 modifier = Modifier.fillMaxSize().padding(padding)
             )
             // A typed search that finds no one, once the cursor is back.
@@ -561,6 +564,19 @@ internal fun PersonLine(contactViewHolder: ContactViewHolder, person: Person, sh
                 menu.shown && person.numbers.size == 1 &&
                     isVideoCallButtonVisible(context, person.number, false, isVideoShown = false, accountHandle = null, callLogCache = callLogCache)
             }
+            // A row whose intent no app answers is not listed, as PersonActions hides its tiles (point 127): asked when
+            // the menu opens, through NumberActions' intents and isIntentRegistered.
+            // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PersonActions.kt#PersonActions
+            // not ported: PersonActions' tiles, their flow and sizes (in app/src/main/java/com/yaz/dialer/ui/component/PersonActions.kt#PersonActions)
+            val canMessage = remember(menu.shown, person.number) {
+                menu.shown && NumberActions.isIntentRegistered(context, NumberActions.messageIntent(person.number))
+            }
+            val canContact = remember(menu.shown, person.number, saved, person.id) {
+                menu.shown && NumberActions.isIntentRegistered(
+                    context,
+                    if (saved) NumberActions.openIntent(person.id) else NumberActions.addIntent(person.number)
+                )
+            }
             PillMenu(
                 menu,
                 listOfNotNull(
@@ -569,9 +585,9 @@ internal fun PersonLine(contactViewHolder: ContactViewHolder, person: Person, sh
                         haptics.firm()
                         if (!placeVideoCall(context, person.number)) dial.open(person.number)
                     } else null,
-                    PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) },
-                    if (!saved) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, person.number) } else null,
-                    if (saved) PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, person.id) } else null
+                    if (canMessage) PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, person.number) } else null,
+                    if (!saved && canContact) PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, person.number) } else null,
+                    if (saved && canContact) PillItem(AppIcons.Person, "Open in Contacts", PillMotion.BOUNCE) { NumberActions.openContact(context, person.id) } else null
                 )
             )
         }
@@ -593,7 +609,7 @@ private fun AddContactViewHolder(top: Dp) {
     val haptics = rememberHaptics()
     fun onClick() {
         haptics.tick()
-        startActivityWithErrorToast(context, getNewContactIntent(), "No contacts app available")
+        NumberActions.startActivityWithErrorToast(context, getNewContactIntent(), ADD_CONTACT_NOT_AVAILABLE)
     }
     val shape = segmentedShape(0, 1)
     Row(
@@ -630,19 +646,8 @@ private fun AddContactViewHolder(top: Dp) {
 private fun getNewContactIntent(): Intent =
     Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-/**
- * Attempts to start an activity and displays a toast with a provided error message if the activity is not found,
- * instead of throwing an exception. DialerUtils' (Apache-2.0, The Android Open Source Project):
- * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/util/DialerUtils.java#L64-L111
- * not ported: TouchPointManager, shouldWarnForOutgoingWps, placeCallOrMakeToast (its ACTION_CALL branch: a new contact's intent never calls)
- */
-private fun startActivityWithErrorToast(context: Context, intent: Intent, msg: String) {
-    try {
-        context.startActivity(intent)
-    } catch (e: ActivityNotFoundException) {
-        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-    }
-}
+/** The model's add_contact_not_available, the toast when no contacts app takes the new contact. */
+private const val ADD_CONTACT_NOT_AVAILABLE = "No contacts app available"
 
 /**
  * A contact with several numbers: the one to call, chosen on a pane of glass. Each option as DisambigDialog's

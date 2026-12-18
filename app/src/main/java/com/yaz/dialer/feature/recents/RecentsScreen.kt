@@ -1031,13 +1031,27 @@ private fun CallLine(
                 callLogCache
             )
         }
+        // A row whose intent no app answers is not listed, as PersonActions hides its tiles (point 127): asked when the
+        // menu opens, through NumberActions' intents and isIntentRegistered.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PersonActions.kt#PersonActions
+        // not ported: PersonActions' tiles, their flow and sizes (in app/src/main/java/com/yaz/dialer/ui/component/PersonActions.kt#PersonActions)
+        val canMessage = remember(menu.shown, call.id) {
+            menu.shown && !call.hidden && NumberActions.isIntentRegistered(context, NumberActions.messageIntent(call.number))
+        }
+        val canContact = remember(menu.shown, call.id, contact?.contactId) {
+            menu.shown && !call.hidden && NumberActions.isIntentRegistered(
+                context,
+                if (contact == null) NumberActions.addIntent(call.number) else NumberActions.openIntent(contact.contactId)
+            )
+        }
         PillMenu(
             menu,
             buildList {
                 if (isSales) {
                     // A number in a sales range that is not one: it rings from now on (saved in Settings, not in Android's blocked list).
+                    // Settings' icon for the same list of allowed numbers (point 127).
                     add(
-                        PillItem(AppIcons.Call, if (allowedNow) "Sales call again" else "Not a sales call", PillMotion.BOUNCE) {
+                        PillItem(AppIcons.CheckCircle, if (allowedNow) "Sales call again" else "Not a sales call", PillMotion.BOUNCE) {
                             haptics.firm()
                             onNotSales(call.number, !allowedNow)
                         }
@@ -1074,7 +1088,9 @@ private fun CallLine(
                             )
                         })
                     }
-                    add(PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, call.number) })
+                    if (canMessage) {
+                        add(PillItem(AppIcons.Message, "Send a message", PillMotion.WIGGLE) { NumberActions.message(context, call.number) })
+                    }
                     add(PillItem(AppIcons.Copy, "Copy number", PillMotion.BOUNCE) { NumberActions.copy(context, call.number) })
                     // Edit number before call, right after Copy as the model's context menu adds it, for a number that
                     // can be dialled (canEditBeforeCall, below): onMenuItemClick's ACTION_DIAL with the number becomes
@@ -1085,7 +1101,9 @@ private fun CallLine(
                     if (canEditBeforeCall(call.number, call.hidden)) {
                         add(PillItem(AppIcons.Dialpad, "Edit before call", PillMotion.BOUNCE) { dial.open(call.number) })
                     }
-                    if (contact == null) {
+                    if (!canContact) {
+                        // No contacts app takes the number: neither item.
+                    } else if (contact == null) {
                         add(PillItem(AppIcons.PersonAdd, "Add to contacts", PillMotion.BOUNCE) { NumberActions.addContact(context, call.number) })
                     } else if (contact.contactId > 0) {
                         // A saved person opens in Contacts (one job each), Favorites' item as it is; a private person

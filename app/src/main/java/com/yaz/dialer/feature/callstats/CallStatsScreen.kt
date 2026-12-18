@@ -140,16 +140,17 @@ import com.yaz.dialer.feature.recents.CardRow
 import com.yaz.dialer.feature.recents.kindIcon
 import com.yaz.dialer.feature.recents.kindTint
 import com.yaz.dialer.ui.component.ContactAvatar
-import com.yaz.dialer.ui.component.DropdownMenuGroup
 import com.yaz.dialer.ui.component.EmptyZone
 import com.yaz.dialer.ui.component.FloatingFrame
 import com.yaz.dialer.ui.component.FloatingTop
-import com.yaz.dialer.ui.component.GlassMenu
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.ui.component.MenuPill
 import com.yaz.dialer.ui.component.PageGutter
+import com.yaz.dialer.ui.component.PillItem
+import com.yaz.dialer.ui.component.PillMenu
+import com.yaz.dialer.ui.component.PillMotion
 import com.yaz.dialer.ui.component.QuietButton
-import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
+import com.yaz.dialer.ui.component.rememberPillMenu
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneAlertDialog
 import com.yaz.dialer.ui.component.ZoneSurface
@@ -445,7 +446,8 @@ fun CallStatsScreen(
  * The three pills of the head, as Recents' filters: the type (with the SIM when there are several, FilterSpinnerHelper's
  * two spinners in one menu), the sort (the options menu's sort_by_duration and sort_by_count) and the period
  * (DoubleDatePickerDialog's quick selection, with All time for reset_date_filter). Each pill names its choice and is in
- * the accent while it is not the default.
+ * the accent while it is not the default. The pill lifted to the middle over the blurred page, the choices as rows with
+ * the chosen one checked, a row acting in its tap (PillMenu closes itself before the action).
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#Filters
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -461,8 +463,17 @@ private fun Filters(
     onSortChanged: (Boolean) -> Unit,
     initialMenu: Int?
 ) {
-    val haptics = rememberHaptics()
-    var open by remember { mutableStateOf(initialMenu) }
+    val typeMenu = rememberPillMenu()
+    val sortMenu = rememberPillMenu()
+    val periodMenu = rememberPillMenu()
+    // A menu asked open from the start (a picture of it) opens once, without the press's haptic.
+    LaunchedEffect(initialMenu) {
+        when (initialMenu) {
+            0 -> typeMenu.open(haptic = false)
+            1 -> sortMenu.open(haptic = false)
+            2 -> periodMenu.open(haptic = false)
+        }
+    }
     val types = listOf(
         CALL_TYPE_ALL to stringResource(R.string.call_stats_all),
         Calls.INCOMING_TYPE to stringResource(R.string.call_stats_incoming),
@@ -482,111 +493,76 @@ private fun Filters(
         itemVerticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
     ) {
-        Box {
+        // Each pill opens the kit's PillMenu as Recents' More pill does (rememberPillMenu, its tracker on the pill's box,
+        // menu.open(), PillMenu inside that box; point 124); the rows are the fragment's filter, sort and date choices.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PillMenu.kt#PillMenu
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#Filters
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/callstats/CallStatsFragment.java#onFilterChanged
+        // not ported: PillMenu (the kit's, called as it is), the BESIDE placement (platform: a home screen's own placement), columns (platform: kept only for older callers)
+        // not ported: Filters (in app/src/main/java/com/yaz/dialer/feature/callstats/CallStatsScreen.kt#Filters)
+        // not ported: onFilterChanged (in app/src/main/java/com/yaz/dialer/feature/callstats/CallStatsScreen.kt#CallStatsScreen)
+        Box(Modifier.then(typeMenu.tracker)) {
             MenuPill(
                 icon = kindOf(callTypeFilter)?.let(::kindIcon) ?: AppIcons.Call,
                 label = if (callTypeFilter == CALL_TYPE_ALL && accountLabel != null) accountLabel
                 else types.first { it.first == callTypeFilter }.second,
-                expanded = open == 0,
-                onClick = {
-                    haptics.tick()
-                    open = 0
-                },
+                expanded = typeMenu.shown,
+                onClick = { typeMenu.open() },
                 accent = callTypeFilter != CALL_TYPE_ALL || accountFilter != null,
                 trailingIcon = AppIcons.ExpandMore
             )
-            GlassMenu(expanded = open == 0, onDismissRequest = { open = null }) {
-                val count = if (shownAccounts.isEmpty()) 1 else 2
-                DropdownMenuGroup(index = 0, count = count) {
+            // The types one group, the SIMs a second when there are several.
+            PillMenu(
+                typeMenu,
+                buildList {
                     types.forEach { (type, label) ->
-                        SelectableDropdownMenuItem(
-                            selected = callTypeFilter == type,
-                            onClick = {
-                                open = null
-                                onFilterChanged(if (type == CALL_TYPE_ALL) null else accountFilter, type)
-                            },
-                            text = label
-                        )
+                        add(PillItem(kindOf(type)?.let(::kindIcon) ?: AppIcons.Call, label, PillMotion.BOUNCE, selected = callTypeFilter == type, group = 0) {
+                            onFilterChanged(if (type == CALL_TYPE_ALL) null else accountFilter, type)
+                        })
+                    }
+                    shownAccounts.forEach { (account, label) ->
+                        add(PillItem(AppIcons.Smartphone, label, PillMotion.BOUNCE, selected = accountFilter == account, group = 1) {
+                            onFilterChanged(if (accountFilter == account) null else account, callTypeFilter)
+                        })
                     }
                 }
-                if (shownAccounts.isNotEmpty()) {
-                    DropdownMenuGroup(index = 1, count = count) {
-                        shownAccounts.forEach { (account, label) ->
-                            SelectableDropdownMenuItem(
-                                selected = accountFilter == account,
-                                onClick = {
-                                    open = null
-                                    onFilterChanged(if (accountFilter == account) null else account, callTypeFilter)
-                                },
-                                text = label
-                            )
-                        }
-                    }
-                }
-            }
+            )
         }
-        Box {
+        Box(Modifier.then(sortMenu.tracker)) {
             MenuPill(
                 icon = Sort,
                 label = sorts.first { it.first == sortByDuration }.second,
-                expanded = open == 1,
-                onClick = {
-                    haptics.tick()
-                    open = 1
-                },
+                expanded = sortMenu.shown,
+                onClick = { sortMenu.open() },
                 trailingIcon = AppIcons.ExpandMore
             )
-            GlassMenu(expanded = open == 1, onDismissRequest = { open = null }) {
-                DropdownMenuGroup(index = 0, count = 1) {
-                    sorts.forEach { (byDuration, label) ->
-                        SelectableDropdownMenuItem(
-                            selected = sortByDuration == byDuration,
-                            onClick = {
-                                open = null
-                                onSortChanged(byDuration)
-                            },
-                            text = label
-                        )
+            PillMenu(
+                sortMenu,
+                sorts.map { (byDuration, label) ->
+                    PillItem(Sort, label, PillMotion.BOUNCE, selected = sortByDuration == byDuration, group = 0) {
+                        onSortChanged(byDuration)
                     }
                 }
-            }
+            )
         }
-        Box {
+        Box(Modifier.then(periodMenu.tracker)) {
             MenuPill(
                 icon = CalendarMonth,
                 label = periods.first { it.first == period }.second,
-                expanded = open == 2,
-                onClick = {
-                    haptics.tick()
-                    open = 2
-                },
+                expanded = periodMenu.shown,
+                onClick = { periodMenu.open() },
                 accent = period != ALL_TIME,
                 trailingIcon = AppIcons.ExpandMore
             )
-            GlassMenu(expanded = open == 2, onDismissRequest = { open = null }) {
-                DropdownMenuGroup(index = 0, count = 2) {
-                    SelectableDropdownMenuItem(
-                        selected = period == ALL_TIME,
-                        onClick = {
-                            open = null
-                            onDateSet(ALL_TIME)
-                        },
-                        text = periods.first().second
-                    )
-                }
-                DropdownMenuGroup(index = 1, count = 2) {
-                    periods.drop(1).forEach { (pos, label) ->
-                        SelectableDropdownMenuItem(
-                            selected = period == pos,
-                            onClick = {
-                                open = null
-                                onDateSet(pos)
-                            },
-                            text = label
-                        )
+            // All time one group, the quick selections a second.
+            PillMenu(
+                periodMenu,
+                periods.mapIndexed { i, (pos, label) ->
+                    PillItem(CalendarMonth, label, PillMotion.BOUNCE, selected = period == pos, group = if (i == 0) 0 else 1) {
+                        onDateSet(pos)
                     }
                 }
-            }
+            )
         }
     }
 }

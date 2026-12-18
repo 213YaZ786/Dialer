@@ -303,6 +303,8 @@ class TabsScreenshotTest : ScreenshotBase() {
     // the pager composes every tab, so the card is Recents' first incoming call (Favorites' tiles say no kind).
     @Test
     fun recentsMenu() = tabs("tabs_recents_menu", TopDestination.RECENTS, log, Calls.people, window = true, interact = {
+        // A phone's messaging and contacts apps, so the menu lists the rows they answer (point 127).
+        standInApps(compose.activity)
         compose.onAllNodes(SemanticsMatcher("a card's long press") {
             it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "More"
         } and hasText("Incoming", substring = true))[0].performSemanticsAction(SemanticsActions.OnLongClick)

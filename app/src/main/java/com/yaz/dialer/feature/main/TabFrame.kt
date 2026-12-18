@@ -298,7 +298,7 @@ fun TabFrame(
  * not ported: ScaffoldLayout (kept under another name: TabFrameLayout below is its port, with FloatingFrame's glass)
  * not ported: FloatingFrame (the kit keeps it for every other page; this is its port for the tabs, its own fix reported to Modules)
  * not ported: snackbar, fab, FabPlacement, FabSpacing, bottomBar, contentWindowInsets (ScaffoldLayout's; the dock and the dialpad button float over the tabs in MainTabs, the header holds the status bar itself)
- * not ported: largeTitle, rememberTitleCollapse, HeaderPadding, LargeTitleBlock, reverseLayout, softEdge (FloatingFrame's; the tabs have no large title, none is laid out from the bottom, every tab fades under its header)
+ * not ported: largeTitle, rememberTitleCollapse, HeaderPadding, LargeTitleBlock (platform: the tabs have no large title), reverseLayout (platform: no tab is laid out from the bottom), softEdge (platform: every tab fades under its header)
  * The [overlay] as FloatingFrame lays its own (point 122): subcomposed last, in a box of the frame's size, the recorded
  * backdrop and the header's drag provided, placed over the header and the content; here it is given the content's
  * padding, whose bottom follows the keyboard and what floats at the tabs' bottom.

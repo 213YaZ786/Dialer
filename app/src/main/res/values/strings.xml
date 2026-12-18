@@ -67,6 +67,13 @@
         <item quantity="one">Voicemail</item>
         <item quantity="other"><xliff:g id="count" xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">%1$d</xliff:g> Voicemails</item>
     </plurals>
+    <!-- The number page's delete dialog, a title alone, as LineageOS Dialer's own delete dialog (Apache-2.0, The Android
+         Open Source Project), the call in place of the voicemail.
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/values/strings.xml#delete_voicemails_confirmation_dialog_title -->
+    <plurals name="delete_calls_confirmation_dialog_title">
+        <item quantity="one">Delete this call?</item>
+        <item quantity="other">Delete these <xliff:g id="count" xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">%1$d</xliff:g> calls?</item>
+    </plurals>
     <string name="notification_voicemail_text_format">Dial <xliff:g id="voicemail_number" xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">%s</xliff:g></string>
     <string name="notification_voicemail_no_vm_number">Voicemail number unknown</string>
     <string name="notification_channel_voicemail">Voicemails</string>
