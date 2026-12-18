@@ -42,7 +42,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import com.yaz.dialer.ui.theme.customColors
+import com.yaz.dialer.ui.component.LABEL_CONTRAST
 import com.yaz.dialer.ui.component.ReadableMinSize
+import com.yaz.dialer.ui.component.readableOver
+import com.yaz.dialer.ui.component.washedGround
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.glass.GlassLook
 import com.yaz.dialer.ui.glass.LocalGlass
@@ -166,13 +169,22 @@ fun SosButton(onCall: (String) -> Unit, modifier: Modifier = Modifier) {
             .padding(contentPadding)
     ) {
         val style = MaterialTheme.typography.labelLarge
+        val scheme = MaterialTheme.colorScheme
+        val heldGround = if (pane != null) {
+            washedGround(pane.ground, pane.floatTint, hangUp.accent.copy(alpha = 0.7f))
+        } else {
+            washedGround(scheme.background, hangUp.accent.copy(alpha = 0.7f))
+        }
+        val heldInk = readableOver(heldGround, hangUp.onAccent, scheme.onSurface, LABEL_CONTRAST, scheme.inverseSurface)
         labels.forEach { candidate ->
             Text(
                 candidate,
                 style = style,
                 // At rest its word in the error role, held the hang up's onAccent, as SosButton drew it.
                 // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/dialpad/Sos.kt#SosButton
-                color = if (holding) hangUp.onAccent else MaterialTheme.colorScheme.error,
+                // Held, by its ratio against the red at 0.7 over the pill's tint and the ground (ZoneSurface.kt's
+                // readableOver, point 169), the scheme's inverseSurface weighed when neither pair colour reaches it.
+                color = if (holding) heldInk else MaterialTheme.colorScheme.error,
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize),
                 modifier = if (candidate == label) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }

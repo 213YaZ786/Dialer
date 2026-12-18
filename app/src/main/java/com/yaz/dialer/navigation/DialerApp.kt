@@ -102,6 +102,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.yaz.dialer.BuildConfig
 import com.yaz.dialer.ui.component.OneHandedMode
+import com.yaz.dialer.ui.component.SIGN_CONTRAST
+import com.yaz.dialer.ui.component.readableOver
+import com.yaz.dialer.ui.component.washedGround
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.feature.contacts.ContactsScreen
 import com.yaz.dialer.feature.favorites.FavoritesScreen
@@ -186,6 +189,8 @@ fun DialerApp(clearTaskOnLaunch: Int = 0) {
     Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) { _ ->
         DialerNavHost(navController)
     }
+    // Above every route: wherever the emergency call was placed from.
+    NoCallScreenNotice()
 }
 
 @Composable
@@ -548,6 +553,8 @@ internal fun MainTabs(
     if (!showWelcome && !BuildConfig.DEBUG) {
         UpdatePrompt(settings.updates, BuildConfig.VERSION_NAME, busy = { callStore.state.value.calls.isNotEmpty() })
     }
+    // Android's own Phone app turned off: asked once, never over the first launch page.
+    CallScreenAsk(missing = com.yaz.dialer.feature.main.rememberSetup().callScreenMissing, enabled = !showWelcome)
 
     // The post call prompt's number while it shows (ShowPostCallPrompt, promptUserToSendMessage below). An Undo bar up
     // in Recents wins: the prompt is dropped and PostCall cleared.
@@ -958,7 +965,14 @@ internal fun DialpadButtonFace(base: Modifier, input: Modifier) {
         }
             .then(input)
     ) {
-        Icon(AppIcons.Dialpad, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        // On the glass the sign reads against the accent wash over the ground, not its container (point 169).
+        val scheme = MaterialTheme.colorScheme
+        val sign = if (look != null && backdrop != null) {
+            readableOver(washedGround(look.ground, look.accentTint), scheme.onPrimaryContainer, scheme.onSurface, SIGN_CONTRAST)
+        } else {
+            scheme.onPrimaryContainer
+        }
+        Icon(AppIcons.Dialpad, contentDescription = null, tint = sign)
     }
 }
 
@@ -1246,4 +1260,72 @@ private fun BoxScope.promptUserToSendMessage(number: String?, bottom: Dp, onDism
     val onClickListener = number?.let { { com.yaz.dialer.core.dial.NumberActions.message(activity, it); onDismissed() } }
     // ExtraLarge: a capsule on one row, its corners clear of the words on two (the 200 % font).
     UndoPane(offer = onClickListener?.let { UndoOffer(message, actionText, it) }, bottom = bottom, shape = ShapeDefaults.ExtraLarge)
+}
+
+/**
+ * Once over the tabs while Android's own Phone app is turned off ([missing], read again on each resume by
+ * rememberSetup): an emergency call would show no screen. Turn on opens that app's page in Android's settings and
+ * closes the dialog for this opening; Not now is remembered for good in the guide's preferences (SETUP's "asked_"
+ * keys). The dialog of PermissionHelp's ask: a title, one line, Turn on and Not now.
+ * https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/ui/component/PermissionHelp.kt#rememberPermissionAsk
+ * not ported: rememberLauncherForActivityResult, askedAt, AUTOMATED_RESULT_THRESHOLD_MILLIS, shouldShowRequestPermissionRationale (platform: no permission is asked here)
+ */
+@Composable
+private fun CallScreenAsk(missing: Boolean, enabled: Boolean) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(com.yaz.dialer.feature.main.SETUP, android.content.Context.MODE_PRIVATE) }
+    var asked by remember { mutableStateOf(prefs.getBoolean(com.yaz.dialer.feature.main.ASKED_CALL_SCREEN, false)) }
+    var blocked by rememberSaveable { mutableStateOf(true) }
+    if (enabled && missing && !asked && blocked) {
+        val haptics = rememberHaptics()
+        com.yaz.dialer.ui.component.ZoneAlertDialog(
+            onDismissRequest = { blocked = false },
+            title = { Text("An emergency call would show no screen") },
+            text = { Text("Android shows it in its own Phone app, which is turned off.") },
+            confirmButton = {
+                com.yaz.dialer.ui.component.BoldButton(filled = true, onClick = {
+                    haptics.tick()
+                    blocked = false
+                    com.yaz.dialer.core.call.SystemCallScreen.openSettings(context)
+                }) { Text("Turn on") }
+            },
+            dismissButton = {
+                com.yaz.dialer.ui.component.QuietButton(onClick = {
+                    blocked = false
+                    asked = true
+                    prefs.edit().putBoolean(com.yaz.dialer.feature.main.ASKED_CALL_SCREEN, true).apply()
+                }) { Text("Not now") }
+            }
+        )
+    }
+}
+
+/**
+ * Over every route, after an emergency call placed while Android's own Phone app is turned off (SystemCallScreen's
+ * notice, memory only): that call has no screen. Turn on opens the app's page in Android's settings; both buttons
+ * clear the notice. The dialog of PermissionHelp's ask: a title, one line, two buttons.
+ * https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/ui/component/PermissionHelp.kt#rememberPermissionAsk
+ */
+@Composable
+private fun NoCallScreenNotice() {
+    val context = LocalContext.current
+    val notice by com.yaz.dialer.core.call.SystemCallScreen.notice.collectAsState()
+    if (notice) {
+        val haptics = rememberHaptics()
+        com.yaz.dialer.ui.component.ZoneAlertDialog(
+            onDismissRequest = { com.yaz.dialer.core.call.SystemCallScreen.clearNotice() },
+            title = { Text("No call screen") },
+            text = { Text("Android shows an emergency call in its own Phone app, which is turned off.") },
+            confirmButton = {
+                com.yaz.dialer.ui.component.BoldButton(filled = true, onClick = {
+                    haptics.tick()
+                    com.yaz.dialer.core.call.SystemCallScreen.clearNotice()
+                    com.yaz.dialer.core.call.SystemCallScreen.openSettings(context)
+                }) { Text("Turn on") }
+            },
+            dismissButton = {
+                com.yaz.dialer.ui.component.QuietButton(onClick = { com.yaz.dialer.core.call.SystemCallScreen.clearNotice() }) { Text("Close") }
+            }
+        )
+    }
 }

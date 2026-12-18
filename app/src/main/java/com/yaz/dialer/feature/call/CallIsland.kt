@@ -121,7 +121,7 @@ val IslandCorner = 30.dp
  * and Answer; taken, it folds into the time and the voice's waves; a tap
  * goes back to the call screen, a long press opens mute, speaker and hang
  * up; it closes back into the camera when the call ends ([leaving]). Each
- * change of shape pops; each button swells and lets a wave of its colour
+ * change of shape moves on the theme's springs; each button lets a wave of its colour
  * run through the glass, as on the call screen.
  *
  * [room] is the width it may take; [blurred] says Android blurs what lies
@@ -232,9 +232,9 @@ fun CallIsland(
             }
         }
     }
-    // It drops out of the top and pops: a little past its height, then
-    // back with a bounce, the glass clearing in meanwhile. Only the height
-    // overshoots, the one size a window follows without a jolt. Over other
+    // It drops out of the top to its height on the scheme's default spatial
+    // spring, whose own damping is its only bounce (no height of ours past
+    // the target: requests.md point 172), the glass clearing in meanwhile. Over other
     // apps the glass frosts while the island changes width ([frost]), as
     // Android's blur covers the whole window and not the island alone.
     // Inside the app it is born a drop, a third of its width, and stretches into the pill.
@@ -244,9 +244,11 @@ fun CallIsland(
     val shown = remember { Animatable(0f) }
     val frost = remember { Animatable(0f) }
     val motion = motionScheme.defaultSpatialSpec<Float>()
+    // A move of the island's size: MotionScheme.expressive's defaultSpatialSpec, read from the theme.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    // not ported: expressive (the theme's MotionScheme.expressive(), in app/src/main/java/com/yaz/dialer/ui/theme/Theme.kt#DialerTheme)
     suspend fun pop(to: Float) {
-        height.animateTo(to + 9f, motionScheme.fastSpatialSpec())
-        height.animateTo(to, motionScheme.fastSpatialSpec())
+        height.animateTo(to, motionScheme.defaultSpatialSpec())
     }
     LaunchedEffect(target, leaving, active) {
         when {
@@ -646,8 +648,8 @@ private fun Round(
     modifier: Modifier = Modifier.size(size),
     onClick: (at: Offset) -> Unit
 ) {
-    // Its colour on the expressive scheme's default effects spec, its swell a pop on the fast spatial spring, its icon's
-    // cross fade on the effects spec.
+    // Its colour on the expressive scheme's default effects spec, its icon's cross fade on the effects spec; no swell of
+    // its own past its size (requests.md point 172): the colour and the wave answer the tap.
     val motionScheme = MaterialTheme.motionScheme
     val fill by androidx.compose.animation.animateColorAsState(
         roles?.accent ?: if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
@@ -659,24 +661,14 @@ private fun Round(
         on -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onSurface
     }
-    // Tapped, it swells and springs back, letting its wave go from its centre.
-    val swell = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope()
+    // Tapped, it lets its wave go from its centre.
     var center by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier
             .onGloballyPositioned { center = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f) }
-            .graphicsLayer {
-                scaleX = swell.value
-                scaleY = swell.value
-            }
             .clip(CircleShape)
             .background(fill)
             .clickable(onClickLabel = label) {
-                scope.launch {
-                    swell.animateTo(1.07f, motionScheme.fastSpatialSpec())
-                    swell.animateTo(1f, motionScheme.fastSpatialSpec())
-                }
                 onClick(center)
             },
         contentAlignment = Alignment.Center

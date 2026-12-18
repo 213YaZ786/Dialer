@@ -1,0 +1,10 @@
+New
+A quieter ground: one wash of colour from the top.
+A warning when Android's own Phone app is off: an emergency call would show no screen.
+After an emergency call, no call is blocked for two days.
+
+Fixes
+Night: buttons and text readable on every colour style.
+A menu opened by a tap stays under its button.
+No animation around the speaker, a still end of call.
+Lists fade where a pane cuts them.

@@ -24,7 +24,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -51,6 +51,7 @@ import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
@@ -152,16 +153,31 @@ class ListsBehaviourTest : ScreenshotBase() {
         )
     }
 
-    // The pill opens the kit's PillMenu (a dialog over the blurred page, not GlassMenu's popup); a row's tap acts and
-    // the menu leaves.
+    // The pill opens the kit's GlassMenu under it (a popup, the pill never moving, point 168); Back closes it, a row's
+    // tap acts and the menu leaves.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallMotionBehaviourTest.kt#aClosedMenuStaysUntilItsTransitionEnds
+    // not ported: aClosedMenuStaysUntilItsTransitionEnds (the call's More menu; its frames are the clock's here)
     private fun pillMenu(pill: String, row: String) {
         callStats()
+        val before = compose.onAllNodes(hasText(pill)).onFirst().fetchSemanticsNode().boundsInWindow
         compose.onAllNodes(hasText(pill)).onFirst().performClick()
         compose.waitForIdle()
-        compose.onAllNodes(isDialog()).assertCountEquals(1)
-        compose.onNode(hasText(row) and hasAnyAncestor(isDialog())).performClick()
+        compose.onAllNodes(isPopup()).assertCountEquals(1)
+        val after = compose.onAllNodes(hasText(pill)).onFirst().fetchSemanticsNode().boundsInWindow
+        assertEquals("the pill moved", before, after)
+        val shown = compose.onAllNodes(hasText(row) and hasAnyAncestor(isPopup())).onFirst().fetchSemanticsNode().boundsInWindow
+        assertTrue("the row at $shown is not under the pill at $after", shown.top >= after.bottom)
+        val close = SemanticsMatcher("closes the menu") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Close" }
+        compose.onAllNodes(close).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
-        compose.onAllNodes(isDialog()).assertCountEquals(0)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onAllNodes(isPopup()).assertCountEquals(0)
+        compose.onAllNodes(hasText(pill)).onFirst().performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText(row) and hasAnyAncestor(isPopup())).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onAllNodes(isPopup()).assertCountEquals(0)
     }
 
     @Test

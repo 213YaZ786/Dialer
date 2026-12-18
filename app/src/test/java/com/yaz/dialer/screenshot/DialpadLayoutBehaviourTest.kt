@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -321,5 +322,40 @@ class DialpadLayoutBehaviourTest : ScreenshotBase() {
         compose.onAllNodesWithText("Hold the dialpad button to move it").assertCountEquals(1)
         compose.onAllNodesWithText("The dialpad button moves").assertCountEquals(0)
         compose.onAllNodesWithText("Hold it, then slide it").assertCountEquals(0)
+    }
+
+    // ---- Point 170: a list cut by a zone fades at that edge, bottom as well as top.
+
+    // The ink of one pixel row of [bitmap]: the spread of its luminance across the row (a row of ground has none).
+    private fun ink(bitmap: android.graphics.Bitmap, y: Int): Double {
+        val lum = (0 until bitmap.width).map { x ->
+            val c = bitmap.getPixel(x, y)
+            0.299 * ((c shr 16) and 0xff) + 0.587 * ((c shr 8) and 0xff) + 0.114 * (c and 0xff)
+        }
+        val mean = lum.average()
+        return Math.sqrt(lum.sumOf { (it - mean) * (it - mean) } / lum.size)
+    }
+
+    // DialpadScreenshotTest's matches typed ("56"), on a window too short for them: with more rows beyond the
+    // bottom edge the last 16 dp above the digits row fade, with none the list stays whole to it.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/DialpadScreenshotTest.kt
+    @Test
+    fun matchesFadeAtTheirBottomEdge() {
+        allow()
+        pad("5", qualifiers = "w411dp-h640dp-420dpi")
+        val rest = compose.onNode(list).captureToImage().asAndroidBitmap()
+        val band = px(16.dp).toInt()
+        val restBand = (rest.height - band until rest.height).maxOf { ink(rest, it) }
+        val restAll = (0 until rest.height).maxOf { ink(rest, it) }
+        assertTrue("the rest of the list shows no ink in its last 16 dp: $restBand of $restAll", restBand > 0.0)
+        // Scrolled away from rest, rows lie beyond the bottom edge: the cut edge's last pixel row is the ground.
+        compose.onNode(list).performScrollToIndex(Calls.people.size - 1)
+        compose.waitForIdle()
+        val away = compose.onNode(list).captureToImage().asAndroidBitmap()
+        val awayAll = (0 until away.height).maxOf { ink(away, it) }
+        val edge = ink(away, away.height - 1)
+        assertTrue("the last pixel row keeps $edge of ink, the list's most is $awayAll", edge <= 0.1 * awayAll)
+        val above = (away.height - 2 * band until away.height - band).maxOf { ink(away, it) }
+        assertTrue("the 16 dp above the band hold no ink: $above", above > edge)
     }
 }

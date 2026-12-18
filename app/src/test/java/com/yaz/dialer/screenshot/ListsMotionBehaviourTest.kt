@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -264,9 +265,10 @@ class ListsMotionBehaviourTest : ScreenshotBase() {
             numberPage()
             compose.onNode(callVia).performClick()
             compose.waitForIdle()
-            assertEquals(1, nodes(hasText("Orange") and hasAnyAncestor(isDialog())).size)
-            assertEquals(1, nodes(hasText("Free") and hasAnyAncestor(isDialog())).size)
-            compose.onNode(hasText("Orange") and hasAnyAncestor(isDialog())).performClick()
+            // Call via's rows are the kit's GlassMenu, a popup (point 168).
+            assertEquals(1, nodes(hasText("Orange") and hasAnyAncestor(isPopup())).size)
+            assertEquals(1, nodes(hasText("Free") and hasAnyAncestor(isPopup())).size)
+            compose.onNode(hasText("Orange") and hasAnyAncestor(isPopup())).performClick()
             compose.waitForIdle()
             val placed = shadowOf(telecom).lastOutgoingCall
             assertNotNull(placed)

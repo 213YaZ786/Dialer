@@ -109,7 +109,13 @@ fun FloatingPane(
         ZoneSurface(shape = shape, modifier = modifier, accent = accent, onClick = onClick, shadowElevation = shadowElevation, content = content)
         return
     }
-    val color = if (accent && !look.dark) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    // On the accent wash, the text by its ratio against the wash over the ground (readableOver, point 169).
+    val scheme = MaterialTheme.colorScheme
+    val color = when {
+        !accent -> scheme.onSurface
+        look.dark -> readableOver(washedGround(look.ground, look.accentTint), scheme.onSurface, scheme.onPrimaryContainer, LABEL_CONTRAST)
+        else -> readableOver(washedGround(look.ground, look.accentTint), scheme.onPrimaryContainer, scheme.onSurface, LABEL_CONTRAST)
+    }
     CompositionLocalProvider(LocalContentColor provides color) {
         Box(
             modifier
@@ -600,6 +606,34 @@ internal fun Modifier.softTopEdge(height: () -> Dp, strength: () -> Float): Modi
                     1f to Color.Black,
                     startY = end,
                     endY = end + 16.dp.toPx()
+                ),
+                blendMode = BlendMode.DstIn
+            )
+        }
+
+/**
+ * softTopEdge mirrored: what lies beyond the last [height] above this element's bottom edge fades down to that
+ * edge, whole again 16 dp above it ([height] 0 dp: the element's own bottom edge). A list cut by a zone fades at
+ * that edge too, never a hard clip (the user, 2026-12-18, point 170). [strength], 0 to 1, is read when drawing:
+ * 0 when nothing more lies beyond (the list cannot scroll that way), 1 when rows do, as FadedEdgeBox's bottom
+ * gradient is drawn only while canScrollForward.
+ * https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt#FadedEdgeBox
+ * not ported: FadingLazyComments, ListCommentItem (platform: the snippet's preview content only)
+ */
+internal fun Modifier.softBottomEdge(height: () -> Dp, strength: () -> Float): Modifier =
+    this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val s = strength()
+            if (s <= 0f) return@drawWithContent
+            val end = size.height - height().toPx()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Black,
+                    1f to Color.Black.copy(alpha = 1f - s),
+                    startY = end - 16.dp.toPx(),
+                    endY = end
                 ),
                 blendMode = BlendMode.DstIn
             )

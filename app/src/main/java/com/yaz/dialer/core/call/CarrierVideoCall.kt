@@ -123,7 +123,7 @@ private fun hasDialableChar(number: CharSequence?): Boolean {
  * PhoneNumberHelper's isEmergencyNumber; a phone without telephony answers no.
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/phonenumberutil/PhoneNumberHelper.java#isEmergencyNumber
  */
-private fun isEmergencyNumber(context: Context, number: String): Boolean =
+internal fun isEmergencyNumber(context: Context, number: String): Boolean =
     runCatching { context.getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(number) }.getOrNull() == true
 
 /**

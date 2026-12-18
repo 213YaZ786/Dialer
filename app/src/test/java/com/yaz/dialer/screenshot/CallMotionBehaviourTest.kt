@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.performSemanticsAction
 import com.yaz.dialer.core.network.CellWatch
@@ -53,7 +55,6 @@ import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,8 +64,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Requests.md points 147, 148, 149, 153 and 155, the call screen's motion, proved on the app's own screen in
- * CallActionsBehaviourTest's frame and call: Hang up's wave after an answer starts from rest; the caller's name stands
+ * Requests.md points 148, 149, 153, 155, 167 and 171, the call screen's motion, proved on the app's own screen in
+ * CallActionsBehaviourTest's frame and call: the end is still (the sheet, its disabled buttons and Hang up in place, no
+ * wave, the window without its animation); a dialing call on the speaker draws nothing moving; the caller's name stands
  * at one place ringing, active and ended; an icon's turn ends upright and belongs to its button; the buttons' entrance
  * plays once per call; "On hold" is still text. Points 150, 151, 152 and 120: a video call's end, the keypad's entry,
  * the 2G notice and the call's menus leave through their own transitions. The clock is held and moved by hand where a
@@ -129,25 +131,70 @@ class CallMotionBehaviourTest : ScreenshotBase() {
     private fun image(description: String): Bitmap =
         compose.onAllNodesWithContentDescription(description).onFirst().captureToImage().asAndroidBitmap()
 
-    // ---- Point 147: Hang up's wave after an answer starts from rest.
+    // ---- Point 171: the model's still end. Once the call has ended the sheet stays where it was, its buttons drawn and
+    // disabled (InCallFragment#setEnabled), End call in its place (shouldShowEndCallButton), no wave, no slide.
 
-    @Test
-    fun hangUpsWaveIsDrawnAfterAnAnswer() {
-        var shown by mutableStateOf(calls(call(CallPhase.RINGING)))
-        screen({ shown })
-        compose.onAllNodesWithContentDescription("Answer").onFirst().performClick()
-        // The answer's wave spreads and fades away.
-        frames(150)
-        shown = calls(call(CallPhase.ACTIVE))
-        frames(150)
-        val before = compose.onRoot().captureToImage().asAndroidBitmap()
-        compose.onAllNodesWithContentDescription("Hang up").onFirst().performClick()
-        frames(150)
+    // nameBounds' read, for a button by its content description.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallMotionBehaviourTest.kt#nameBounds
+    private fun boundsOf(description: String): Rect =
+        compose.onAllNodesWithContentDescription(description).onFirst().fetchSemanticsNode().boundsInRoot
+
+    // The name and the buttons where they were, the grid disabled, Hang up shown, and the top pixel the old wave test
+    // read (far from Hang up, a wave let go would reach it) unchanged.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallMotionBehaviourTest.kt#hangUpsWaveIsDrawnAfterAnAnswer
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallMotionBehaviourTest.kt#nameStandsStill
+    private fun assertTheEndIsStill(name: Rect, hold: Rect, mute: Rect, hangUp: Rect, before: Bitmap) {
+        assertEquals("the name moved", name, nameBounds())
+        assertEquals("Hold moved", hold, boundsOf("Hold call"))
+        assertEquals("Mute moved", mute, boundsOf("Unmuted"))
+        assertEquals("Hang up moved", hangUp, boundsOf("Hang up"))
+        compose.onAllNodesWithContentDescription("Hold call").onFirst().assertIsDisplayed().assertIsNotEnabled()
+        compose.onAllNodesWithContentDescription("Unmuted").onFirst().assertIsDisplayed().assertIsNotEnabled()
+        compose.onAllNodesWithContentDescription("Hang up").onFirst().assertIsDisplayed()
         val after = compose.onRoot().captureToImage().asAndroidBitmap()
-        // At the top of the window, far from the button: only the red wave, spread and kept, changes it.
         val x = before.width / 2
         val y = 4
-        assertNotEquals(before.getPixel(x, y), after.getPixel(x, y))
+        assertEquals("a wave was drawn", before.getPixel(x, y), after.getPixel(x, y))
+    }
+
+    // The old wave test's steps, its answer left out: a live call, Hang up tapped, Telecom's DISCONNECTED as CallStore
+    // turns it into the ended call, then the next frame and 100 ms later.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallMotionBehaviourTest.kt#hangUpsWaveIsDrawnAfterAnAnswer
+    @Test
+    fun theSheetStaysStillWhenTheCallEnds() {
+        var shown by mutableStateOf(calls(call(CallPhase.ACTIVE)))
+        screen({ shown })
+        frames(150)
+        val name = nameBounds()
+        val hold = boundsOf("Hold call")
+        val mute = boundsOf("Unmuted")
+        val hangUp = boundsOf("Hang up")
+        val before = compose.onRoot().captureToImage().asAndroidBitmap()
+        compose.onAllNodesWithContentDescription("Hang up").onFirst().performClick()
+        shown = calls(call(CallPhase.ENDED))
+        frames(1)
+        assertTheEndIsStill(name, hold, mute, hangUp, before)
+        compose.mainClock.advanceTimeBy(100L, ignoreFrameDuration = true)
+        compose.waitForIdle()
+        assertTheEndIsStill(name, hold, mute, hangUp, before)
+    }
+
+    // ---- Point 167: nothing moves around the speaker, nor around the face while the call goes out.
+
+    // onHoldIsStill's two captures, of the whole screen of a dialing call with the speaker on, after the entrance.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallMotionBehaviourTest.kt#onHoldIsStill
+    @Test
+    fun aDialingCallWithTheSpeakerOnIsStill() {
+        screen({ CallsState(calls = listOf(call(CallPhase.DIALING)), route = routes[1], routes = routes) })
+        frames(150)
+        val first = compose.onRoot().captureToImage().asAndroidBitmap()
+        // The old arcs went round in 1.6 s: half of it, then a whole turn later.
+        frames(48)
+        val half = compose.onRoot().captureToImage().asAndroidBitmap()
+        frames(96)
+        val later = compose.onRoot().captureToImage().asAndroidBitmap()
+        assertTrue("something moved while dialing on the speaker", first.sameAs(half))
+        assertTrue("something moved while dialing on the speaker", first.sameAs(later))
     }
 
     // ---- Point 148: the caller's name stands at one place ringing, active and ended.

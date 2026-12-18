@@ -1120,7 +1120,16 @@ class ReviewScreenshotTest : ScreenshotBase() {
     }
 
     @Test
-    fun numberPrefix() = page("number_prefix", Calls.SALES_NUMBER) { openRestless("Block numbers starting like this") }
+    fun numberPrefix() = page("number_prefix", Calls.SALES_NUMBER) {
+        // The dialog holds a text field: its window laid once the main looper has run, as settingsScreen's field (the
+        // page's glow no longer keeps frames coming once it has faded in on the scheme's spec, point 172).
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ReviewScreenshotTest.kt#settingsScreen
+        openRestless("Block numbers starting like this")
+        repeat(30) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+    }
 
     @Test
     fun numberHistoryMenu() = page("number_history_menu", Calls.LONG_NUMBER) {
@@ -1344,7 +1353,8 @@ class ReviewScreenshotTest : ScreenshotBase() {
         }
     }
 
-    // Hang up tapped: frames of the sheet leaving, then the ended call as it stays until the screen closes.
+    // Hang up tapped: frames of the end, the sheet still in its place with its buttons disabled (point 171), then the
+    // ended call as it stays until the screen closes.
     @Test
     fun lot2HangUp() = ending(
         joelleActive,

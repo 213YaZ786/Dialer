@@ -4,6 +4,17 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+    <!-- The call screen's window: LineageOS InCallUI's Theme.InCallScreen (Apache-2.0), its windowAnimationStyle
+         null, so the window opens and closes without the system's transition (requests.md point 171); its colours
+         are the app's own (Theme.Dialer).
+         https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/theme/res/values/styles.xml#Theme.InCallScreen
+         not ported: textColorPrimary, textColorSecondary, colorPrimaryDark, windowBackground (in app/src/main/java/com/yaz/dialer/ui/theme/Theme.kt#DialerTheme)
+         not ported: statusBarColor, navigationBarColor (in app/src/main/res/values/themes.xml#Theme.Dialer)
+         not ported: windowDrawsSystemBarBackgrounds, windowShowWallpaper (platform: edge to edge draws the ground itself)
+         not ported: dialpad_style, bottomSheetDialogTheme (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#InCallKeypad) -->
+    <style name="Theme.Dialer.Call" parent="Theme.Dialer">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
     <!-- The call island's own window: floating, no frame, no dim, no animation of its own. -->
     <style name="Theme.Dialer.Island" parent="android:Theme.Material.Dialog.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>

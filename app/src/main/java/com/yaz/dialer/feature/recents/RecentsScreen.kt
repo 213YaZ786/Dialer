@@ -23,6 +23,9 @@ import com.yaz.dialer.core.calllog.CallLogQueryHandler
 import com.yaz.dialer.data.calllog.PhoneAccountUtils
 import com.yaz.dialer.data.calllog.TelecomUtil
 import com.yaz.dialer.ui.component.MenuPill
+import com.yaz.dialer.ui.component.GlassMenu
+import com.yaz.dialer.ui.component.DropdownMenuGroup
+import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -698,10 +701,10 @@ private fun Filters(
 ) {
     val haptics = rememberHaptics()
     val context = LocalContext.current
-    val menu = rememberPillMenu()
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val typeItems = remember { createTypeAdapter() }
     // Read again each time the menu opens or closes: a SIM added or READ_PHONE_STATE given shows at once.
-    val accountItems = remember(context, menu.shown) { createAccountAdapter(context) }
+    val accountItems = remember(context, expanded) { createAccountAdapter(context) }
     val pillItems = typeItems.filter { it.value == CallLogQueryHandler.CALL_TYPE_ALL || it.value == CallKind.MISSED }
     val menuItems = typeItems.filter { it !in pillItems }
     val menuType = menuItems.firstOrNull { it.value == selectedType }
@@ -725,36 +728,51 @@ private fun Filters(
                 Text(item.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
             }
         }
-        // The pill opens the kit's PillMenu as a card's long press does (CallLine below: rememberPillMenu, its tracker on
-        // the item's box, menu.open(), PillMenu inside that box): the pill lifted to the middle over the blurred page, the
-        // types of call one group, the accounts a second, the chosen ones selected (point 93).
-        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PillMenu.kt#PillMenu
-        // not ported: PillMenu (the kit's, called as it is), the BESIDE placement (platform: a home screen's own
-        // placement), columns (platform: kept only for older callers)
-        Box(Modifier.then(menu.tracker)) {
+        // A tap opens Material's anchored menu, the kit's GlassMenu under the pill (the pill never moves; only a long
+        // press lifts an item, CallLine below): the types of call one DropdownMenuGroup, the accounts a second, the
+        // chosen ones selected (points 93, 168).
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuPopupContent
+        // not ported: GlassMenu (the kit's copy in ui/component, called as it is)
+        Box {
             MenuPill(
                 icon = menuType?.value?.let(::kindIcon) ?: if (menuAccount != null) AppIcons.Smartphone else AppIcons.Recents,
                 label = menuType?.label ?: menuAccount?.label ?: "More",
-                expanded = menu.shown,
-                onClick = { menu.open() },
+                expanded = expanded,
+                onClick = { expanded = true },
                 accent = menuType != null || selectedAccount != null,
                 trailingIcon = AppIcons.ExpandMore
             )
-            PillMenu(
-                menu,
-                buildList {
-                    menuItems.forEach { item ->
-                        add(PillItem(kindIcon(item.value!!), item.label, PillMotion.BOUNCE, selected = selectedType == item.value, group = 0) {
-                            onFilterChanged(selectedAccount, if (selectedType == item.value) CallLogQueryHandler.CALL_TYPE_ALL else item.value)
-                        })
-                    }
-                    accountItems.forEach { item ->
-                        add(PillItem(AppIcons.Smartphone, item.label, PillMotion.BOUNCE, selected = selectedAccount == item.account, group = 1) {
-                            onFilterChanged(if (selectedAccount == item.account) null else item.account, selectedType)
-                        })
+            GlassMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                val count = listOf(menuItems, accountItems).count { it.isNotEmpty() }
+                if (menuItems.isNotEmpty()) {
+                    DropdownMenuGroup(index = 0, count = count) {
+                        menuItems.forEach { item ->
+                            SelectableDropdownMenuItem(
+                                selected = selectedType == item.value,
+                                onClick = {
+                                    expanded = false
+                                    onFilterChanged(selectedAccount, if (selectedType == item.value) CallLogQueryHandler.CALL_TYPE_ALL else item.value)
+                                },
+                                text = item.label
+                            )
+                        }
                     }
                 }
-            )
+                if (accountItems.isNotEmpty()) {
+                    DropdownMenuGroup(index = count - 1, count = count) {
+                        accountItems.forEach { item ->
+                            SelectableDropdownMenuItem(
+                                selected = selectedAccount == item.account,
+                                onClick = {
+                                    expanded = false
+                                    onFilterChanged(if (selectedAccount == item.account) null else item.account, selectedType)
+                                },
+                                text = item.label
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

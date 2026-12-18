@@ -146,13 +146,13 @@ import com.yaz.dialer.ui.component.FloatingTop
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.ui.component.MenuPill
 import com.yaz.dialer.ui.component.PageGutter
-import com.yaz.dialer.ui.component.PillItem
-import com.yaz.dialer.ui.component.PillMenu
-import com.yaz.dialer.ui.component.PillMotion
+import com.yaz.dialer.ui.component.DropdownMenuGroup
+import com.yaz.dialer.ui.component.GlassMenu
 import com.yaz.dialer.ui.component.QuietButton
-import com.yaz.dialer.ui.component.rememberPillMenu
+import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneAlertDialog
+import com.yaz.dialer.feature.settings.FadedEdgeBox
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPermissionAsk
@@ -488,15 +488,15 @@ private fun Filters(
     onSortChanged: (Boolean) -> Unit,
     initialMenu: Int?
 ) {
-    val typeMenu = rememberPillMenu()
-    val sortMenu = rememberPillMenu()
-    val periodMenu = rememberPillMenu()
-    // A menu asked open from the start (a picture of it) opens once, without the press's haptic.
+    var typeExpanded by rememberSaveable { mutableStateOf(false) }
+    var sortExpanded by rememberSaveable { mutableStateOf(false) }
+    var periodExpanded by rememberSaveable { mutableStateOf(false) }
+    // A menu asked open from the start (a picture of it) opens once.
     LaunchedEffect(initialMenu) {
         when (initialMenu) {
-            0 -> typeMenu.open(haptic = false)
-            1 -> sortMenu.open(haptic = false)
-            2 -> periodMenu.open(haptic = false)
+            0 -> typeExpanded = true
+            1 -> sortExpanded = true
+            2 -> periodExpanded = true
         }
     }
     val types = listOf(
@@ -518,76 +518,110 @@ private fun Filters(
         itemVerticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
     ) {
-        // Each pill opens the kit's PillMenu as Recents' More pill does (rememberPillMenu, its tracker on the pill's box,
-        // menu.open(), PillMenu inside that box; point 124); the rows are the fragment's filter, sort and date choices.
-        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/PillMenu.kt#PillMenu
-        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#Filters
+        // Each pill opens the kit's GlassMenu under it, the pill never moving (points 124, 168); the rows are the
+        // fragment's filter, sort and date choices.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassMenu.kt#GlassMenu
         // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/callstats/CallStatsFragment.java#onFilterChanged
-        // not ported: PillMenu (the kit's, called as it is), the BESIDE placement (platform: a home screen's own placement), columns (platform: kept only for older callers)
-        // not ported: Filters (in app/src/main/java/com/yaz/dialer/feature/callstats/CallStatsScreen.kt#Filters)
+        // not ported: GlassMenu (the kit's copy in ui/component, called as it is)
         // not ported: onFilterChanged (in app/src/main/java/com/yaz/dialer/feature/callstats/CallStatsScreen.kt#CallStatsScreen)
-        Box(Modifier.then(typeMenu.tracker)) {
+        Box {
             MenuPill(
                 icon = kindOf(callTypeFilter)?.let(::kindIcon) ?: AppIcons.Call,
                 label = if (callTypeFilter == CALL_TYPE_ALL && accountLabel != null) accountLabel
                 else types.first { it.first == callTypeFilter }.second,
-                expanded = typeMenu.shown,
-                onClick = { typeMenu.open() },
+                expanded = typeExpanded,
+                onClick = { typeExpanded = true },
                 accent = callTypeFilter != CALL_TYPE_ALL || accountFilter != null,
                 trailingIcon = AppIcons.ExpandMore
             )
             // The types one group, the SIMs a second when there are several.
-            PillMenu(
-                typeMenu,
-                buildList {
+            GlassMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }) {
+                val count = if (shownAccounts.isEmpty()) 1 else 2
+                DropdownMenuGroup(index = 0, count = count) {
                     types.forEach { (type, label) ->
-                        add(PillItem(kindOf(type)?.let(::kindIcon) ?: AppIcons.Call, label, PillMotion.BOUNCE, selected = callTypeFilter == type, group = 0) {
-                            onFilterChanged(if (type == CALL_TYPE_ALL) null else accountFilter, type)
-                        })
-                    }
-                    shownAccounts.forEach { (account, label) ->
-                        add(PillItem(AppIcons.Smartphone, label, PillMotion.BOUNCE, selected = accountFilter == account, group = 1) {
-                            onFilterChanged(if (accountFilter == account) null else account, callTypeFilter)
-                        })
+                        SelectableDropdownMenuItem(
+                            selected = callTypeFilter == type,
+                            onClick = {
+                                typeExpanded = false
+                                onFilterChanged(if (type == CALL_TYPE_ALL) null else accountFilter, type)
+                            },
+                            text = label
+                        )
                     }
                 }
-            )
+                if (shownAccounts.isNotEmpty()) {
+                    DropdownMenuGroup(index = 1, count = count) {
+                        shownAccounts.forEach { (account, label) ->
+                            SelectableDropdownMenuItem(
+                                selected = accountFilter == account,
+                                onClick = {
+                                    typeExpanded = false
+                                    onFilterChanged(if (accountFilter == account) null else account, callTypeFilter)
+                                },
+                                text = label
+                            )
+                        }
+                    }
+                }
+            }
         }
-        Box(Modifier.then(sortMenu.tracker)) {
+        Box {
             MenuPill(
                 icon = Sort,
                 label = sorts.first { it.first == sortByDuration }.second,
-                expanded = sortMenu.shown,
-                onClick = { sortMenu.open() },
+                expanded = sortExpanded,
+                onClick = { sortExpanded = true },
                 trailingIcon = AppIcons.ExpandMore
             )
-            PillMenu(
-                sortMenu,
-                sorts.map { (byDuration, label) ->
-                    PillItem(Sort, label, PillMotion.BOUNCE, selected = sortByDuration == byDuration, group = 0) {
-                        onSortChanged(byDuration)
+            GlassMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
+                DropdownMenuGroup(index = 0, count = 1) {
+                    sorts.forEach { (byDuration, label) ->
+                        SelectableDropdownMenuItem(
+                            selected = sortByDuration == byDuration,
+                            onClick = {
+                                sortExpanded = false
+                                onSortChanged(byDuration)
+                            },
+                            text = label
+                        )
                     }
                 }
-            )
+            }
         }
-        Box(Modifier.then(periodMenu.tracker)) {
+        Box {
             MenuPill(
                 icon = CalendarMonth,
                 label = periods.first { it.first == period }.second,
-                expanded = periodMenu.shown,
-                onClick = { periodMenu.open() },
+                expanded = periodExpanded,
+                onClick = { periodExpanded = true },
                 accent = period != ALL_TIME,
                 trailingIcon = AppIcons.ExpandMore
             )
             // All time one group, the quick selections a second.
-            PillMenu(
-                periodMenu,
-                periods.mapIndexed { i, (pos, label) ->
-                    PillItem(CalendarMonth, label, PillMotion.BOUNCE, selected = period == pos, group = if (i == 0) 0 else 1) {
-                        onDateSet(pos)
+            GlassMenu(expanded = periodExpanded, onDismissRequest = { periodExpanded = false }) {
+                DropdownMenuGroup(index = 0, count = 2) {
+                    SelectableDropdownMenuItem(
+                        selected = period == periods.first().first,
+                        onClick = {
+                            periodExpanded = false
+                            onDateSet(periods.first().first)
+                        },
+                        text = periods.first().second
+                    )
+                }
+                DropdownMenuGroup(index = 1, count = 2) {
+                    periods.drop(1).forEach { (pos, label) ->
+                        SelectableDropdownMenuItem(
+                            selected = period == pos,
+                            onClick = {
+                                periodExpanded = false
+                                onDateSet(pos)
+                            },
+                            text = label
+                        )
                     }
                 }
-            )
+            }
         }
     }
 }
@@ -923,8 +957,9 @@ private fun CallStatsDetail(
         onDismissRequest = onDismiss,
         title = { Text(shown.name ?: shown.displayNumber) },
         text = {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            // A dialog's scrolling body fades at its cut edges (point 170), as PrefixDialog's does.
+            FadedEdgeBox(
+                Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {

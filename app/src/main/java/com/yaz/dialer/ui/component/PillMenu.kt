@@ -92,7 +92,10 @@ import kotlin.math.roundToInt
 class PillMenuState internal constructor(private val haptics: Haptics) {
     internal var pressAt by mutableStateOf(Offset.Zero)
     internal var shown by mutableStateOf(false)
-    internal var bounds = Rect.Zero
+    // Compose state, so the lifted copy follows the item when it moves (point 168).
+    internal var bounds by mutableStateOf(Rect.Zero)
+    // The veil's last strength (blur and dim, 0 to 1), the lift's and the exit's fade together.
+    internal var veil = 0f
     internal var picture: GraphicsLayer? = null
     // The icon [iconBounds] marks, on the screen; its place in the item at the finger's down, before the press sinks the item; the icon the
     // menu opens about and the press it opens at (in the item's own coordinates), both fixed when it opens.
@@ -206,9 +209,18 @@ fun PillMenu(state: PillMenuState, items: List<PillItem>, @Suppress("UNUSED_PARA
     ) {
         // The activity's own screen blurred 24 dp (Android 12 and later); below, a stronger dim, as ZoneDialog's.
         val blur = rememberCrossWindowBlur()
-        BlurBehind(radiusDp = 24, blur = blur)
         val density = LocalDensity.current
         val lift = remember { Animatable(0f) }
+        // The veil's fade on the way out: one progress, on the theme's default effects spec, fading the blur and the
+        // dim with the lift; they leave with the window, never in one frame (point 168). The window's own animations are off, as HoldMenu's.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/HoldMenu.kt#HoldMenu
+        val fade = remember { Animatable(1f) }
+        BlurBehind(
+            radiusDp = 24,
+            blur = blur,
+            strength = { minOf(lift.value.coerceIn(0f, 1f), fade.value).also { state.veil = it } },
+            noWindowAnimation = true
+        )
         val pane = remember { Animatable(0f) }
         // The picture's way from the item's own place (0) to its centred one (1).
         val travel = remember { Animatable(0f) }
@@ -226,11 +238,15 @@ fun PillMenu(state: PillMenuState, items: List<PillItem>, @Suppress("UNUSED_PARA
             } else {
                 // The exit, the entrance read backwards and short: the picture settles and travels back to the item's own place on the
                 // fast spatial spec, the groups fade and shrink on the fast effects spec; then the menu is gone.
-                val back = launch { lift.animateTo(0f, motionScheme.fastSpatialSpec()) }
-                val home = launch { if (!beside) travel.animateTo(0f, motionScheme.fastSpatialSpec()) }
+                // The way back never overshoots its place: the effects spec has no bounce (point 168), the spatial one
+                // only brings it in. The veil fades on its own tween and the menu is gone when the last has ended.
+                val back = launch { lift.animateTo(0f, motionScheme.fastEffectsSpec()) }
+                val home = launch { if (!beside) travel.animateTo(0f, motionScheme.fastEffectsSpec()) }
+                val veil = launch { fade.animateTo(0f, motionScheme.defaultEffectsSpec()) }
                 pane.animateTo(0f, motionScheme.fastEffectsSpec())
                 back.join()
                 home.join()
+                veil.join()
                 state.gone()
             }
         }

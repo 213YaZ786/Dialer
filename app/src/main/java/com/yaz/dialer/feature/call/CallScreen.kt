@@ -26,6 +26,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import com.yaz.dialer.ui.component.placeWords
+import com.yaz.dialer.ui.component.softTopEdge
+import androidx.compose.foundation.layout.asPaddingValues
 import com.yaz.dialer.ui.component.rememberPlace
 import com.yaz.dialer.ui.component.GlassWave
 import com.yaz.dialer.ui.component.drawGlassWave
@@ -34,8 +36,6 @@ import androidx.compose.ui.draw.drawWithContent
 
 import androidx.compose.animation.AnimatedContent
 import com.yaz.dialer.core.network.NetworkAlert
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -276,11 +276,11 @@ fun CallScreen(
     // pushed out of reach.
     // Over a saved contact's ground or poster the call screen is dark, its glass and its words light, whatever the theme.
     PosterTheme(saved) {
-    // Answer green and hang up red as the custom colours of the theme the waves are let go in (CustomColors.kt), the
+    // Answer green and decline red as the custom colours of the theme the waves are let go in (CustomColors.kt), the
     // waves in their buttons' fill: the answer's wave is told by its colour, read inside PosterTheme as IncomingChoice reads it.
+    // Hang up lets no wave go: the model's end is still (requests.md point 171).
     val custom = customColors()
-    // Each new wave starts from rest, as the island starts its own: progress snapped to 0, alpha to 1, then played, so
-    // Hang up's red wave after the answer's (which ends at 1 and faded) is seen whole.
+    // Each new wave starts from rest, as the island starts its own: progress snapped to 0, alpha to 1, then played.
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallIsland.kt#CallIsland
     // not ported: WaveKind, IslandWave, RIPPLE (in app/src/main/java/com/yaz/dialer/feature/call/CallIsland.kt#CallIsland)
     LaunchedEffect(wave) {
@@ -318,10 +318,7 @@ fun CallScreen(
         VideoStage(call, actions, photo = photo, look = entry?.look)
         // Its buttons rise once per call too (Appear, kept in the call's store).
         CompositionLocalProvider(LocalAppearPanel provides Triple(actions, call.id, "VIDEO")) {
-            VideoCallLayer(state, call, actions, onAddCall = onAddCall, onHangUp = { at ->
-                wave = GlassWave(custom.hangUpFill.accent, at)
-                actions.hangUp(call.id)
-            })
+            VideoCallLayer(state, call, actions, onAddCall = onAddCall, onHangUp = { actions.hangUp(call.id) })
         }
         wave?.let { w ->
             Canvas(Modifier.matchParentSize()) { drawGlassWave(w, waveProgress.value, waveAlpha.value) }
@@ -371,8 +368,6 @@ fun CallScreen(
     )
     // Dialer.Incall.TextAppearance, 18sp in textColorSecondary (styles.xml): the top and bottom rows.
     val rowStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    // Where the hang up's wave of glass starts: the centre of End call.
-    var hangUpAt by remember(call.id) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     // LineageOS's frag_incall_voice.xml: the on hold banner at the top; the contact grid (marginTop 12dp) inside the
     // window's horizontal margins: the top row, the name, the bottom row, then the photo in the room left; the panel
     // (the button grid, the keypad in its place, the incoming choice); End call alone at the bottom, centred,
@@ -385,11 +380,16 @@ fun CallScreen(
     // not ported: incall_paginator, incall_pager, LockableViewPager, InCallPaginator (one page of buttons: the rest in More)
     // not ported: device_number_row (the phone's own number: Telecom does not give it to an app)
     // not ported: incall_location_holder (the location is the bottom row's label, BottomRow.getLabelForPhoneNumber)
+    // Rows that scroll up under the status bar fade down to its bottom edge, never a hard clip (point 170).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#softTopEdge
+    val columnScroll = rememberScrollState()
+    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = maxHeight)
-            .verticalScroll(rememberScrollState()),
+            .softTopEdge({ statusBarHeight }, { if (columnScroll.canScrollBackward) 1f else 0f })
+            .verticalScroll(columnScroll),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
@@ -480,20 +480,21 @@ fun CallScreen(
         // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
         // not ported: SizeTransform (Compose's own, called with the scheme's spec), expressive (the theme's MotionScheme.expressive(), Theme.kt)
         val menuPane = remember { MenuPane() }
-        // Once the call has ended, the sheet goes whole, its buttons and Hang up with it, in one motion: it slides down
-        // out of the window and fades (EndingSheet). The model does not: LineageOS keeps its button grid and End call
-        // on the screen, the grid disabled (CallButtonPresenter.updateUi's setEnabled(false), CallCardPresenter's
-        // shouldShowEndCallButton true for DISCONNECTED); the sheet leaves here on the user's word (2026-12-13, "la zone
-        // en bas reste mais sans les boutons c'est bizarre"). While it goes, it keeps the last panel of the live call,
-        // never an empty one; once gone, its last height stays as room, so the photo, the name and the reason keep the
-        // places they had during the call.
-        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/InCallFragment.java#setCallState
+        // Once the call has ended, the sheet stays still, where it was, as the model's (requests.md point 171,
+        // 2026-12-18): no slide, no fade, no wave. It keeps the last panel of the live call, never an empty one (the
+        // user, 2026-12-13: "la zone en bas reste mais sans les boutons c'est bizarre", against a zone left empty): the
+        // button grid stays drawn, every button disabled (CallButtonPresenter.updateUi's setEnabled(false), its isEnabled
+        // false for DISCONNECTED, InCallFragment#setEnabled on each controller), and End call stays in its place
+        // (CallCardPresenter's shouldShowEndCallButton true for DISCONNECTED, InCallFragment#setEndCallButtonEnabled).
+        // A declined call keeps its answer panel, as getShouldShowAnswerUi keeps the answer screen of a disconnected
+        // incoming call. So the photo, the name and the reason keep the places they had during the call.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/InCallFragment.java#setEnabled
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/InCallFragment.java#setEndCallButtonEnabled
         // not ported: setCallState (the contact grid's state is the rows above; the button chooser is CallControls')
+        // not ported: LogUtil (platform: the app logs nothing of a call)
         val ended = sheetPanel == Panel.ENDED
         val livePanel = remember(call.id) { mutableStateOf(sheetPanel) }
         if (!ended && livePanel.value != sheetPanel) livePanel.value = sheetPanel
-        var sheetHeight by remember(call.id) { mutableStateOf(0) }
-        val sheetRoom = with(androidx.compose.ui.platform.LocalDensity.current) { sheetHeight.toDp() }
         // ContactGridManager#setCallState: a new state changes the rows' words (updatePrimaryNameAndPhoto,
         // updateBottomRow, updateTopRow), never where the grid stands. So the bottom keeps one room in every phase of
         // the call, the taller panel's: the controls' sheet (its handle's padding, the six buttons, the gap, Hang up,
@@ -531,15 +532,14 @@ fun CallScreen(
                     }
                 },
                 {
-        Box(Modifier.fillMaxWidth().heightIn(min = if (ended) sheetRoom else 0.dp)) {
-        EndingSheet(visible = !ended) {
+        Box(Modifier.fillMaxWidth()) {
         // The sheet floats over the recorded ground as FloatingFrame's panes do (LocalGlassBackdrop provided around
         // them): the kit's FloatingPane, its glass the ground blurred, colour-controlled and lensed inside the shape,
         // in the look's floatTint; without glass, ZoneSurface's Material surface.
         CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop) {
         FloatingPane(
             shape = BottomSheetDefaults.ExpandedShape,
-            modifier = Modifier.fillMaxWidth().menuPane(menuPane).onSizeChanged { sheetHeight = it.height }
+            modifier = Modifier.fillMaxWidth().menuPane(menuPane)
         ) {
         CompositionLocalProvider(LocalMenuPane provides menuPane) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -597,26 +597,23 @@ fun CallScreen(
                     Panel.CONTROLS -> CallControls(
                         state, call, actions,
                         onKeypad = { onKeypad(true) },
-                        onAddCall = onAddCall
+                        onAddCall = onAddCall,
+                        enabled = !ended
                     )
-                    // Never shown: the sheet keeps the live call's last panel while it leaves (livePanel).
+                    // Never shown: the sheet keeps the live call's last panel once the call has ended (livePanel).
                     Panel.ENDED -> Spacer(Modifier.fillMaxWidth())
                 }
                 }
             }
         }
         // Hang up alone under the grid and the keypad, at the same place for both (incall_end_call, apart from the
-        // buttons); once the call has ended it leaves with the sheet.
+        // buttons); once the call has ended it stays in its place (shouldShowEndCallButton), nothing let go.
         if (livePanel.value == Panel.CONTROLS || livePanel.value == Panel.KEYPAD) {
             Spacer(Modifier.height(28.dp))
-            EndCallButton(onCenter = { hangUpAt = it }) {
-                wave = GlassWave(custom.hangUpFill.accent, hangUpAt)
-                actions.hangUp(call.id)
-            }
+            EndCallButton { actions.hangUp(call.id) }
         }
         Spacer(Modifier.height(40.dp))
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
-        }
         }
         }
         }
@@ -657,30 +654,6 @@ fun CallScreen(
 }
 
 private enum class Panel { RINGING, REPLY, SIM, KEYPAD, CONTROLS, ENDED }
-
-/**
- * The call's sheet while [visible], leaving in one motion when it is not: Compose's AnimatedVisibility, its exit the
- * sheet sliding down by its own height, out of the window (the call column's scroll clips it there), and fading, both
- * on the theme's expressive scheme (the move on its default spatial spring, the fade on its default effects spec).
- * Outside any layout scope, so the column's own AnimatedVisibility (which adds a shrink) is not the one called.
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedVisibility.kt#AnimatedVisibility
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
- * not ported: AnimatedVisibility (Compose's own, called as it is with its visible, modifier, enter, exit, label and content)
- * not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
- */
-@Composable
-private fun EndingSheet(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val motionScheme = MaterialTheme.motionScheme
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier,
-        enter = fadeIn(motionScheme.defaultEffectsSpec()),
-        exit = slideOutVertically(motionScheme.defaultSpatialSpec()) { fullHeight -> fullHeight } + fadeOut(motionScheme.defaultEffectsSpec()),
-        label = "call sheet"
-    ) {
-        content()
-    }
-}
 
 /**
  * The digits after a wait ";" of the number dialled, which Telecom holds until the user answers, asked as LineageOS
@@ -1319,8 +1292,8 @@ private fun rememberCallerPop(call: CallInfo): Animatable<Float, androidx.compos
 }
 
 /**
- * The person's photo or initial, flat and round, under the number: while the call goes out the arcs of sound leave
- * it, when the other side picks up it pops once, on hold it fades back (Caller's avatar, moved here):
+ * The person's photo or initial, flat and round, under the number: still while the call goes out (requests.md point
+ * 167), when the other side picks up it pops once, on hold it fades back (Caller's avatar, moved here):
  * https://github.com/213YaZ786/Dialer/blob/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#Caller
  */
 @Composable
@@ -1328,7 +1301,6 @@ private fun CallerFace(call: CallInfo, photo: String?, size: Dp) {
     val accent = MaterialTheme.colorScheme.primary
     val pop = rememberCallerPop(call)
     val dim by animateFloatAsState(if (call.phase == CallPhase.HOLDING) 0.45f else 1f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "dim")
-    val dialing = call.phase == CallPhase.DIALING
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1338,8 +1310,6 @@ private fun CallerFace(call: CallInfo, photo: String?, size: Dp) {
                 scaleY = pop.value
                 alpha = dim
             }
-            // While dialing, the speaker button's arcs of sound on both sides of the face (CallControls' soundWaves).
-            .then(if (dialing) Modifier.soundWaves(accent) else Modifier)
     ) {
         if (call.isConference) {
             // Not a tap, so flat like the face below (ContactAvatar's flat circle): no glass, no shadow of our own.

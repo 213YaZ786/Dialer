@@ -620,9 +620,13 @@ class CallStore(
      * not ported: showDialogOrToastForDisconnectedCall (ported on its own in this class, called first as the model's)
      * not ported: onCallListChange (publish runs on every state change)
      * not ported: dismissKeyguard (the call screen's own window flags)
-     * not ported: recordLastEmergencyCallTime (no emergency callback mode kept here)
+     * An emergency call's end is recorded (EmergencyCallUtil), so Screening lets every call through for two days.
      */
     private fun onDisconnect(call: Call) {
+        if (DialerInCallService.isEmergencyCall(context.getSystemService(TelephonyManager::class.java), call)) {
+            EmergencyCallUtil.recordLastEmergencyCallTime(context)
+        }
+
         if (!hasLiveCall() &&
             call.details.callDirection != Call.Details.DIRECTION_INCOMING &&
             !isSecretCode(getNumber(call)) &&

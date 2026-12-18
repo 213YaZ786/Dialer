@@ -110,6 +110,15 @@ fun FloatingDock(
     val glass = look != null && backdrop != null
     val dockElevation = FloatingToolbarDefaults.ContainerExpandedElevation
     val toolbarColors = FloatingToolbarDefaults.standardFloatingToolbarColors()
+    // The drop: by night the accent tint, by day a pale wash of the accent on the ground's side whatever the wallpaper
+    // (groundSide), the chosen icon by its ratio against it (readableOver, point 169).
+    val scheme = MaterialTheme.colorScheme
+    val dropTint = if (!glass) null else if (look!!.dark) look.accentTint else groundSide(scheme.primaryContainer, scheme.onPrimaryContainer, false).copy(alpha = 0.42f)
+    val chosenTint = if (!glass) {
+        scheme.onSecondaryContainer
+    } else {
+        readableOver(washedGround(look!!.ground, dropTint!!), if (look.dark) scheme.onSurface else scheme.onSecondaryContainer, scheme.onSurface, SIGN_CONTRAST)
+    }
     Surface(
         shape = if (glass) CircleShape else FloatingToolbarDefaults.ContainerShape,
         // No border: in glass the blur is the container, else the toolbar's opaque one.
@@ -139,7 +148,7 @@ fun FloatingDock(
                     .then(
                         if (glass) {
                             // By day a pale wash of the accent, whatever the wallpaper: the dark icon on it stays clear.
-                            Modifier.glassFloating(backdrop!!, CircleShape, look!!, tint = if (look.dark) look.accentTint else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f), lens = 1.6f)
+                            Modifier.glassFloating(backdrop!!, CircleShape, look!!, tint = dropTint!!, lens = 1.6f)
                         } else {
                             Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
                         }
@@ -151,7 +160,7 @@ fun FloatingDock(
                     val tint = lerp(
                         MaterialTheme.colorScheme.onSurfaceVariant,
                         // On the dark wash of the night the chosen one is light, as the night's text.
-                        if (glass && look!!.dark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer,
+                        chosenTint,
                         closeness
                     )
                     // NavigationBarItem: the entire item is selectable (Role.Tab, its own interactionSource, no

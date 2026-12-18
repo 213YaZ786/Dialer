@@ -6,8 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
@@ -55,10 +58,9 @@ const val FIXED_NOW = 1_796_299_200_000L
  * (the screen's size set through Robolectric's qualifiers, inspection mode on, one picture each, pixel for pixel).
  * The frame around the screen is MainActivity's DialerSurface (DialerTheme, the quiet glass look, the ground), which
  * reads the settings store and the activity's bars, so it is rebuilt here from the same calls.
- * not ported: captureMultiTheme and generateDescription (Now in Android's dynamic colour and Android theme pairs;
- * Dialer draws its own scheme only), DefaultTestDevices' foldable (none of the suite's variants), and
- * captureForDevice's checkRoboAccessibility (the roborazzi-accessibility-check library is in no sister's build nor in
- * the shared catalogue, so the checks wait for the catalogue to carry it).
+ * not ported: captureMultiTheme, generateDescription, DefaultTestDevices' foldable, captureForDevice's
+ * checkRoboAccessibility (platform: Dialer draws its own scheme, no foldable variant, no accessibility-check library
+ * in the shared catalogue)
  */
 // The clock, as Frontr's: Robolectric's ShadowSystem#currentTimeMillis answers SystemClock's time in the classes it
 // instruments (com.yaz.dialer here), and SystemClock.setCurrentTimeMillis moves the paused looper's clock.
@@ -123,24 +125,65 @@ abstract class ScreenshotBase {
     // The frame of every picture: DialerSurface's theme, look and ground. [plain] is Settings' "Glass effects" off,
     // as DialerSurface passes settings.glass to rememberGlassLook. The fixed scheme, not the wallpaper's, so a picture
     // does not move with the machine's colours.
+    // [scheme], when given, stands for the phone's wallpaper scheme (PhoneSchemes, point 169) in place of the fixed one,
+    // laid by MaterialTheme over DialerTheme so its type and motion stay the app's.
     @Composable
-    private fun Frame(night: Boolean, plain: Boolean, picture: Int, body: @Composable () -> Unit) {
+    private fun Frame(night: Boolean, plain: Boolean, picture: Int, scheme: ColorScheme? = null, body: @Composable () -> Unit) {
         CompositionLocalProvider(LocalInspectionMode provides true) {
             DialerTheme(darkTheme = night, dynamicColor = false) {
-                val look = rememberGlassLook(MaterialTheme.colorScheme, !plain, quiet = true, liquidZones = true)
-                // DialerSurface's LocalLeftHanded, read from the same store.
-                CompositionLocalProvider(
-                    LocalGlass provides look,
-                    LocalContentColor provides MaterialTheme.colorScheme.onBackground,
-                    LocalLeftHanded provides settings.current.leftHanded
-                ) {
-                    key(picture) {
-                        Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
-                            body()
+                val inner: @Composable () -> Unit = {
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, !plain, quiet = true, liquidZones = true)
+                    // DialerSurface's LocalLeftHanded, read from the same store.
+                    CompositionLocalProvider(
+                        LocalGlass provides look,
+                        LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                        LocalLeftHanded provides settings.current.leftHanded
+                    ) {
+                        key(picture) {
+                            Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
+                                body()
+                            }
                         }
                     }
                 }
+                // Without a scheme, the frame as it always was, so no recorded picture moves.
+                // With one, DialerTheme's own MaterialExpressiveTheme call again, its colours the scheme's.
+                if (scheme == null) {
+                    inner()
+                } else {
+                    MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), typography = MaterialTheme.typography, content = inner)
+                }
             }
+        }
+    }
+
+    // capture's own steps for one picture on the phone at [night], under [scheme] (the phone's SPEC_2026 schemes,
+    // PhoneSchemes, point 169): the qualifiers, the content, settle, interact, settle, the picture.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ScreenshotBase.kt#capture
+    // not ported: devices' tablet, the night loop, plain (point 169)
+    protected fun captureScheme(
+        name: String,
+        scheme: ColorScheme,
+        night: Boolean,
+        interact: () -> Unit = {},
+        window: Boolean = false,
+        held: Boolean = false,
+        body: @Composable () -> Unit
+    ) {
+        val (device, qualifiers) = devices.first()
+        check(device == "phone")
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        val picture = pictures++
+        compose.mainClock.autoAdvance = !held
+        compose.activity.setContent { Frame(night, plain = false, picture = picture, scheme = scheme, body = body) }
+        settle(held)
+        interact()
+        settle(held)
+        val path = "src/test/screenshots/$name.png"
+        if (window) {
+            captureScreenRoboImage(path, roborazziOptions = options)
+        } else {
+            compose.onRoot().captureRoboImage(path, roborazziOptions = options)
         }
     }
 
@@ -165,7 +208,7 @@ abstract class ScreenshotBase {
                 // picture gives each its own, so a tap in one does not decide the next.
                 val picture = pictures++
                 compose.mainClock.autoAdvance = !held
-                compose.activity.setContent { Frame(night, plain, picture, body) }
+                compose.activity.setContent { Frame(night, plain, picture, body = body) }
                 settle(held)
                 interact()
                 settle(held)
@@ -225,7 +268,7 @@ abstract class ScreenshotBase {
     // its keys ("Hide"), the main looper idled between them so a result handed to it lands; bounded by [limit] frames,
     // past which the test fails naming [what].
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#swapMidpoint
-    // not ported: setContent, captureRoboImage, assertExists, assertCountEquals (swapMidpoint's own picture and checks)
+    // not ported: setContent, captureRoboImage, assertExists, assertCountEquals (in app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#swapMidpoint)
     protected fun framesUntil(what: String, limit: Int = 600, present: () -> Boolean) {
         var frames = 0
         while (!present()) {
@@ -242,8 +285,8 @@ abstract class ScreenshotBase {
     // frames or settle run, in the order the pictures were recorded with (the looper is not idled here, the test clock
     // does not move). Bounded by [limitMillis] of real time, past which the test fails naming [what].
     // https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/1.10.2/kotlinx-coroutines-core/jvm/src/scheduling/CoroutineScheduler.kt#toString
-    // not ported: the worker states and running workers queues (a task queued is in the queues, a task running holds
-    // a CPU or is a blocking task), Pool Size, created workers
+    // not ported: worker states, running workers queues, Pool Size, created workers (platform: queues, CPUs and
+    // blocking tasks already tell)
     protected fun offMainDone(what: String, limitMillis: Long = 30_000) {
         val end = System.currentTimeMillis() + limitMillis
         while (true) {

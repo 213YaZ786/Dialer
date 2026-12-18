@@ -25,6 +25,10 @@
         <!-- SMS, to check that the encrypted line of a call is really its own. -->
         <package android:name="com.yaz.sms" />
         <package android:name="com.yaz.sms.debug" />
+        <!-- The emergency call's screen is the system Phone app's: Dialer checks it is on. -->
+        <intent>
+            <action android:name="android.telecom.InCallService" />
+        </intent>
         <!-- The person page asks whether an app answers each of its tiles, and hides the tile otherwise
              (https://developer.android.com/training/package-visibility/declaring). -->
         <intent>
@@ -245,7 +249,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:screenOrientation="nosensor"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Dialer" />
+            android:theme="@style/Theme.Dialer.Call" />
 
         <!-- Bound by Telecom while there are calls, because Dialer is the phone app.
              Telecom rings and vibrates itself (RINGING false), so the contact's

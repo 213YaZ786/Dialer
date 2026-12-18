@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onLongClick
+import com.yaz.dialer.ui.component.DropdownMenuGroup
+import com.yaz.dialer.ui.component.GlassMenu
 import com.yaz.dialer.ui.component.PillItem
 import com.yaz.dialer.ui.component.PillMenu
 import com.yaz.dialer.ui.component.PillMotion
@@ -212,12 +214,12 @@ fun NumberScreen(
 
     // The model's call button, held, chooses the account, then calls (onLongClick: AccountSelectionActivity with the
     // accounts that call tel: numbers, only when there are two or more and a number). Its way in here is a tile, Call
-    // via, shown only then; the accounts are the dialpad's Call via rows (OptionsPopupMenu.show, callViaItems) on the
-    // kit's PillMenu, lifted from the page's tiles; the account chosen, the call is placed with it as CallIntentBuilder
+    // via, shown only then; the accounts are the dialpad's Call via rows (OptionsPopupMenu.show, CallViaRows) in the
+    // kit's GlassMenu, under the page's tiles; the account chosen, the call is placed with it as CallIntentBuilder
     // sets it.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/calldetails/CallDetailsHeaderViewHolder.java#onLongClick
     // not ported: AccountSelectionActivity.createIntent (in app/src/main/java/com/yaz/dialer/feature/dialpad/DialpadScreen.kt#OptionsPopupMenu), DialerUtils.startActivityWithErrorToast (platform: the choice opens on this page)
-    val callbackButton = rememberPillMenu()
+    var callViaExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val popupMenu = remember { com.yaz.dialer.feature.dialpad.buildOptionsMenu() }
     val callWithItem = remember(number, hidden) {
         popupMenu.show(context, isDigitsEmpty = hidden || number.isEmpty(), selectedAccount = null)
@@ -227,7 +229,7 @@ fun NumberScreen(
     fun onLongClick(): Boolean {
         if (canCallVia) {
             popupMenu.show(context, isDigitsEmpty = hidden || number.isEmpty(), selectedAccount = null)
-            callbackButton.open()
+            callViaExpanded = true
             return true
         }
         return false
@@ -325,7 +327,7 @@ fun NumberScreen(
 
                 if (!hidden) {
                     Spacer(Modifier.height(28.dp))
-                    Column(Modifier.fillMaxWidth().then(callbackButton.tracker), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         PersonActions(
                             number = if (hidden) null else number,
                             contactId = contact?.contactId,
@@ -379,7 +381,15 @@ fun NumberScreen(
                             Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight)))
                             Text("Block numbers starting like this")
                         }
-                        PillMenu(callbackButton, com.yaz.dialer.feature.dialpad.callViaItems(callWithItem, ::onPhoneAccountSelected))
+                        // Call via's accounts in the kit's GlassMenu anchored on the tiles' column, a tap on a row calling
+                        // with that account (point 168).
+                        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuPopupContent
+                        // not ported: GlassMenu (the kit's copy in ui/component, called as it is)
+                        GlassMenu(expanded = callViaExpanded, onDismissRequest = { callViaExpanded = false }) {
+                            DropdownMenuGroup(index = 0, count = 1) {
+                                com.yaz.dialer.feature.dialpad.CallViaRows(callWithItem, ::onPhoneAccountSelected) { callViaExpanded = false }
+                            }
+                        }
                     }
                 }
 

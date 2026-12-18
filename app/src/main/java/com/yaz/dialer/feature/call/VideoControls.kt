@@ -70,7 +70,7 @@ fun VideoCallLayer(
     call: CallInfo,
     actions: CallStore,
     onAddCall: () -> Unit,
-    onHangUp: (Offset) -> Unit
+    onHangUp: () -> Unit
 ) {
     val haptics = rememberHaptics()
     var open by rememberSaveable(call.id) { mutableStateOf(false) }
@@ -116,7 +116,6 @@ fun VideoCallLayer(
                 )
                 .menuPane(menuPane)
         ) {
-            var hangUpAt by remember { mutableStateOf(Offset.Zero) }
             val hangUp: @Composable () -> Unit = { Appear(order = 0) {
                 GlassCallButton(
                     icon = AppIcons.CallEnd,
@@ -125,8 +124,7 @@ fun VideoCallLayer(
                     contentColor = customColors().hangUpFill.onAccent,
                     size = VideoButton,
                     labelShown = false,
-                    onCenter = { hangUpAt = it },
-                    onClick = { onHangUp(hangUpAt) }
+                    onClick = onHangUp
                 )
             } }
             val controls: @Composable () -> Unit = { Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -196,7 +194,6 @@ private fun Unfolded(state: CallsState, call: CallInfo, actions: CallStore, onAd
         icon = routeIcon(route?.kind),
         label = route?.label ?: "Speaker",
         on = route != null && route.kind != AudioRoute.Kind.EARPIECE,
-        motion = if (route?.kind == AudioRoute.Kind.SPEAKER) ControlMotion.WAVES else ControlMotion.NONE,
         order = 2,
         diameter = SmallButton,
         labelShown = false,

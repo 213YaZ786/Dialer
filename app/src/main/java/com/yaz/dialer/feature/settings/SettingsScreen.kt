@@ -81,6 +81,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.yaz.dialer.BuildConfig
 import com.yaz.dialer.R
+import com.yaz.dialer.core.call.SystemCallScreen
 import com.yaz.dialer.core.dial.SalesCalls
 import com.yaz.dialer.core.network.CellWatch
 import com.yaz.dialer.core.network.Protocol
@@ -507,13 +508,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                 if (wide) {
                     // The warning above both panes, as the main screen's setup card sat above its list.
                     Column(Modifier.fillMaxSize()) {
-                        if (setup.screeningMissing) {
-                            SettingsHeaderSpacer(padding)
-                            ScreeningWarning(setup, Modifier.align(Alignment.CenterHorizontally))
-                        }
+                        val warned = setup.callScreenMissing || setup.screeningMissing
+                        if (warned) SettingsHeaderSpacer(padding)
+                        if (setup.callScreenMissing) CallScreenWarning(Modifier.align(Alignment.CenterHorizontally))
+                        if (setup.screeningMissing) ScreeningWarning(setup, Modifier.align(Alignment.CenterHorizontally))
                         SettingsListDetail(
                             // SettingsListDetail adds its own 24 dp: 8 dp less in the header gives the 16.
-                            padding = if (setup.screeningMissing) PaddingValues() else PaddingValues(top = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(0.dp)),
+                            padding = if (warned) PaddingValues() else PaddingValues(top = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(0.dp)),
                             sections = SECTIONS,
                             section = section,
                             onSection = { sectionId = it.id },
@@ -532,6 +533,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHelplines: () -> Unit = {}, onOpenC
                     ) {
                         SettingsHeaderSpacer(padding)
                         Spacer(Modifier.height(16.dp))
+                        if (setup.callScreenMissing) CallScreenWarning(Modifier.align(Alignment.CenterHorizontally))
                         if (setup.screeningMissing) ScreeningWarning(setup, Modifier.align(Alignment.CenterHorizontally))
                         SettingsFoldedSections(SECTIONS, open = openSection, onOpen = { openId = it?.id.orEmpty() }, padding = padding) { which -> body(which) }
                         Spacer(Modifier.height(24.dp))
@@ -760,16 +762,41 @@ private fun RememberedSimsDialog(onDismiss: () -> Unit) {
 @Composable
 private fun ScreeningWarning(setup: Setup, modifier: Modifier = Modifier) {
     val step = SetupStep.SCREENING
+    SettingsWarning("Spam calls can ring", setup.action(step), onClick = { setup.run(step) }, modifier = modifier)
+}
+
+/**
+ * The warning above the sections while Android's own Phone app is turned off: Telecom shows an emergency call there,
+ * never in the default phone app, so such a call would have no screen. Its button opens that app's page in Android's
+ * settings (SystemCallScreen.settingsIntent). Above the screening warning when both show.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/164e69f0ebde50bdcaf27add18370694cbdc39b0b2546fee2e187b2e207bd828/app/src/main/java/com/yaz/dialer/feature/main/SetupZone.kt#SetupZone
+ */
+@Composable
+private fun CallScreenWarning(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    SettingsWarning(
+        "An emergency call would show no screen", "Turn on Android's Phone app",
+        onClick = { SystemCallScreen.openSettings(context) }, modifier = modifier
+    )
+}
+
+/**
+ * The form both warnings share, the setup card's: a centred column straight on the page, its title in the error
+ * colour, its button.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/164e69f0ebde50bdcaf27add18370694cbdc39b0b2546fee2e187b2e207bd828/app/src/main/java/com/yaz/dialer/feature/main/SetupZone.kt#SetupZone
+ */
+@Composable
+private fun SettingsWarning(title: String, action: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
         // Laid on the page, so its words start at the page's one gutter.
         modifier = modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = PageGutter).padding(bottom = 22.dp)
     ) {
-        // In the error colour: a filter that is not working, as the guide's tile shows it.
-        Text("Spam calls can ring", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+        // In the error colour: something that is not working, as the guide's tile shows it.
+        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BoldButton(filled = true, onClick = { setup.run(step) }) { Text(setup.action(step)) }
+            BoldButton(filled = true, onClick = onClick) { Text(action) }
         }
     }
 }

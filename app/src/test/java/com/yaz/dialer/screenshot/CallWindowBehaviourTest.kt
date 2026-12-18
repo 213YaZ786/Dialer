@@ -192,6 +192,24 @@ class CallWindowBehaviourTest : ScreenshotBase() {
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_NOSENSOR, info.screenOrientation)
     }
 
+    // ---- Point 171: the window opens and closes without the system's transition, as Theme.InCallScreen's
+    // windowAnimationStyle @null; the app's other windows keep the platform's (Theme.Dialer).
+    // windowResizesAndHoldsItsOrientation's read of the manifest, then the activity's theme read as a Theme reads it.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallWindowBehaviourTest.kt#windowResizesAndHoldsItsOrientation
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/theme/res/values/styles.xml#Theme.InCallScreen
+    @Test
+    fun windowHasNoWindowAnimation() {
+        val info: ActivityInfo = app.packageManager.getActivityInfo(ComponentName(app, CallActivity::class.java), 0)
+        val theme = app.resources.newTheme().apply { applyStyle(info.theme, true) }
+        val values = theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowAnimationStyle))
+        assertEquals(0, values.getResourceId(0, 0))
+        values.recycle()
+        val parent = app.resources.newTheme().apply { applyStyle(com.yaz.dialer.R.style.Theme_Dialer, true) }
+        val parentValues = parent.obtainStyledAttributes(intArrayOf(android.R.attr.windowAnimationStyle))
+        assertTrue(parentValues.getResourceId(0, 0) != 0)
+        parentValues.recycle()
+    }
+
     // ---- Point 104: "Write your own" a row, its dialog.
 
     private val sent = mutableListOf<String>()

@@ -33,6 +33,16 @@ class Screening : CallScreeningService(), KoinComponent {
             respondToCall(details, allow)
             return
         }
+        // Within two days of an emergency call nothing is blocked, so the emergency service can call back: the model
+        // returns before any blocking, as here before every rule (hidden, prefix, sales, unknown, spoofed). Its time
+        // is in device-protected storage, read before the first unlock too.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/InCallPresenter.java#onCallAdded
+        // not ported: externalCallList, callList, setBoundAndWaitingForOutgoingCall, registerCallback (in app/src/main/java/com/yaz/dialer/core/call/CallStore.kt#CallStore)
+        // not ported: BlockedNumberContract, silenceRinger (platform: Telecom blocks Android's blocked numbers itself)
+        if (EmergencyCallUtil.hasRecentEmergencyCall(this)) {
+            respondToCall(details, allow)
+            return
+        }
         // Telecom binds this service before the first unlock after a boot too (it is direct boot
         // aware, as the LineageOS Dialer's call service is): the settings and the contacts live in
         // storage that is still locked then, so only the copy of the four choices is read, and a

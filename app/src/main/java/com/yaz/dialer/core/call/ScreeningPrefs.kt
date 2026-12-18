@@ -7,7 +7,8 @@ import com.yaz.dialer.data.settings.Settings
  * What Screening decides with. A copy of these four choices is kept in the
  * device-protected storage, the only one Android lets an app read before the
  * first unlock after a boot (GrapheneOS reboots an idle phone by itself): a
- * call that comes in then is still screened.
+ * call that comes in then is still screened. The file also holds the last
+ * emergency call's time (EmergencyCallUtil), never its number.
  * Source: developer.android.com/training/articles/direct-boot ("Access
  * device encrypted storage": createDeviceProtectedStorageContext). Only
  * switches are kept there, never a number.
@@ -19,7 +20,8 @@ data class ScreeningPrefs(
     val silenceUnknown: Boolean = false
 ) {
     companion object {
-        private const val FILE = "screening"
+        // EmergencyCallUtil keeps the last emergency call's time here too.
+        internal const val FILE = "screening"
 
         fun of(settings: Settings) = ScreeningPrefs(
             blockSpoofed = settings.blockSpoofed,

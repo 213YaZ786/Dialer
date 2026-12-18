@@ -31,6 +31,9 @@ import com.yaz.dialer.ui.component.DropdownMenuItemContent
 import com.yaz.dialer.ui.component.GlassMenu
 import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
 import com.yaz.dialer.ui.component.ReadableMinSize
+import com.yaz.dialer.ui.component.SIGN_CONTRAST
+import com.yaz.dialer.ui.component.readableOver
+import com.yaz.dialer.ui.component.washedGround
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.semantics.contentDescription
@@ -40,12 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -93,13 +91,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -110,9 +105,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
@@ -138,7 +130,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.hypot
 
 /** How a control answers when it is turned on or used. */
-enum class ControlMotion { NONE, TURN, WAVES }
+enum class ControlMotion { NONE, TURN }
 
 /**
  * One button of the call, as the screen offers it: what it shows, whether it is on, whether it can be used, what
@@ -148,7 +140,8 @@ private class CallButton(
     val icon: ImageVector,
     val label: String,
     val on: Boolean,
-    val enabled: Boolean,
+    // A var, as ButtonController's isEnabled: setEnabled below turns a whole grid off.
+    var enabled: Boolean,
     // The button's content description, as its controller sets it (ButtonController's checkedDescription and
     // uncheckedDescription, the label when it gives none).
     val description: String = label,
@@ -157,6 +150,21 @@ private class CallButton(
     val extra: @Composable () -> Unit = {},
     val onClick: () -> Unit
 )
+
+/**
+ * Every button of the grid takes [enabled], as InCallFragment's setEnabled sets each of its button controllers (each
+ * ButtonController's setEnabled sets its CheckableLabeledButton, which then draws its icon and its label at
+ * DISABLED_STATE_OPACITY and takes no click). Called on the placed cells, so a grid turned off keeps every button
+ * drawn where it stood (requests.md point 171).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/incall/impl/InCallFragment.java#setEnabled
+ * not ported: LogUtil (platform: the app logs nothing of a call)
+ * not ported: updateButtonStates run again after setEnabled, which would take a disabled conflict out of its cell (point 171)
+ */
+private fun setEnabled(buttonControllers: List<CallButton>, enabled: Boolean) {
+    for (buttonController in buttonControllers) {
+        buttonController.enabled = enabled
+    }
+}
 
 /**
  * Info about how a "Speaker" button should be displayed, LineageOS's SpeakerButtonInfo (Apache-2.0), read from the
@@ -242,7 +250,9 @@ fun CallControls(
     call: CallInfo,
     actions: CallStore,
     onKeypad: () -> Unit,
-    onAddCall: () -> Unit
+    onAddCall: () -> Unit,
+    // CallButtonPresenter.updateUi's isEnabled: false once the call has ended, every button drawn but disabled.
+    enabled: Boolean = true
 ) {
     var routes by rememberSaveable { mutableStateOf(false) }
     var more by rememberSaveable { mutableStateOf(false) }
@@ -302,7 +312,6 @@ fun CallControls(
         on = info.isChecked,
         enabled = true,
         description = if (nonBluetoothMode && !info.isChecked) isOffContentDescription else isOnContentDescription,
-        motion = if (route?.kind == AudioRoute.Kind.SPEAKER) ControlMotion.WAVES else ControlMotion.NONE,
         onLongPress = { routes = true },
         extra = {
             RouteMenu(expanded = routes, state = state, onPick = {
@@ -411,6 +420,10 @@ fun CallControls(
     val buttonsPlaced = buttonsToPlace.mapNotNull { buttons[it] } + if (needsMore) listOf(moreButton) else emptyList()
     // Each placed button's InCallButtonIds, More after the last id (BUTTON_COUNT): the grid keys its cells by them.
     val buttonIds = buttonsToPlace.filter { it in buttons } + if (needsMore) listOf(InCallButtonIds.BUTTON_COUNT) else emptyList()
+    // CallButtonPresenter.updateUi: inCallButtonUi.setEnabled(isEnabled) before updateButtonsState, whose enableButton
+    // calls then give each button its own state (the CallButtons above); so only the grid turned off changes them.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/CallButtonPresenter.java#updateUi
+    if (!enabled) setEnabled(buttonsPlaced, enabled)
     IncallButtonGrid(buttonsPlaced, buttonIds)
 }
 
@@ -567,7 +580,6 @@ private const val INCALL_NUM_ROWS = 2
 @Composable
 private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int) {
     val haptics = rememberHaptics()
-    val accent = MaterialTheme.colorScheme.primary
     val motionScheme = MaterialTheme.motionScheme
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
@@ -599,7 +611,8 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
     // incall_labeled_button_icon_size, the image inside the round icon view.
     val imageSize = IncallLabeledButtonIconSize
     // The container's shape at this moment, its morph included, as IconToggleButton resolves it (shapeForInteraction):
-    // the same Shape draws the container, the checked wash and the waves (requests.md point 88).
+    // the same Shape draws the container and the checked wash (requests.md point 88). Nothing moves around it while it
+    // is checked: CheckableLabeledButton has no animation of its own (requests.md point 167).
     val shape = shapeForInteraction(button.on, shapes, press)
 
     Appear(order) {
@@ -643,7 +656,6 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                         scaleX = sink
                         scaleY = sink
                     }
-                    .then(if (button.motion == ControlMotion.WAVES && button.on) Modifier.soundWaves(accent, shape) else Modifier)
             ) {
                 // iconView: setDuplicateParentStateEnabled(true), its press and checked state the button's.
                 IconToggleButtonImpl(
@@ -680,7 +692,7 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                         Icon(
                             shown,
                             contentDescription = null,
-                            tint = lerpColor(colors.contentColor(button.enabled, checked = false), colors.contentColor(button.enabled, checked = true), fill),
+                            tint = lerpColor(tonalGlassContent(colors, button.enabled), colors.contentColor(button.enabled, checked = true), fill),
                             modifier = Modifier.size(imageSize).testTag("iconDrawable").graphicsLayer { rotationZ = turn.value }
                         )
                     }
@@ -756,6 +768,20 @@ internal fun tonalGlassBody(shape: Shape, colors: IconToggleButtonColors, enable
     val containerColor = colors.containerColor(enabled, checked = false)
     val tinted = rememberTinted(glass, containerColor.copy(alpha = if (glass?.dark == true) 0.30f else 0.42f))
     return if (tinted != null) Modifier.glassZone(shape, tinted, lens = 1.3f) else Modifier.background(containerColor, shape)
+}
+
+/**
+ * The unchecked content over tonalGlassBody's container: in glass, by its ratio against the container's tint over
+ * the ground (ZoneSurface.kt's readableOver, point 169), as BoldIconButton reads its sign; else the role's own.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#tonalGlassBody
+ */
+@Composable
+internal fun tonalGlassContent(colors: IconToggleButtonColors, enabled: Boolean): Color {
+    val glass = LocalGlass.current
+    val containerColor = colors.containerColor(enabled, checked = false)
+    val tinted = containerColor.copy(alpha = if (glass?.dark == true) 0.30f else 0.42f)
+    val content = colors.contentColor(enabled, checked = false)
+    return if (glass != null && enabled) readableOver(washedGround(glass.ground, tinted), content, MaterialTheme.colorScheme.onSurface, SIGN_CONTRAST) else content
 }
 
 /**
@@ -1017,7 +1043,7 @@ private fun rememberAnimatedShape(
 /**
  * Hang up apart under the pills: the visual's wide red pill (200 x 72 dp, the icon 32 dp, the visual validated
  * 2026-11-06), round at rest (CornerFull) and the medium corner pressed (MediumIconButtonTokens), in GlassCallButton's
- * red glass (its tint and onCenter, so the wave of glass starts at its centre). No halo nor shadow of its own: the
+ * red glass (its tint; no wave at hang up, the model's end is still: requests.md point 171). No halo nor shadow of its own: the
  * glass lives inside its shape. A sibling of GlassCallButton, which is kept for the incoming call's buttons (not ported:
  * GlassCallButton, it stays in IncomingChoice):
  * https://github.com/213YaZ786/Dialer/blob/main/app/src/main/java/com/yaz/dialer/feature/call/IncomingChoice.kt#GlassCallButton
@@ -1027,7 +1053,6 @@ private fun rememberAnimatedShape(
  */
 @Composable
 internal fun EndCallButton(
-    onCenter: ((Offset) -> Unit)? = null,
     onClick: () -> Unit
 ) {
     // Hang up red as the theme's custom colour: filled, its accent under its onAccent.
@@ -1058,7 +1083,6 @@ internal fun EndCallButton(
                 scaleX = sink
                 scaleY = sink
             }
-            .then(if (onCenter != null) Modifier.onGloballyPositioned { onCenter(it.boundsInRoot().center) } else Modifier)
     ) {
         val base = Modifier.size(width, height).clip(shape)
         Box(
@@ -1066,7 +1090,13 @@ internal fun EndCallButton(
             modifier = (if (tinted != null) base.glassZone(shape, tinted, lens = 1.6f) else base.background(color))
                 .clickable(interactionSource = press, indication = null, role = Role.Button, onClickLabel = "Hang up", onClick = onClick)
         ) {
-            Icon(AppIcons.CallEnd, contentDescription = "Hang up", tint = hangUp.onAccent, modifier = Modifier.size(32.dp))
+            // On the glass, by its ratio against the red at 0.66 over the ground (readableOver, point 169).
+            val sign = if (tinted != null) {
+                readableOver(washedGround(tinted.ground, tinted.zoneTint), hangUp.onAccent, MaterialTheme.colorScheme.onSurface, SIGN_CONTRAST, MaterialTheme.colorScheme.surface, keep = SIGN_CONTRAST)
+            } else {
+                hangUp.onAccent
+            }
+            Icon(AppIcons.CallEnd, contentDescription = "Hang up", tint = sign, modifier = Modifier.size(32.dp))
         }
     }
 }
@@ -1107,7 +1137,7 @@ fun Appear(order: Int, modifier: Modifier = Modifier, content: @Composable () ->
 /**
  * One control: a round drop of glass that sinks under the finger. Turned
  * on, the accent fills it from the centre like a drop spreading, and its
- * icon turns into the other one; the speaker, while on, sends out waves.
+ * icon turns into the other one.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1132,7 +1162,6 @@ fun CallControl(
     // https://github.com/LineageOS/android_packages_apps_Dialer/blob/lineage-22.2/java/com/android/incallui/incall/impl/CheckableLabeledButton.java#init
     val iconSize = diameter
     val haptics = rememberHaptics()
-    val accent = MaterialTheme.colorScheme.primary
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     // DialerTheme's expressive scheme, as CallPill: the press fast spatial, the light and the turn default spatial.
@@ -1190,7 +1219,6 @@ fun CallControl(
                         scaleX = sink
                         scaleY = sink
                     }
-                    .then(if (motion == ControlMotion.WAVES && on) Modifier.soundWaves(accent) else Modifier)
             ) {
                 // The filled tonal icon toggle button's roles, as CheckableLabeledButton's, in the kit's glass.
                 val colors = IconButtonDefaults.filledTonalIconToggleButtonColors()
@@ -1222,7 +1250,7 @@ fun CallControl(
                         Icon(
                             shown,
                             contentDescription = null,
-                            tint = lerpColor(colors.contentColor(enabled, checked = false), colors.contentColor(enabled, checked = true), fill),
+                            tint = lerpColor(tonalGlassContent(colors, enabled), colors.contentColor(enabled, checked = true), fill),
                             modifier = Modifier.size(imageSize).testTag("iconDrawable").graphicsLayer { rotationZ = turn.value }
                         )
                     }
@@ -1256,65 +1284,6 @@ fun CallControl(
                         overflow = TextOverflow.Ellipsis,
                         autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = labelSize, stepSize = 0.5.sp)
                     )
-                }
-            }
-        }
-    }
-}
-
-/** Arcs of sound leaving the button on both sides, one after the other, while the speaker is on (and the face while dialing). */
-@Composable
-internal fun Modifier.soundWaves(color: Color): Modifier {
-    // A loop, kept on its own linear clock: the scheme's specs are finite springs, the sound goes on while the speaker is.
-    val waves = rememberInfiniteTransition(label = "waves")
-    val t by waves.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "t")
-    return drawBehind {
-        val r = size.minDimension / 2f
-        for (k in 0 until 2) {
-            val p = (t + k / 2f) % 1f
-            val radius = r * (1.05f + 0.45f * p)
-            val a = (1f - p) * (1f - p) * 0.6f
-            val stroke = Stroke(width = 2.5.dp.toPx() * (1f - 0.5f * p))
-            val box = Size(radius * 2, radius * 2)
-            val topLeft = Offset(center.x - radius, center.y - radius)
-            drawArc(color.copy(alpha = a), -35f, 70f, false, topLeft, box, style = stroke)
-            drawArc(color.copy(alpha = a), 145f, 70f, false, topLeft, box, style = stroke)
-        }
-    }
-}
-
-/**
- * The waves of a button of the sheet (requests.md point 88): the button's own outline at this moment ([shape], its
- * morph included) growing out of it, one after the other, drawn on its left and right sides only. The outline made as
- * SparklePressNode makes its own (shape.createOutline at the area's size), drawn by Outline.kt's drawOutline as a stroke.
- * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/SparklePress.kt#SparklePressNode
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-graphics/src/commonMain/kotlin/androidx/compose/ui/graphics/Outline.kt#drawOutline
- * not ported: SparklePressNode's onAttach, its press interactions and its SparkleRipple shader (the waves loop while
- * the speaker is on, no press), drawOutline's Brush overload (one colour)
- */
-@Composable
-internal fun Modifier.soundWaves(color: Color, shape: Shape): Modifier {
-    // A loop, kept on its own linear clock: the scheme's specs are finite springs, the sound goes on while the speaker is.
-    val waves = rememberInfiniteTransition(label = "waves")
-    val t by waves.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "t")
-    return drawBehind {
-        val r = size.minDimension / 2f
-        for (k in 0 until 2) {
-            val p = (t + k / 2f) % 1f
-            // As the arcs: from 1.05 to 1.5 times the half side, here added around the outline.
-            val grow = r * (0.05f + 0.45f * p)
-            val a = (1f - p) * (1f - p) * 0.6f
-            val strokeWidth = 2.5.dp.toPx() * (1f - 0.5f * p)
-            val stroke = Stroke(width = strokeWidth)
-            val outer = grow + strokeWidth
-            inset(left = -grow, top = -grow, right = -grow, bottom = -grow) {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                // The left side: what lies left of the button itself; then the right side.
-                clipRect(left = -outer, top = -outer, right = grow, bottom = size.height + outer) {
-                    drawOutline(outline, color, alpha = a, style = stroke)
-                }
-                clipRect(left = size.width - grow, top = -outer, right = size.width + outer, bottom = size.height + outer) {
-                    drawOutline(outline, color, alpha = a, style = stroke)
                 }
             }
         }

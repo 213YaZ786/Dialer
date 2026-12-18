@@ -34,6 +34,9 @@ import com.yaz.dialer.ui.component.ContactAvatar
 import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.SearchPill
 import com.yaz.dialer.ui.component.ZoneAlertDialog
+import com.yaz.dialer.ui.component.softBottomEdge
+import com.yaz.dialer.ui.component.softTopEdge
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.yaz.dialer.ui.icon.AppIcons
 
 /**
@@ -76,7 +79,18 @@ fun SpeedDialDialog(digit: Int, people: List<Person>, onPick: (String) -> Unit, 
                 // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AlertDialog.kt#AlertDialogContent
                 // not ported: AlertDialogContent (the kit's ZoneAlertDialog is its port; only its sizing is read here)
                 // fixed size: the dialog's height never follows the matches
-                LazyColumn(Modifier.fillMaxWidth().height(360.dp)) {
+                // Both cut edges fade while more waits beyond them (point 170); FadedEdgeBox scrolls a Column, so the
+                // lazy list takes its two gradients from the kit's soft edges, driven by its own state.
+                // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt#FadedEdgeBox
+                val listState = rememberLazyListState()
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(360.dp)
+                        .softTopEdge({ 0.dp }, { if (listState.canScrollBackward) 1f else 0f })
+                        .softBottomEdge({ 0.dp }, { if (listState.canScrollForward) 1f else 0f }),
+                    state = listState
+                ) {
                     if (shown.isEmpty()) item(key = "none") {
                         Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
                             Text("No one found", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

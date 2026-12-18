@@ -78,7 +78,7 @@ import java.io.FileNotFoundException
  * Calls' people, and one person whose poster was chosen in Contacts (a gradient photo, no face).
  * Written as Frontr's SettingsScreenshotTest draws the real screen
  * https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt#SettingsScreenshotTest
- * The clock is held: the ringing, the dialing waves and the hold's breath never rest. Each picture waits for the work
+ * The clock is held: the ringing and the hold's breath never rest. Each picture waits for the work
  * done off the main thread (the caller's place, the poster's photo) to land before it is taken (settled).
  */
 @RunWith(AndroidJUnit4::class)

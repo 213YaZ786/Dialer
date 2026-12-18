@@ -65,6 +65,9 @@ import com.yaz.dialer.feature.settings.SettingsScreen
 import com.yaz.dialer.navigation.ReadableScroll
 import com.yaz.dialer.ui.component.SetupTile
 import com.yaz.dialer.ui.component.left
+import com.yaz.dialer.ui.glass.glassLookOf
+import com.yaz.dialer.ui.theme.DialerDarkColors
+import com.yaz.dialer.ui.theme.DialerLightColors
 import com.yaz.dialer.ui.theme.DialerSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -562,6 +565,22 @@ class SettingsBehaviourTest : ScreenshotBase() {
         assertFalse(client.shouldOverrideUrlLoading(webView, request("https://www.zelfmoordpreventie.nl/", redirect = true)))
         assertTrue(client.shouldOverrideUrlLoading(webView, request("http://www.113.nl/", redirect = true)))
         purgeWebView(webView)
+    }
+
+    // Point 97: the app's ground is one wash of the container tone from the top, by day and by night, as DialerSurface
+    // asks for its look (quiet, liquid zones).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/Glass.kt#glassLookOf
+    @Test
+    fun glassLookOfGroundIsOneWash() {
+        for ((scheme, alpha) in listOf(DialerLightColors to 0.80f, DialerDarkColors to 0.55f)) {
+            val halos = glassLookOf(scheme, quiet = true, liquidZones = true).halos
+            assertEquals(1, halos.size)
+            val halo = halos.single()
+            assertEquals(0.5f, halo.x, 0f)
+            assertEquals(0f, halo.y, 0f)
+            assertEquals(1.2f, halo.radius, 0f)
+            assertEquals(scheme.primaryContainer.copy(alpha = alpha), halo.color)
+        }
     }
 
     private companion object {

@@ -9,6 +9,7 @@ import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
 import android.telecom.CallEndpointException
 import android.telecom.InCallService
+import android.telephony.TelephonyManager
 import androidx.annotation.RequiresApi
 import com.yaz.dialer.core.helplines.SensitiveCallLog
 import com.yaz.dialer.core.helplines.SensitivePhoneNumbers
@@ -221,6 +222,21 @@ class DialerInCallService : InCallService(), KoinComponent, CallStore.Controls {
     // Controls for the call screen.
 
     override fun applyMute(muted: Boolean) = setMuted(muted)
+
+    companion object {
+        /**
+         * Whether [call] is an emergency call: its handle known to Android as an emergency number. LineageOS Dialer's
+         * TelecomCallUtil#isEmergencyCall (Apache-2.0); a phone without telephony, or a failure, answers false.
+         * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomCallUtil.java#isEmergencyCall
+         * not ported: Assert.isNotNull (platform: Kotlin's non-null type)
+         */
+        fun isEmergencyCall(telephonyManager: TelephonyManager?, call: Call): Boolean {
+            val handle = call.details.handle
+            return runCatching {
+                telephonyManager?.isEmergencyNumber(if (handle == null) "" else handle.schemeSpecificPart)
+            }.getOrNull() == true
+        }
+    }
 
     override fun applyRoute(route: AudioRoute) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

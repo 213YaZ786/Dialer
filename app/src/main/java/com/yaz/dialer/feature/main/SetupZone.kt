@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.yaz.dialer.core.call.SystemCallScreen
 
 /** What Dialer needs before it can take calls, in the order it is asked. */
 internal enum class SetupStep(val title: String, val message: String, val action: String) {
@@ -49,7 +50,9 @@ internal class Setup(
     /** Another app (or none) is the caller ID and spam app: Telecom does not ask Dialer to screen calls. */
     val screeningMissing: Boolean,
     /** Android no longer shows the question for the screening role. */
-    val screeningBlocked: Boolean
+    val screeningBlocked: Boolean,
+    /** Android's own Phone app, which shows an emergency call, is turned off (SystemCallScreen.missing). */
+    val callScreenMissing: Boolean = false
 ) {
     /** The label of [step]'s button: Android's page once it no longer asks. */
     fun action(step: SetupStep): String =
@@ -90,7 +93,8 @@ internal fun rememberSetup(): Setup {
         checks++
     }
     val screeningMissing = remember(checks) { screeningMissing(context) }
-    return Setup(screeningMissing = screeningMissing, screeningBlocked = screeningBlocked, run = { wanted ->
+    val callScreenMissing = remember(checks) { SystemCallScreen.missing(context) }
+    return Setup(screeningMissing = screeningMissing, screeningBlocked = screeningBlocked, callScreenMissing = callScreenMissing, run = { wanted ->
         when (wanted) {
             SetupStep.ROLE -> role.launch(
                 context.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_DIALER)
@@ -124,6 +128,9 @@ private const val NO_QUESTION_MS = 250L
 
 /** The preferences file that keeps what the guide remembers: "asked_" + a permission group's key. */
 internal const val SETUP = "setup"
+
+/** In [SETUP]: "Not now" answered to the tabs' dialog on Android's own Phone app turned off, remembered for good. */
+internal const val ASKED_CALL_SCREEN = "asked_call_screen"
 
 /**
  * Android's default apps page, where the caller ID and spam app is chosen when the role is no longer asked:

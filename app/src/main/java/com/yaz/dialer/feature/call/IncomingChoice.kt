@@ -1,6 +1,9 @@
 package com.yaz.dialer.feature.call
 
 import com.yaz.dialer.ui.component.GlassWave
+import com.yaz.dialer.ui.component.SIGN_CONTRAST
+import com.yaz.dialer.ui.component.readableOver
+import com.yaz.dialer.ui.component.washedGround
 import com.yaz.dialer.ui.component.drawGlassWave
 
 import androidx.compose.animation.core.Animatable
@@ -323,7 +326,13 @@ fun GlassCallButton(
                 modifier = (if (tinted != null) base.glassZone(CircleShape, tinted, lens = 1.6f) else base.background(color))
                     .clickable(interactionSource = press, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
             ) {
-                Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(size * 0.4f))
+                // On the glass, by its ratio against the colour at 0.66 over the ground (readableOver, point 169).
+                val sign = if (tinted != null) {
+                    readableOver(washedGround(tinted.ground, tinted.zoneTint), contentColor, MaterialTheme.colorScheme.onSurface, SIGN_CONTRAST, MaterialTheme.colorScheme.surface, keep = SIGN_CONTRAST)
+                } else {
+                    contentColor
+                }
+                Icon(icon, contentDescription = label, tint = sign, modifier = Modifier.size(size * 0.4f))
             }
         }
         if (labelShown) {

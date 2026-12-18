@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
+import com.yaz.dialer.ui.component.groundSide
 
 /*
  * Liquid glass over Material You.
@@ -35,8 +36,8 @@ import androidx.compose.ui.graphics.luminance
  * (Suite U19, 2026-12-03): borders, outlines and elevation are Material 3's
  * own, by component; with glass off the app is stock Material You.
  *
- * Behind the zones lies an ambient light: soft halos in the wallpaper's
- * colours over the page's own ground. Because that light is known, a zone
+ * Behind the zones lies an ambient light: one soft wash of the container
+ * tone from the top over the page's own ground. Because that light is known, a zone
  * computes the part of it that it bends on its own, in a shader, without
  * capturing the screen, so a list of cards costs almost nothing. The floating
  * controls do capture what scrolls under them, see GlassBackdrop.
@@ -104,11 +105,12 @@ fun glassLookOf(scheme: ColorScheme, quiet: Boolean = false, liquidZones: Boolea
     return GlassLook(
         dark = dark,
         ground = scheme.background,
+        // One wash of the container tone from the top, chosen on pictures 2026-12-18 (point 97), the kit's linear
+        // falloff as drawn: the former third halo's colour and alphas, at the top centre, 1.2 of the window's width.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/Glass.kt#glassLookOf
         halos = listOf(
-            Halo(0.15f, 0.18f, 0.55f, scheme.primary.copy(alpha = if (dark) 0.30f else 0.35f)),
-            Halo(0.95f, 0.45f, 0.60f, scheme.tertiary.copy(alpha = if (dark) 0.24f else 0.30f)),
-            Halo(0.25f, 0.85f, 0.55f, scheme.primaryContainer.copy(alpha = if (dark) 0.55f else 0.80f)),
-            Halo(0.80f, 0.95f, 0.40f, scheme.primary.copy(alpha = 0.22f))
+            // On the ground's side whatever the wallpaper (groundSide, point 169): the container on Material's baseline.
+            Halo(0.5f, 0f, 1.2f, groundSide(scheme.primaryContainer, scheme.onPrimaryContainer, dark).copy(alpha = if (dark) 0.55f else 0.80f))
         ),
         // Clear enough for the light behind to show through, as polished glass.
         // Liquid zones: the floating panes' clear tint, laid by GlassZone's shader over the bent ground.
@@ -117,7 +119,7 @@ fun glassLookOf(scheme: ColorScheme, quiet: Boolean = false, liquidZones: Boolea
         // By night a deep wash of the accent, so what sits on it reads light as all the night's text.
         // By day as clear as the floating glass (0.70 gave a flat disc, the send button, 2026-10-17),
         // so a chosen or prominent pane stays glass.
-        accentTint = if (dark) scheme.primary.copy(alpha = 0.30f) else scheme.primaryContainer.copy(alpha = 0.42f),
+        accentTint = if (dark) scheme.primary.copy(alpha = 0.30f) else groundSide(scheme.primaryContainer, scheme.onPrimaryContainer, false).copy(alpha = 0.42f),
         quiet = quiet,
         liquidZones = liquidZones
     )

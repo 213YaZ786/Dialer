@@ -68,14 +68,21 @@ object Dialing {
     /**
      * False when the number is empty or the permission is missing. [extras] go to placeCall as LineageOS's
      * TelecomUtil.placeCall gives its call intent's extras (the account, the subject, the video state).
+     * An emergency number, once placed (never delayed): its time recorded, so Screening lets every call through for
+     * two days (EmergencyCallUtil), and a notice when Android's own Phone app, which shows that call, is turned off.
      */
     fun call(context: Context, number: String, extras: Bundle = Bundle()): Boolean {
         val dialable = MalformedNumberRectifier.rectify(number).filter { it.isDigit() || it in "+*#,;" }
         if (dialable.isEmpty() || !canCall(context)) return false
-        return runCatching {
+        val placed = runCatching {
             context.getSystemService(TelecomManager::class.java)
                 .placeCall(Uri.fromParts("tel", dialable, null), extras)
         }.isSuccess
+        if (placed && isEmergencyNumber(context, dialable)) {
+            EmergencyCallUtil.recordLastEmergencyCallTime(context)
+            if (SystemCallScreen.missing(context)) SystemCallScreen.setNotice()
+        }
+        return placed
     }
 
     /**
