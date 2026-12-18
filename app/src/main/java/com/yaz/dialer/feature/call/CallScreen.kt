@@ -147,6 +147,7 @@ import com.yaz.dialer.ui.component.ContactGridBottomRow
 import com.yaz.dialer.ui.component.ContactGridTopRow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import com.yaz.dialer.core.call.Participant
 import com.yaz.dialer.core.dial.T9
 import com.yaz.dialer.data.contacts.PhoneBook
@@ -1245,12 +1246,17 @@ internal fun RollingText(text: String, style: androidx.compose.ui.text.TextStyle
  * not ported: updateBottomRow's label, icons and forwarded number (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#updateBottomRow)
  * not ported: setBase, elapsedRealtime, start, stop, isTimerStarted, LogUtil (platform: Compose recomposes the timer text)
  */
+// The timer's clock, the system's by default; a picture holds it.
+// https://raw.githubusercontent.com/android/nowinandroid/main/core/ui/src/main/kotlin/com/google/samples/apps/nowinandroid/core/ui/LocalTimeZone.kt#LocalTimeZone
+val LocalCallClock = compositionLocalOf<() -> Long> { { System.currentTimeMillis() } }
+
 @Composable
 internal fun elapsed(since: Long): String {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val clock = LocalCallClock.current
+    var now by remember { mutableLongStateOf(clock()) }
     LaunchedEffect(since) {
         while (true) {
-            now = System.currentTimeMillis()
+            now = clock()
             delay(1000L - now % 1000L)
         }
     }

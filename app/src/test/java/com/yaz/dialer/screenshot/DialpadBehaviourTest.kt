@@ -170,6 +170,22 @@ class DialpadBehaviourTest : ScreenshotBase() {
         assertEquals("56", digits())
     }
 
+    // Point 178: keys down, the digits' line keeps its Delete; erasing the last digit brings the keys back (the model's
+    // FAB calls showDialpad, the divergence is said in DialpadScreen's afterTextChanged).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#showDialpad
+    @Test
+    fun eraseLastDigitWithKeysDownBringsKeysBack() {
+        pad("5")
+        touchList()
+        compose.onAllNodes(key('5')).assertCountEquals(0)
+        compose.onAllNodes(roundButton).assertCountEquals(1)
+        compose.onNode(hasContentDescription("Delete") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertEquals("", digits())
+        compose.onAllNodes(key('5')).assertCountEquals(1)
+        compose.onAllNodes(roundButton).assertCountEquals(0)
+    }
+
     @Test
     fun touchWithoutDigitsCloses() {
         var closed = false

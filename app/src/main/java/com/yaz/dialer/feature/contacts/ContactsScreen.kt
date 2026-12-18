@@ -63,6 +63,7 @@ import com.yaz.dialer.data.contacts.ContactsCursor
 import com.yaz.dialer.data.contacts.ContactsCursorLoader
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.ui.component.OneHandedMode
+import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.data.settings.SettingsStore
 import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.component.LoadingMark
@@ -214,10 +215,12 @@ fun ContactsScreen(
                 }
                 val rail = query.isBlank() && adapter.getItemCount() > itemsShown
                 val scope = rememberCoroutineScope()
-                // The list keeps no room for a rail it does not show: the rows centred in the window as every tab's. With
-                // the rail, the rows end where its touch strip begins, the strip's width as measured (LetterRail's
-                // onTouchTargetWidth), so a touch on a row is the row's and a touch on the strip the rail's, as the
-                // model's FastScroller takes only the touches inside its target.
+                // The list keeps no room for a rail it does not show: the rows centred in the window as every tab's, the
+                // end PageGutter from the edge (the start at the window's edge, the capsule begins 56 dp in), the model's click_target layout_marginEnd row_end_margin (16 dp).
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/contact_row.xml#click_target
+                // With the rail, the rows end where its touch strip begins when that is wider, the strip's width as
+                // measured (LetterRail's onTouchTargetWidth), so a touch on a row is the row's and a touch on the strip
+                // the rail's, as the model's FastScroller takes only the touches inside its target.
                 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/FastScroller.java#onTouchEvent
                 var touchTargetWidth by remember { mutableIntStateOf(0) }
                 val railRoom = if (rail) with(LocalDensity.current) { touchTargetWidth.toDp() } else 0.dp
@@ -233,7 +236,7 @@ fun ContactsScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = if (oneHandedMode == OneHandedMode.START) railRoom else 0.dp,
-                        end = if (oneHandedMode == OneHandedMode.END) railRoom else 0.dp,
+                        end = maxOf(PageGutter, if (oneHandedMode == OneHandedMode.END) railRoom else 0.dp),
                         top = padding.calculateTopPadding(),
                         bottom = padding.calculateBottomPadding()
                     ),
@@ -294,7 +297,7 @@ private val LIST_GAP = 8.dp
 
 // A row's sizes, the model's contactsfragment dimens (Apache-2.0, The Android Open Source Project): header_width,
 // row_height, row_start_padding, row_top_bottom_padding, text_padding_start, text_padding_end; photo_size is
-// ItemLeadingAvatarSize, row_end_margin the rail's touch strip, measured (railRoom).
+// ItemLeadingAvatarSize, row_end_margin (16 dp) PageGutter, wider where the rail's touch strip is, measured (railRoom).
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/values/dimens.xml
 private val HEADER_WIDTH = 56.dp
 private val ROW_HEIGHT = 56.dp

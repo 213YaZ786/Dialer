@@ -1,0 +1,3 @@
+Fixes
+Contacts: a row no longer reaches the edge of the screen.
+Keypad: erasing the last digit while the matches fill the screen brings the keys back.

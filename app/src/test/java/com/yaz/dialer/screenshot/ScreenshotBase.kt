@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.yaz.dialer.feature.call.LocalCallClock
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -129,7 +130,8 @@ abstract class ScreenshotBase {
     // laid by MaterialTheme over DialerTheme so its type and motion stay the app's.
     @Composable
     private fun Frame(night: Boolean, plain: Boolean, picture: Int, scheme: ColorScheme? = null, body: @Composable () -> Unit) {
-        CompositionLocalProvider(LocalInspectionMode provides true) {
+        // The call timer reads the fixed clock, so a picture never shows a moving second.
+        CompositionLocalProvider(LocalInspectionMode provides true, LocalCallClock provides { FIXED_NOW }) {
             DialerTheme(darkTheme = night, dynamicColor = false) {
                 val inner: @Composable () -> Unit = {
                     val look = rememberGlassLook(MaterialTheme.colorScheme, !plain, quiet = true, liquidZones = true)

@@ -194,14 +194,16 @@ class ListsSettleBehaviourTest : ScreenshotBase() {
     }
 
     @Test
-    fun fewContactsNoRailRowsCentred() {
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/contact_row.xml#click_target
+    fun fewContactsNoRailRowsKeepTheEndMargin() {
         allow()
         tabs(TopDestination.CONTACTS)
         assertEquals(0, nodes(strip).size)
         val list = nodes(hasScrollToIndexAction()).last().boundsInRoot
         val row = nodes(contactRow and hasText("Joëlle Martin")).single().boundsInRoot
-        // The row's header column on its start, the zone to the list's end: no room kept at the end.
-        assertEquals(list.right, row.right, 1f)
+        // The model's row_end_margin on click_target's layout_marginEnd keeps PageGutter at the end; the start stays at the edge:
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/contact_row.xml#click_target
+        assertEquals(list.right - dp(16f), row.right, 1f)
         assertEquals(dp(56f), row.left - list.left, 1f)
     }
 

@@ -861,6 +861,10 @@ fun DialpadScreen(
 
                 // Its dialpadQueryListener.onDialpadQueryChanged: the screen's number.
                 number = input.toString()
+                // The model shows its contacts list with the keys down, never an empty screen; we have no list for an
+                // empty number, so the keys slide back up on showDialpad (the FAB's own call).
+                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/MainSearchController.java#showDialpad
+                if (number.isEmpty()) showDialpad()
             }
         }
         digits.addTextChangedListener(textWatcher)
