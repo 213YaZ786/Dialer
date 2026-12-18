@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.yaz.dialer.feature.call.ReturnToCallPill
+import com.yaz.dialer.feature.call.TopAppBarMeasurePolicy
 import com.yaz.dialer.feature.call.islandSmall
 import com.yaz.dialer.feature.call.ongoingCall
 import com.yaz.dialer.navigation.LocalReadableInset
@@ -70,6 +72,8 @@ import com.yaz.dialer.ui.component.FloatingAction
 import com.yaz.dialer.ui.component.FloatingTop
 import com.yaz.dialer.ui.component.ProvideBounce
 import com.yaz.dialer.ui.component.softTopEdge
+import com.yaz.dialer.ui.component.LocalFrameScroll
+import androidx.compose.foundation.layout.BoxScope
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.LocalGlassBackdrop
 import com.yaz.dialer.ui.glass.glassSource
@@ -115,6 +119,11 @@ fun TabFrame(
     onSearch: (() -> Unit)? = null,
     /** Told of each touch down on the content, never consuming it (NewSearchFragment's onTouch); null: nothing told. */
     onListTouch: (() -> Unit)? = null,
+    /** Whether a tab's action mode lives: its [actionModeBar] then takes the controls' row, the magnifier away. */
+    actionMode: Boolean = false,
+    actionModeBar: (@Composable () -> Unit)? = null,
+    /** What floats over the content in glass (Recents' Undo bar, the post call prompt), given the content's padding. */
+    overlay: @Composable BoxScope.(PaddingValues) -> Unit = {},
     content: @Composable (PaddingValues) -> Unit
 ) {
     val handUp = LocalTabScroll.current
@@ -127,7 +136,8 @@ fun TabFrame(
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt#SingleRowTopAppBar
     // not ported: the rest of SingleRowTopAppBar, its colours, scroll behaviour, drag and title layout (in ui/component/FloatingPane.kt#FloatingTop)
     val leftHanded = LocalLeftHanded.current
-    val magnifier = onSearch != null && !searchOpen
+    // The action mode hides the search, as the model's showMultiSelectRemoveView hides its toolbar.
+    val magnifier = onSearch != null && !searchOpen && !actionMode
     val actionsRoom = if (magnifier) TopActionSize + ActionsSpacing else 0.dp
     val actionsRow: @Composable () -> Unit = {
         Row(
@@ -150,6 +160,7 @@ fun TabFrame(
         scroll = scroll,
         bottom = maxOf(LocalListEnd.current, ime),
         onListTouch = onListTouch,
+        overlay = overlay,
         top = {
             // While a call goes on, the way back to it takes the name's place.
             val call = ongoingCall()
@@ -170,7 +181,7 @@ fun TabFrame(
                 modifier = Modifier.zIndex(1f),
                 trailing = actionsRow,
                 center = {
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = actionsRoom), contentAlignment = Alignment.Center) {
+                    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         val small = islandSmall(maxWidth)
                         // fixed size: the island's small height, taller than the name's one line at every font scale
                         // (two of its lines and their room), so the row never changes height
@@ -189,10 +200,37 @@ fun TabFrame(
                                 // The name does nothing: plain centred text, the same as FloatingTop's own title
                                 // (ui/component/FloatingPane.kt), no zone. Only the way back to the call is a tap target.
                                 if (inCall && shown != null) {
-                                    Box(Modifier.fillMaxHeight().wrapContentHeight(align = Alignment.Top, unbounded = true), contentAlignment = Alignment.TopCenter) {
-                                        ReturnToCallPill(shown)
+                                    // The island as Material's centred bar lays its title (TopAppBarLayout's measure
+                                    // policy and placeTopAppBar): measured in the bar's width less the navigation icon's
+                                    // and the actions' real room, centred in the whole bar, then moved off the side it
+                                    // would overlap. The bar is FloatingTop's row inside its gutters: this slot and, on
+                                    // each side, an action's slot and FloatingTop's 12 dp gap. The tabs have no
+                                    // navigation icon, so that empty slot is free room; the actions take their slot,
+                                    // the magnifier's room and the gap. Left-handed the actions stand at the start
+                                    // (FloatingTop lays its trailing slot there). Placed relative, as the source.
+                                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt#TopAppBarLayout
+                                    // not ported: TopAppBarLayout's navigationIcon and actionIcons boxes, title colours,
+                                    // titleAlpha, subtitle, hideTitleSemantics (platform: FloatingTop draws the actions),
+                                    // titleBaseline, titleVerticalArrangement, titleBottomPadding, scrolledOffset (platform:
+                                    // the island hangs from the row's top), TopAppBarTitleInset (platform: the gutter is
+                                    // outside the bar), the intrinsic measurements (platform: no intrinsic caller here)
+                                    Layout(
+                                        content = {
+                                            Box(Modifier.fillMaxHeight().wrapContentHeight(align = Alignment.Top, unbounded = true), contentAlignment = Alignment.TopCenter) {
+                                                ReturnToCallPill(shown)
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    ) { measurables, constraints ->
+                                        // One arithmetic with the call screen's fold: CallIsland.kt's TopAppBarMeasurePolicy.
+                                        val bar = TopAppBarMeasurePolicy(constraints.maxWidth, actionsRoom, leftHanded, this)
+                                        val titlePlaceable = measurables.first().measure(constraints.copy(minWidth = 0, maxWidth = bar.maxTitleWidth))
+                                        layout(constraints.maxWidth, constraints.maxHeight) {
+                                            val titleX = bar.placeTopAppBar(titlePlaceable.width)
+                                            titlePlaceable.placeRelative(titleX - bar.slotSide, 0)
+                                        }
                                     }
-                                } else WholeText(
+                                } else Box(Modifier.fillMaxWidth().padding(horizontal = actionsRoom), contentAlignment = Alignment.Center) { WholeText(
                                     // FloatingTop's title: headlineSmall in bold, the accent, wrapped whole (WholeText),
                                     // centred, the screen's heading.
                                     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingTop
@@ -203,7 +241,7 @@ fun TabFrame(
                                     color = MaterialTheme.colorScheme.primary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.semantics { heading() }
-                                )
+                                ) }
                             }
                         }
                     }
@@ -214,8 +252,15 @@ fun TabFrame(
             // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ListTopRow
             // not ported: ListTopRow's capsule state and its rowHeight (point 94: closed, the tabs show no row at all),
             // AppBarWithSearch (platform: the magnifier stands in FloatingTop's slot instead)
-            if (controls != null) AnimatedContent(
-                searchOpen,
+            // A tab's action mode takes the row while it lives (the model's ActionMode over its toolbar), the search back
+            // once its bar has left; the three states (0 none, 1 the search, 2 the action mode) swap by the same fade.
+            val shownControls = when {
+                actionMode && actionModeBar != null -> 2
+                searchOpen && controls != null -> 1
+                else -> 0
+            }
+            if (controls != null || actionModeBar != null) AnimatedContent(
+                shownControls,
                 transitionSpec = {
                     (fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.defaultEffectsSpec()))
                         .using(SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() })
@@ -223,7 +268,11 @@ fun TabFrame(
                 contentAlignment = Alignment.Center,
                 label = "search"
             ) { isVisible ->
-                if (isVisible) controls() else Box(Modifier.fillMaxWidth())
+                when (isVisible) {
+                    2 -> actionModeBar?.invoke()
+                    1 -> controls?.invoke()
+                    else -> Box(Modifier.fillMaxWidth())
+                }
             }
         }
     ) { padding ->
@@ -249,7 +298,12 @@ fun TabFrame(
  * not ported: ScaffoldLayout (kept under another name: TabFrameLayout below is its port, with FloatingFrame's glass)
  * not ported: FloatingFrame (the kit keeps it for every other page; this is its port for the tabs, its own fix reported to Modules)
  * not ported: snackbar, fab, FabPlacement, FabSpacing, bottomBar, contentWindowInsets (ScaffoldLayout's; the dock and the dialpad button float over the tabs in MainTabs, the header holds the status bar itself)
- * not ported: largeTitle, rememberTitleCollapse, HeaderPadding, LargeTitleBlock, overlay, reverseLayout, softEdge (FloatingFrame's; the tabs have no large title, nothing else floats over them, none is laid out from the bottom, every tab fades under its header)
+ * not ported: largeTitle, rememberTitleCollapse, HeaderPadding, LargeTitleBlock, reverseLayout, softEdge (FloatingFrame's; the tabs have no large title, none is laid out from the bottom, every tab fades under its header)
+ * The [overlay] as FloatingFrame lays its own (point 122): subcomposed last, in a box of the frame's size, the recorded
+ * backdrop and the header's drag provided, placed over the header and the content; here it is given the content's
+ * padding, whose bottom follows the keyboard and what floats at the tabs' bottom.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingFrame
+ * not ported: FloatingFrame (in app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingFrame), scrolledConnection and onPostScroll (point 103), rememberTitleCollapse (in app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#rememberTitleCollapse)
  */
 @Composable
 private fun TabFrameLayout(
@@ -257,6 +311,7 @@ private fun TabFrameLayout(
     top: @Composable ColumnScope.() -> Unit,
     scroll: ScrollableState? = null,
     onListTouch: (() -> Unit)? = null,
+    overlay: @Composable BoxScope.(PaddingValues) -> Unit = {},
     content: @Composable (PaddingValues) -> Unit
 ) {
     val density = LocalDensity.current
@@ -341,6 +396,14 @@ private fun TabFrameLayout(
             ProvideBounce { content(contentPadding) }
         }
     }
+    // What else floats over the content in glass; in a box of the frame's size, so its pieces align in it as they did
+    // in the frame's own Box.
+    val glassBackdrop = backdrop.takeIf { look != null }
+    val floating: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop, LocalFrameScroll provides dragScroll) {
+            Box(Modifier.fillMaxSize()) { overlay(contentPadding) }
+        }
+    }
 
     SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
         val layoutWidth = constraints.maxWidth
@@ -355,11 +418,14 @@ private fun TabFrameLayout(
         contentPadding.paddingHolder = PaddingValues(top = topBarHeight.toDp(), bottom = bottom)
 
         val bodyContentPlaceables = subcompose(TabFrameContent.MainContent, body).map { it.measure(looseConstraints) }
+        val overlayPlaceables = subcompose(TabFrameContent.Overlay, floating).map { it.measure(looseConstraints) }
 
         layout(layoutWidth, layoutHeight) {
-            // Placed to keep the keyboard focus order (header first) and drawn by zIndex, the header over the content.
+            // Placed to keep the keyboard focus order (header first) and drawn by zIndex, the header over the content,
+            // the overlay over both.
             topBarPlaceables.forEach { it.place(0, 0, zIndex = TopBarZIndex) }
             bodyContentPlaceables.forEach { it.place(0, 0, zIndex = ContentZIndex) }
+            overlayPlaceables.forEach { it.place(0, 0, zIndex = OverlayZIndex) }
         }
     }
 }
@@ -390,14 +456,19 @@ internal fun topFadingEdgeStrength(scroll: ScrollableState?, length: Float): Flo
     return 1.0f
 }
 
-// The gap between the two round actions of the top bar's trailing slot.
-private val ActionsSpacing = 8.dp
+// The gap between the two round actions of the top bar's trailing slot (also read by CallIsland.kt's tabsIslandRoom).
+internal val ActionsSpacing = 8.dp
+
+// FloatingTop's gap between each action slot and its centre slot (its centre Box's horizontal padding).
+internal val TitleGap = 12.dp
 
 // Z-indices for the different parts of the frame, as ScaffoldLayout's.
 private const val ContentZIndex = 0f
 private const val TopBarZIndex = 1f
+private const val OverlayZIndex = 2f
 
 private enum class TabFrameContent {
     TopBar,
     MainContent,
+    Overlay,
 }

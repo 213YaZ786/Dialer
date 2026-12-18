@@ -147,8 +147,9 @@ class CallActivity : ComponentActivity(), PseudoScreenState.StateChangedListener
                 androidx.compose.foundation.layout.BoxWithConstraints(androidx.compose.ui.Modifier.fillMaxSize()) {
                     val density = androidx.compose.ui.platform.LocalDensity.current
                     // The island's own bounds in the main screen's top row (CallIsland.kt's islandSmall, in the room
-                    // tabsIslandRoom gives it): its top, its size and its middle, so the fold ends on the island itself.
-                    val (room, middleX) = tabsIslandRoom(maxWidth)
+                    // tabsIslandRoom gives it, laid as TabFrame lays it, Left-handed as DialerSurface provides it): its
+                    // top, its size and its middle, so the fold ends on the island itself.
+                    val (room, middleX) = tabsIslandRoom(maxWidth, com.yaz.dialer.ui.component.LocalLeftHanded.current)
                     val island = islandSmall(room)
                     val top = with(density) { island.top.toPx() }
                     val w = constraints.maxWidth.toFloat()

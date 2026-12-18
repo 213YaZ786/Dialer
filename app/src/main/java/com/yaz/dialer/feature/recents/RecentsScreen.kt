@@ -1,7 +1,12 @@
 package com.yaz.dialer.feature.recents
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Context
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.saveable.Saver
+import com.yaz.dialer.ui.component.TopActionSize
 import android.telecom.PhoneAccountHandle
 import android.text.TextUtils
 import android.content.ContentUris
@@ -115,7 +120,6 @@ import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.navigation.LocalReadableInset
 import com.yaz.dialer.ui.component.SideDockClearance
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 
 /**
@@ -135,7 +139,11 @@ fun RecentsScreen(
     calls: List<com.yaz.dialer.core.calllog.CallEntry>? = koinInject<CallHistory>().let { h ->
         h.entries.collectAsState().value.takeIf { h.loaded.collectAsState().value }
     },
-    contacts: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value
+    contacts: List<com.yaz.dialer.core.dial.PhoneEntry> = koinInject<PhoneBook>().entries.collectAsState().value,
+    // The selection and its bar, held by MainTabs, which draws the bar in the tabs' controls row (CallLogActionBar).
+    actionMode: CallLogActionMode = rememberSaveable(saver = CallLogActionMode.Saver) { CallLogActionMode() },
+    // The deletes waiting behind the Undo bar, held by MainTabs, which draws the bar over the tabs (TabFrame's overlay).
+    undo: UndoDelete = rememberUndoDelete(koinInject())
 ) {
     val history: CallHistory = koinInject()
     val book: PhoneBook = koinInject()
@@ -169,8 +177,7 @@ fun RecentsScreen(
         }
     }
     val everyCall = calls.orEmpty()
-    // A deleted call waits a few seconds for "Undo" before the log is touched: it is out of the list meanwhile.
-    val undo = rememberUndoDelete(history)
+    // A deleted call waits a few seconds for "Undo" before the log is touched: it is out of the list meanwhile ([undo]).
     val entries = remember(everyCall, undo.hidden) { if (undo.hidden.isEmpty()) everyCall else everyCall.filter { it.id !in undo.hidden } }
     val loaded = calls != null
     val index = remember(contacts, com.yaz.dialer.core.dial.PrivateNames.version.intValue) { PhoneIndex(contacts) }
@@ -201,9 +208,16 @@ fun RecentsScreen(
     // not ported: handleMarkAsUnread (conversations only), handlePin (conversations only), handleUnpin (conversations only), canReport (spam: conversations only), notSpam (spam: conversations only), reportSpam (spam: conversations only), say (the conversations' spoken summary), encrypted (Dialer's card marks its own), membersOf (no group calls), nameOf (CallLine names its card), onActionBarArchive (no archive of calls), onActionBarBlock (blocking stays one number at a time, in the card's menu), onActionBarTrash (no Trash: the Undo bar), deleteForever (no Trash), moveToTrash (no Trash), confirmTrashMany (the Undo bar gives the way back, as LineageOS's confirmation dialog would: no dialog), holdConversation (CallLine's own PillMenu opens on a long press), cards (the list's items below), ConversationsScreen (only its selection is ported here)
     // not ported: openConversation (its selection branch is pickGroup below; opening is the card's onOpen)
     // not ported: peekConversation (its selection branch is pickGroup below; a glance has no place in Recents)
-    // A card is a group of the shown list, so what the list no longer shows leaves the selection.
-    var picked by rememberSaveable { mutableStateOf<Set<Long>?>(null) }
+    // A card is a group of the shown list, so what the list no longer shows leaves the selection. The set is the action
+    // mode's selectedItems (CallLogActionMode below), held above the tab so its bar stands in the tabs' controls row.
+    var picked by actionMode::selectedItems
     val existing = remember(sections) { sections.flatMap { it.groups }.mapTo(HashSet()) { it.first.id } }
+    // What the bar reads and does: the cards shown (Select all) and the delete of the cards taken, every call of each
+    // group behind the Undo bar (deleteSelectedItems, core/calllog/CallLogSelection.kt).
+    androidx.compose.runtime.SideEffect {
+        actionMode.shownItems = existing
+        actionMode.deleteSelectedItems = { taken -> deleteSelectedItems(taken, sections.flatMap { it.groups }) { undo.delete(it) } }
+    }
     // Only while Recents is in front: Back on another tab or over the dialpad is theirs.
     androidx.activity.compose.BackHandler(picked != null && visible) { picked = null }
     // The list moves under a selection: what was taken and is gone leaves it, and an empty one ends it.
@@ -227,71 +241,15 @@ fun RecentsScreen(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // The list's items come and go on the theme's motion scheme (its animateItem below).
     val motionScheme = MaterialTheme.motionScheme
-    // Seen once the tab has been in front a moment: the dots then shrink
-    // away and the system's missed call notification goes.
-    LaunchedEffect(visible, entries) {
-        if (visible) {
-            delay(SEEN_AFTER_MS)
-            history.markMissedSeen()
-        }
-    }
+    // The missed calls are read when the tab is left, never while it shows (MainTabs' setCurrentTab and onActivityStop,
+    // navigation/DialerApp.kt, through markMissedCallsAsReadAndRemoveNotifications below): the dots stay in sight.
 
     // The scroll state goes up to MainTabs: the header's drag and the dock's drag scroll this list.
     val handUp = LocalTabScroll.current
     LaunchedEffect(listState) { handUp?.invoke(listState) }
 
-    // Several cards taken: their actions in one pill, as SMS's selection (FloatingPane with Leave the selection, the
-    // count, Select all and the danger last, sliding in from the top), here in the filters' place at the list's head
-    // (the filters item below). The count as LineageOS's updateActionBar titles it ("3 selected"), Select all as its
-    // onAllSelected takes every row shown, Delete as its deleteSelectedItems: every call of each group taken, behind
-    // the Undo bar.
-    // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationsScreen
-    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#deleteSelectedItems
-    // not ported: deleteSelectedItems (core/calllog/CallLogSelection.kt, called here), actionModeCallback (Android's ActionMode and its toolbar: the kit's floating actions instead), showDeleteSelectedItemsDialog (the Undo bar), announceforAccessibility (each card says its selected state), onAllDeselected (Leave the selection), selectAllMode and deselectAllMode (the set itself), getVoicemailId (no visual voicemail)
-    // not ported: handleMarkAsUnread (conversations only), handlePin (conversations only), handleUnpin (conversations only), canReport (spam: conversations only), notSpam (spam: conversations only), reportSpam (spam: conversations only), say (the conversations' spoken summary), encrypted (Dialer's card marks its own), membersOf (no group calls), nameOf (CallLine names its card), onActionBarArchive (no archive of calls), onActionBarBlock (blocking stays one number at a time, in the card's menu), onActionBarTrash (no Trash: the Undo bar), deleteForever (no Trash), moveToTrash (no Trash), confirmTrashMany (the Undo bar), holdConversation (CallLine's own PillMenu), cards (the list's items), ConversationsScreen (only its selection is ported here)
-    // not ported: openConversation (pickGroup above), peekConversation (pickGroup above)
-    val selectionPill: @Composable () -> Unit = {
-        androidx.compose.animation.AnimatedVisibility(
-            visible = picked != null,
-            enter = androidx.compose.animation.slideInVertically(motionScheme.defaultSpatialSpec()) { -it } + androidx.compose.animation.fadeIn(motionScheme.defaultEffectsSpec()),
-            exit = androidx.compose.animation.slideOutVertically(motionScheme.defaultSpatialSpec()) { -it } + androidx.compose.animation.fadeOut(motionScheme.defaultEffectsSpec())
-        ) {
-            // Only the cards that are still shown (the list moves under a selection).
-            val taken = picked.orEmpty().filterTo(HashSet()) { it in existing }
-            // The pill as FlorisBoard's ImeUi row: Leave, the count, Select all and Delete from the start for END (a right
-            // hand, Delete outermost at the end), the same from the end for START (Settings' Left-handed: Delete, Select
-            // all, the count, Leave), each keeping its own layout.
-            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
-            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
-            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
-            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
-            FloatingPane(shape = CircleShape) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    val leave: @Composable () -> Unit = {
-                        com.yaz.dialer.ui.component.FloatingAction(AppIcons.Close, "Leave the selection", { picked = null })
-                    }
-                    val count: @Composable () -> Unit = {
-                        Text("${taken.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 6.dp))
-                    }
-                    val selectAll: @Composable () -> Unit = {
-                        // Select all: every card the list shows now.
-                        if (taken.size < existing.size) com.yaz.dialer.ui.component.FloatingAction(AppIcons.CheckCircle, "Select all", {
-                            picked = HashSet(existing)
-                        })
-                    }
-                    val delete: @Composable () -> Unit = {
-                        com.yaz.dialer.ui.component.FloatingAction(AppIcons.Delete, "Delete", {
-                            haptics.done()
-                            deleteSelectedItems(taken, sections.flatMap { it.groups }) { undo.delete(it) }
-                            picked = null
-                        }, tint = MaterialTheme.colorScheme.error)
-                    }
-                    val inOrder = listOf(leave, count, selectAll, delete)
-                    (if (oneHandedMode == OneHandedMode.START) inOrder.asReversed() else inOrder).forEach { it() }
-                }
-            }
-        }
-    }
+    // Several cards taken: their bar is CallLogActionBar (below), which MainTabs draws in the tabs' controls row, pinned
+    // above the list while the selection lives.
 
       Box(Modifier.fillMaxSize()) {
         when {
@@ -340,11 +298,11 @@ fun RecentsScreen(
                         ) {
                             // The filters stay at the head of the list, centred, so a filter that leaves nothing
                             // can still be turned off.
-                            // With a selection going its pill takes the filters' place (selectionPill, below): the
-                            // filters are still measured, so the slot keeps the taller of the two and the list does not
-                            // move, but not placed, so they are neither drawn, touched nor read (Compose's
-                            // Modifier.layout, its sample measuring the element and placing it, here only when no
-                            // selection goes).
+                            // With a selection going, and until its bar has left the controls' row (the model hides
+                            // what the action mode covers until onDestroyActionMode), the filters are still measured, so
+                            // the list does not move, but not placed, so they are neither drawn, touched nor read
+                            // (Compose's Modifier.layout, its sample measuring the element and placing it, here only
+                            // once no action mode is shown).
                             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/src/commonMain/kotlin/androidx/compose/ui/layout/LayoutModifier.kt#layout
                             // not ported: layout (Compose's own, called as it is), LayoutModifier, LayoutModifierImpl and their intrinsics (layout's defaults kept)
                             item(key = "filters") {
@@ -352,7 +310,7 @@ fun RecentsScreen(
                                     Box(Modifier.layout { measurable, constraints ->
                                         val placeable = measurable.measure(constraints)
                                         layout(placeable.width, placeable.height) {
-                                            if (picked == null) placeable.placeRelative(0, 0)
+                                            if (picked == null && !actionMode.actionMode) placeable.placeRelative(0, 0)
                                         }
                                     }) {
                                         Filters(selectedAccount, selectedType, onFilterChanged = { account, callType ->
@@ -362,7 +320,6 @@ fun RecentsScreen(
                                             selectedType = callType
                                         })
                                     }
-                                    selectionPill()
                                 }
                             }
                             if (sections.isEmpty()) {
@@ -487,7 +444,7 @@ fun RecentsScreen(
                     }
             }
         }
-        UndoBar(undo, bottom = padding.calculateBottomPadding() + 8.dp)
+        // The Undo bar is drawn by MainTabs over the tabs (TabFrame's overlay), where the glass has the tabs to bend.
       }
 
     if (confirmClear) {
@@ -514,6 +471,166 @@ fun RecentsScreen(
             dismissButton = { QuietButton(onClick = { confirmClear = false }) { Text("Cancel") } },
             refuseObscuredTaps = true
         )
+    }
+}
+
+/**
+ * Recents' action mode, held by MainTabs so its bar stands in the tabs' controls row over the list, as CallLogAdapter's
+ * ActionMode stands in the action bar. selectedItems: the cards taken, each a group's newest call id, null while no
+ * action mode lives; shownItems: the cards the list shows now; actionMode: the bar is drawn, coming in or leaving, so
+ * what it hides comes back only once it is gone (showMultiSelectRemoveView); title: updateActionBar's count, kept while
+ * the bar leaves. The selection is kept across a rotation (its Saver), as the adapter's saved instance state keeps it.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#L136-L192
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#updateActionBar
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#onAllSelected
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#onAllDeselected
+ * not ported: onPrepareActionMode (platform: Compose recomposes the bar), announceforAccessibility (platform:
+ * announceForAccessibility deprecated since API 36), showDeleteSelectedItemsDialog (in
+ * app/src/main/java/com/yaz/dialer/feature/recents/UndoDelete.kt#UndoBar), selectAllMode and deselectAllMode
+ * (platform: Select all hides once all are taken), getVoicemailId (platform: no visual voicemail here)
+ */
+@Stable
+class CallLogActionMode {
+    var selectedItems by mutableStateOf<Set<Long>?>(null)
+    var shownItems by mutableStateOf<Set<Long>>(emptySet())
+    var actionMode by mutableStateOf(false)
+    // Set by updateActionBar while the bar is composed, which reads selectedItems: no state of its own.
+    var title = 0
+    // CallLogAdapter's deleteSelectedItems for the cards taken, set by RecentsScreen (behind the Undo bar).
+    var deleteSelectedItems: (Set<Long>) -> Unit = {}
+
+    // Called when the action mode is created.
+    fun onCreateActionMode() {
+        actionMode = true
+        updateActionBar()
+    }
+
+    // Called when the user selects the delete item.
+    fun onActionItemClicked(): Boolean {
+        val selected = selectedItems.orEmpty().filterTo(HashSet()) { it in shownItems }
+        if (selected.size > 0) {
+            deleteSelectedItems(selected)
+            onAllDeselected()
+        }
+        return true
+    }
+
+    // Called when the action mode's bar is gone.
+    fun onDestroyActionMode() {
+        actionMode = false
+    }
+
+    fun updateActionBar() {
+        val selected = selectedItems ?: return
+        title = selected.count { it in shownItems }
+    }
+
+    fun onAllSelected() {
+        selectedItems = HashSet(shownItems)
+        updateActionBar()
+    }
+
+    fun onAllDeselected() {
+        selectedItems = null
+        updateActionBar()
+    }
+
+    fun isActionModeStateEnabled(): Boolean = selectedItems != null
+
+    companion object {
+        val Saver: Saver<CallLogActionMode, LongArray> = Saver(
+            save = { it.selectedItems?.toLongArray() },
+            restore = { listOfSelectedItems ->
+                CallLogActionMode().apply { if (listOfSelectedItems.isNotEmpty()) selectedItems = listOfSelectedItems.toHashSet() }
+            }
+        )
+    }
+}
+
+/**
+ * The action mode's bar, drawn by MainTabs in the tabs' controls row while a selection lives, pinned above the list as
+ * the model's ActionMode over its list: leave (the mode's close), the count "N selected" (updateActionBar's setTitle),
+ * Select all (onAllSelected) and Delete (onActionItemClicked, then the mode finished). The count keeps the last one
+ * while the bar leaves. Its pieces are the former selection pill's, Leave, the count, Select all and Delete in
+ * FlorisBoard's ImeUi order, each button FloatingAction's face at the filters' resting elevation (FloatingPane's
+ * Level0: flat, as the filters' pills), the count plain text, the row wrapping as the filters' FlowRow.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogAdapter.java#updateActionBar
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#L257-L298
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingAction
+ * not ported: AnimatedVisibility, slideInVertically, slideOutVertically, fadeIn and fadeOut (in
+ * app/src/main/java/com/yaz/dialer/feature/main/TabFrame.kt#TabFrame), the pill's own FloatingPane and Row (platform:
+ * a count is no tap target), FloatingAction's ElevationTokens.Level3 (platform: flat as the filters' pills)
+ * not ported: updateActionBar (in app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#CallLogActionMode)
+ * not ported: FloatingAction (in app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingAction)
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CallLogActionBar(actionMode: CallLogActionMode) {
+    val haptics = rememberHaptics()
+    // onCreateActionMode and onDestroyActionMode: the bar is the action mode while it is drawn, its leave included.
+    DisposableEffect(actionMode) {
+        actionMode.onCreateActionMode()
+        onDispose { actionMode.onDestroyActionMode() }
+    }
+    val picked = actionMode.selectedItems
+    actionMode.updateActionBar()
+    val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
+    val floatingAction: @Composable (ImageVector, String, Color, () -> Unit) -> Unit = { icon, label, tint, onClick ->
+        FloatingPane(
+            shape = CircleShape,
+            onClick = onClick,
+            modifier = Modifier.size(TopActionSize).semantics { contentDescription = label }
+        ) {
+            Box(Modifier.size(TopActionSize), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter, vertical = 6.dp)
+    ) {
+        val leave: @Composable () -> Unit = {
+            floatingAction(AppIcons.Close, "Leave the selection", MaterialTheme.colorScheme.primary) {
+                haptics.tick()
+                actionMode.onAllDeselected()
+            }
+        }
+        val count: @Composable () -> Unit = {
+            Text("${actionMode.title} selected", style = MaterialTheme.typography.titleMedium)
+        }
+        val selectAll: @Composable () -> Unit = {
+            // Select all: every card the list shows now.
+            if (picked != null && actionMode.title < actionMode.shownItems.size) {
+                floatingAction(AppIcons.CheckCircle, "Select all", MaterialTheme.colorScheme.primary) {
+                    haptics.tick()
+                    actionMode.onAllSelected()
+                }
+            }
+        }
+        val delete: @Composable () -> Unit = {
+            floatingAction(AppIcons.Delete, "Delete", MaterialTheme.colorScheme.error) {
+                haptics.done()
+                actionMode.onActionItemClicked()
+            }
+        }
+        val inOrder = listOf(leave, count, selectAll, delete)
+        (if (oneHandedMode == OneHandedMode.START) inOrder.asReversed() else inOrder).forEach { it() }
+    }
+}
+
+/**
+ * Mark all missed calls as read if Keyguard not locked and possible (CallLogFragment's own words): CallHistory's
+ * markMissedSeen is callLogQueryHandler's markMissedCallsAsRead with CallLogNotificationsService's cancelAllMissedCalls.
+ * Called by MainTabs when the tab is left (setCurrentTab) and when the app leaves the front from it (onActivityStop).
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogFragment.java#markMissedCallsAsReadAndRemoveNotifications
+ */
+fun markMissedCallsAsReadAndRemoveNotifications(context: Context, callLogQueryHandler: CallHistory?) {
+    if (callLogQueryHandler != null
+        && !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+        callLogQueryHandler.markMissedSeen()
     }
 }
 
@@ -1085,7 +1202,6 @@ private fun getGroupDescription(group: Int): String {
 }
 
 private val LINE_WIDTH = 640.dp
-private const val SEEN_AFTER_MS = 2500L
 
 /** Where a card's content starts inside it: its face, and the days over the cards. */
 private val CARD_CONTENT_START = 12.dp

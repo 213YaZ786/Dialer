@@ -10,6 +10,11 @@ import com.yaz.dialer.ui.glass.glassFloating
 import com.yaz.dialer.ui.glass.LocalGlassBackdrop
 import com.yaz.dialer.ui.glass.LocalGlass
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import com.yaz.dialer.feature.main.TitleGap
+import com.yaz.dialer.feature.main.ActionsSpacing
+import com.yaz.dialer.ui.component.TopActionSize
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.luminance
@@ -35,6 +40,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -537,25 +543,33 @@ private fun IslandName(text: String, style: TextStyle, modifier: Modifier = Modi
     )
 }
 
+// Narrower than the small shape's design width (islandSmall's SmallDesignWidth: a top row with little room), the waves
+// leave and the name and the clock keep their room.
+// https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallIsland.kt#Small
 @Composable
 private fun Small(call: CallInfo, photo: String?, twoG: Boolean) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxSize().padding(start = 10.dp, end = 18.dp)
-    ) {
-        ContactAvatar(call.title, photo, 40.dp, look = com.yaz.dialer.ui.component.rememberLook(call.number).value)
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            IslandName(call.title, MaterialTheme.typography.titleSmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val answer = customColors().answer.accent
-                Icon(if (call.encrypted) AppIcons.Lock else AppIcons.Call, contentDescription = if (call.encrypted) "Encrypted" else null, tint = answer, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                // The clock on one line, as the Chronometer's single line.
-                clockOf(call)?.let { Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = answer, maxLines = 1) }
-                if (twoG) TwoG()
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        // In pixels, as requiredSize rounds the shape's width.
+        val waves = constraints.maxWidth >= with(androidx.compose.ui.platform.LocalDensity.current) { SmallDesignWidth.roundToPx() }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxSize().padding(start = 10.dp, end = 18.dp)
+        ) {
+            ContactAvatar(call.title, photo, 40.dp, look = com.yaz.dialer.ui.component.rememberLook(call.number).value)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                IslandName(call.title, MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val answer = customColors().answer.accent
+                    Icon(if (call.encrypted) AppIcons.Lock else AppIcons.Call, contentDescription = if (call.encrypted) "Encrypted" else null, tint = answer, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    // The clock on one line, as the Chronometer's single line.
+                    clockOf(call)?.let { Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = answer, maxLines = 1) }
+                    if (twoG) TwoG()
+                }
             }
+            // Tagged so a test finds whether they are drawn (a Canvas has no node of its own).
+            if (waves) Box(Modifier.testTag(WavesTag)) { Waves(live = call.phase == CallPhase.ACTIVE) }
         }
-        Waves(live = call.phase == CallPhase.ACTIVE)
     }
 }
 
@@ -762,26 +776,82 @@ fun islandSmall(room: Dp): IslandSmall {
     fun lineOf(style: androidx.compose.ui.text.TextStyle) = with(scaled) { style.lineHeight.toDp() }
     val smallHeight = maxOf(60.dp, lineOf(typo.titleSmall) + lineOf(typo.labelLarge) + 16.dp)
     val top = with(scaled) { WindowInsets.statusBars.getTop(scaled).toDp() } + 8.dp
-    return IslandSmall(min(room * 0.66f, 300.dp).coerceAtLeast(min(room, 240.dp)), smallHeight, top)
+    return IslandSmall(min(room * 0.66f, 300.dp).coerceAtLeast(min(room, SmallDesignWidth)), smallHeight, top)
+}
+
+// The small shape's design width: islandSmall never goes under it where the room has it, and Small keeps its waves
+// from it on.
+private val SmallDesignWidth = 240.dp
+
+/** The small shape's waves, by their test tag. */
+internal const val WavesTag = "islandWaves"
+
+/**
+ * The tabs' top bar as Material's centred bar lays its title (TopAppBarMeasurePolicy's measure and placeTopAppBar), one
+ * arithmetic for TabFrame's island Layout and the call screen's fold (tabsIslandRoom), in pixels. The bar is FloatingTop's
+ * row inside its gutters: the centre slot and, on each side, an action's slot and the 12 dp gap (slotSide). The tabs
+ * have no navigation icon (navigationIconWidth 0, its empty slot free room); the actions take their slot, the
+ * magnifier's room and the gap. Left-handed the actions stand at the start (FloatingTop lays its trailing slot there),
+ * so start and end swap. maxTitleWidth: the bar less both sides; placeTopAppBar: the title centred in the whole bar,
+ * then moved off the side it would overlap, in the bar's own coordinates.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt#TopAppBarLayout
+ * not ported: TopAppBarLayout's navigationIcon and actionIcons boxes, title colours, titleAlpha, subtitle,
+ * hideTitleSemantics (platform: FloatingTop draws the actions), titleBaseline, titleVerticalArrangement,
+ * titleBottomPadding, scrolledOffset (platform: the island hangs from the row's top), TopAppBarTitleInset (platform: the
+ * gutter is outside the bar), the intrinsic measurements (platform: no intrinsic caller here)
+ */
+class TopAppBarMeasurePolicy(maxWidth: Int, actionsRoom: Dp, leftHanded: Boolean, density: Density) {
+    val slotSide = with(density) { (TopActionSize + TitleGap).roundToPx() }
+    val barWidth = maxWidth + slotSide * 2
+    val navigationIconWidth = 0
+    val actionIconsWidth = with(density) { (TopActionSize + actionsRoom + TitleGap).roundToPx() }
+    val start = if (leftHanded) actionIconsWidth else navigationIconWidth
+    val end = if (leftHanded) navigationIconWidth else actionIconsWidth
+    val maxTitleWidth = (barWidth - start - end).coerceAtLeast(0)
+
+    fun placeTopAppBar(titleWidth: Int): Int {
+        // Align using the maxWidth, then reposition the title based on the start and the end.
+        var titleX = Alignment.CenterHorizontally.align(titleWidth, barWidth, LayoutDirection.Ltr)
+        if (titleX < start) {
+            titleX += (start - titleX)
+        } else if (titleX + titleWidth > barWidth - end) {
+            titleX += ((barWidth - end) - (titleX + titleWidth))
+        }
+        return titleX
+    }
 }
 
 /**
- * Where the main screen's top row holds the island in a window [window] wide: the room it gives it (first) and how far
- * the island's middle sits from the window's left (second). From MainTabs: beside the side dock the tabs keep its
- * clearance at their start unless the margins around the readable column hold the dock; ReadableScroll keeps them to
- * a column of ReadableWidth at most; FloatingTop takes its gutters, a round action and a 12 dp gap at each end.
+ * Where the main screen's top row holds the island in a window [window] wide: the room it gives it (first, the bar's
+ * maxTitleWidth) and how far the island's middle sits from the window's left (second: its left as placeTopAppBar puts it
+ * plus half its own width, islandSmall's). From MainTabs: beside the side dock the tabs keep its clearance at their
+ * start unless the margins around the readable column hold the dock; ReadableScroll keeps them to a column of
+ * ReadableWidth at most, centred; FloatingTop takes its gutters, then the bar (TopAppBarMeasurePolicy) with the
+ * magnifier's room as TabFrame gives it and the actions at the start when [leftHanded].
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#L533-L545
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/navigation/WindowWidth.kt#L62-L76
  * not ported: ReadableScroll (its inset on each side read here as the column's width, min(tabs, ReadableWidth))
  */
-fun tabsIslandRoom(window: Dp): Pair<Dp, Dp> {
+@Composable
+fun tabsIslandRoom(window: Dp, leftHanded: Boolean, magnifier: Boolean = true): Pair<Dp, Dp> {
     val side = com.yaz.dialer.navigation.WidthClass.of(window).usesSideDock
     val clearsPill = window - com.yaz.dialer.navigation.ReadableWidth >= com.yaz.dialer.ui.component.SideDockClearance * 2
     val start = if (side && !clearsPill) com.yaz.dialer.ui.component.SideDockClearance else 0.dp
     val tabs = window - start
     val column = min(tabs, com.yaz.dialer.navigation.ReadableWidth)
-    val room = (column - com.yaz.dialer.ui.component.PageGutter * 2 - com.yaz.dialer.ui.component.TopActionSize * 2 - 24.dp).coerceAtLeast(0.dp)
-    return room to start + tabs / 2
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    with(density) {
+        val slotSide = (TopActionSize + TitleGap).roundToPx()
+        val slotWidth = ((column - com.yaz.dialer.ui.component.PageGutter * 2).roundToPx() - slotSide * 2).coerceAtLeast(0)
+        // TabFrame's actionsRoom, from the same constants: the magnifier's round action and the gap beside Settings.
+        val actionsRoom = if (magnifier) TopActionSize + ActionsSpacing else 0.dp
+        val bar = TopAppBarMeasurePolicy(slotWidth, actionsRoom, leftHanded, density)
+        val room = bar.maxTitleWidth.toDp()
+        val titleWidth = islandSmall(room).width.roundToPx()
+        val titleX = bar.placeTopAppBar(titleWidth)
+        val barLeft = start + (tabs - column) / 2 + com.yaz.dialer.ui.component.PageGutter
+        return room to (barLeft.toPx() + titleX + titleWidth / 2f).toDp()
+    }
 }
 
 /** The island's place in its window, the view drawing it. */

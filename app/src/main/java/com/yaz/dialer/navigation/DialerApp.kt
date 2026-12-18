@@ -148,6 +148,19 @@ import com.yaz.dialer.ui.component.LocalLeftHanded
 import androidx.compose.foundation.layout.BoxScope
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.yaz.dialer.feature.recents.LocalUndoShown
+import com.yaz.dialer.feature.recents.CallLogActionBar
+import com.yaz.dialer.feature.recents.CallLogActionMode
+import com.yaz.dialer.feature.recents.UndoBar
+import com.yaz.dialer.feature.recents.markMissedCallsAsReadAndRemoveNotifications
+import com.yaz.dialer.feature.recents.rememberUndoDelete
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import java.util.concurrent.TimeUnit
+import android.app.KeyguardManager
+import androidx.compose.ui.platform.LocalContext
 import com.yaz.dialer.feature.recents.UndoOffer
 import com.yaz.dialer.feature.recents.UndoPane
 import kotlin.coroutines.cancellation.CancellationException
@@ -375,6 +388,67 @@ internal fun MainTabs(
     val calls = shownCalls.orEmpty()
     val unseenMissed = calls.any { it.isNew && it.kind == CallKind.MISSED }
 
+    // The missed calls are read at the model's moments (MainCallLogFragmentListener): when the call log tab is left for
+    // another (setCurrentTab, on each settled page), and when the screen stops after the call log tab was in front past
+    // its threshold, unless the configuration changes or the keyguard is locked (onActivityStop, from the peer's
+    // onActivityStop with isChangingConfigurations and isKeyguardLocked); the tab's time starts again on each resume
+    // (onActivityResume). Never on a timer while the tab shows. Through CallLogFragment's keyguard check
+    // (markMissedCallsAsReadAndRemoveNotifications, feature/recents/RecentsScreen.kt).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#L850-L893
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#L441-L447
+    // not ported: lastTabController.onActivityStop (in app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#MainTabs),
+    // registerVoicemailStatusContentObserver, fetchVoicemailStatus and voicemailStatusObserver (platform: no visual
+    // voicemail here), fetchMissedCallsUnreadCount and activityIsAlive (platform: the dock's dot reads the log),
+    // LogUtil (platform: no personal data logged)
+    val context = LocalContext.current
+    var currentTab by remember { mutableIntStateOf(pager.settledPage) }
+    var timeSelected by remember { mutableLongStateOf(-1L) }
+    fun markMissedCallsAsReadAndRemoveNotification() {
+        markMissedCallsAsReadAndRemoveNotifications(context, history)
+    }
+    fun setCurrentTab(tabIndex: Int) {
+        if (currentTab == TopDestination.RECENTS.ordinal && tabIndex != TopDestination.RECENTS.ordinal) {
+            markMissedCallsAsReadAndRemoveNotification()
+        }
+        currentTab = tabIndex
+        timeSelected = System.currentTimeMillis()
+    }
+    fun onActivityResume() {
+        // Reset the tab on resume to restart the timer
+        setCurrentTab(pager.settledPage)
+    }
+    // Returns true if the user has been (and still is) on the history tab for longer than the threshold.
+    fun viewedCallLogTabPastTimeThreshold(): Boolean {
+        return currentTab == TopDestination.RECENTS.ordinal &&
+            timeSelected != -1L &&
+            System.currentTimeMillis() - timeSelected > TimeUnit.SECONDS.toMillis(3)
+    }
+    fun onActivityStop(changingConfigurations: Boolean, keyguardLocked: Boolean) {
+        if (viewedCallLogTabPastTimeThreshold() && !changingConfigurations && !keyguardLocked) {
+            markMissedCallsAsReadAndRemoveNotification()
+        }
+    }
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { setCurrentTab(it) } }
+    LifecycleResumeEffect(Unit) {
+        onActivityResume()
+        onPauseOrDispose { }
+    }
+    // Recents' deletes waiting behind the Undo bar and its action mode, held here so their bars stand in the tabs' frame
+    // (the Undo bar in TabFrame's overlay, the action mode's bar in its controls' row). While the action mode lives over
+    // Recents the bottom nav is gone, as the peer's onActivityResume hides it when callLogAdapterOnActionModeStateChanged
+    // Listener.isActionModeStateEnabled(), and the pager does not turn (no tab to go to).
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/main/impl/OldMainActivityPeer.java#L422-L427
+    val recentsUndo = rememberUndoDelete(history)
+    val callLogAdapterOnActionModeStateChangedListener = rememberSaveable(saver = CallLogActionMode.Saver) { CallLogActionMode() }
+    val isActionModeStateEnabled = callLogAdapterOnActionModeStateChangedListener.isActionModeStateEnabled() &&
+        tabs[pager.currentPage] == TopDestination.RECENTS
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        onActivityStop(
+            activity?.isChangingConfigurations == true,
+            context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        )
+    }
+
     // One search for the three tabs, over one header that stays still while only the lists slide, as Fossify
     // Phone's single search menu over its ViewPager, whose query goes to the current tab (activity_main.xml
     // main_menu; MainActivity.kt onSearchTextChangedListener and the page change,
@@ -396,7 +470,9 @@ internal fun MainTabs(
     // not ported: openSearch's toolbar.expand, showKeyboard and its fragment transaction (in feature/main/TabFrame.kt#TabFrame),
     // updateStatusBarColor (platform: the status bar is drawn over the glass), notifyListenersOnSearchOpen (platform:
     // nothing else listens here), View.GONE's instant leave (platform: the scheme's specs move this screen)
-    val bottomNavVisible = !searchOpen
+    // The bottom nav also hides while Recents' action mode lives (the peer's onActivityResume: in search or in action
+    // mode, bottomNav GONE).
+    val bottomNavVisible = !searchOpen && !isActionModeStateEnabled
     val fabShown = !searchOpen
 
     // The model's closeKeyboard: the keyboard leaves, the field loses its focus (SearchBarView.hideKeyboard), the query
@@ -608,6 +684,16 @@ internal fun MainTabs(
                         searchOpen = searchOpen,
                         onSearch = { searching = true },
                         onListTouch = if (searchOpen) ::onSearchListTouch else null,
+                        // Recents' action mode bar in the controls' row, pinned above the list.
+                        actionMode = isActionModeStateEnabled,
+                        actionModeBar = { CallLogActionBar(callLogAdapterOnActionModeStateChangedListener) },
+                        // Over the pages in glass: Recents' Undo bar, and the post call prompt in its pane and place.
+                        overlay = { padding ->
+                            CompositionLocalProvider(LocalUndoShown provides undoShown) {
+                                UndoBar(recentsUndo, bottom = padding.calculateBottomPadding() + 8.dp)
+                            }
+                            promptUserToSendMessage(postCallNumber, bottom = padding.calculateBottomPadding() + 8.dp) { postCallNumber = null }
+                        },
                         controls = {
                             Row(
                                 horizontalArrangement = Arrangement.Center,
@@ -627,16 +713,15 @@ internal fun MainTabs(
                             }
                         }
                     ) { padding ->
-                      // The post call prompt over the pages, where Recents' Undo bar stands (RecentsScreen's UndoBar).
-                      Box(Modifier.fillMaxSize()) {
-                       CompositionLocalProvider(LocalUndoShown provides undoShown) {
                         HorizontalPager(
                             state = pager,
                             // All three stay alive, so switching tabs never reloads or
                             // loses the scroll position.
                             beyondViewportPageCount = tabs.size - 1,
                             // Swiped on every width, side dock included, as Contacts' tabs (the user, 2026-10-30): no row
-                            // swipes any more (Google's Phone: tabs swiped, rows tapped or held).
+                            // swipes any more (Google's Phone: tabs swiped, rows tapped or held). Not while Recents'
+                            // action mode lives (its bottom nav gone, no tab to go to).
+                            userScrollEnabled = !isActionModeStateEnabled,
                             modifier = Modifier.fillMaxSize()
                         ) { page ->
                             val handUp = remember(page) { { state: ScrollableState -> tabScroll[page] = state } }
@@ -653,7 +738,9 @@ internal fun MainTabs(
                                         padding = padding,
                                         onOpenNumber = onOpenNumber,
                                         calls = shownCalls,
-                                        contacts = contacts.orEmpty()
+                                        contacts = contacts.orEmpty(),
+                                        actionMode = callLogAdapterOnActionModeStateChangedListener,
+                                        undo = recentsUndo
                                     )
                                     TopDestination.CONTACTS -> ContactsScreen(
                                         query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts
@@ -661,9 +748,6 @@ internal fun MainTabs(
                                 }
                             }
                         }
-                       }
-                        promptUserToSendMessage(postCallNumber, bottom = padding.calculateBottomPadding() + 8.dp) { postCallNumber = null }
-                      }
                     }
                 }
             }
