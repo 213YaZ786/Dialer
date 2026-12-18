@@ -39,7 +39,9 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,6 +50,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.feature.dialpad.DialpadScreen
@@ -226,6 +229,53 @@ class MenusAndSearchTest : ScreenshotBase() {
         compose.onNode(hasSetTextAction()).assertIsFocused()
         compose.onAllNodes(magnifier).assertCountEquals(0)
     }
+
+    // Point 179: the search's opening, frame by frame: the bar never lies over Recents' filters row. The model opens its
+    // search as a new list at its top.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onCreateView
+    // not ported: onCreateView's own steps (the search fragment's views: in app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#MainTabs)
+    private fun barNeverOverTheFilters(scrolledBy: Float) {
+        tabs(TopDestination.RECENTS)
+        compose.waitForIdle()
+        // The list's own node (the one that scrolls vertically), scrolled past its first rows; the root would drag the pager.
+        // (the lists of the tabs not shown have no room to scroll: the one with room is Recents')
+        val vertical = SemanticsMatcher("a list that scrolls vertically") {
+            it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.let { r -> r.maxValue() > 0f || r.value() > 0f } == true
+        } and hasScrollToIndexAction()
+        if (scrolledBy > 0f) {
+            val lists = compose.onAllNodes(vertical).fetchSemanticsNodes()
+            compose.onAllNodes(vertical).onFirst().performScrollToIndex(3)
+            compose.waitForIdle()
+            val range = compose.onAllNodes(vertical).onFirst().fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue("the list did not scroll: ${lists.size} lists, value ${range.value()} of ${range.maxValue()}", range.value() > 0f)
+        }
+        compose.mainClock.autoAdvance = false
+        compose.onNode(magnifier).performClick()
+        var seen = 0
+        val trace = StringBuilder()
+        repeat(90) { frame ->
+            trace.append("f$frame hdr=${compose.onAllNodes(SemanticsMatcher("heading") { it.config.contains(SemanticsProperties.Heading) }).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.bottom?.toInt()}; ")
+            compose.mainClock.advanceTimeByFrame()
+            val bar = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+            val all = compose.onAllNodesWithText("All").fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+            if (bar != null && all != null) {
+                seen++
+                trace.append("f$frame bar=${bar.top.toInt()}-${bar.bottom.toInt()} all=${all.top.toInt()}-${all.bottom.toInt()}; ")
+                assertTrue("frame $frame: the bar $bar lies over the All pill $all; $trace", !bar.overlaps(all))
+            }
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue("the bar and the All pill were never both drawn", seen > 0)
+        // The search opens as a new list at its top: the list is back at its start once it is open.
+        assertTrue("the list is not back at its start", compose.onAllNodes(vertical).onFirst().fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() == 0f)
+    }
+
+    @Test
+    fun barNeverOverTheFiltersFromRest() = barNeverOverTheFilters(0f)
+
+    @Test
+    fun barNeverOverTheFiltersWhenScrolled() = barNeverOverTheFilters(60f)
 
     @Test
     fun backClosesAndEmpties() {

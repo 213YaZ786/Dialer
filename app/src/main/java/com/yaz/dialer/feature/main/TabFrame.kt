@@ -20,6 +20,7 @@ import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.component.TopActionSize
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollableState
@@ -71,7 +72,15 @@ import com.yaz.dialer.navigation.LocalReadableInset
 import com.yaz.dialer.ui.component.FloatingAction
 import com.yaz.dialer.ui.component.FloatingTop
 import com.yaz.dialer.ui.component.ProvideBounce
-import com.yaz.dialer.ui.component.softTopEdge
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import com.yaz.dialer.ui.component.LocalFrameScroll
 import androidx.compose.foundation.layout.BoxScope
 import com.yaz.dialer.ui.glass.LocalGlass
@@ -119,6 +128,8 @@ fun TabFrame(
     onSearch: (() -> Unit)? = null,
     /** Told of each touch down on the content, never consuming it (NewSearchFragment's onTouch); null: nothing told. */
     onListTouch: (() -> Unit)? = null,
+    /** The pages on screen, each with its own list's state, read when drawing the top fade; null: one span, [scroll]. */
+    fadeSpans: (() -> List<FadeSpan>)? = null,
     /** Whether a tab's action mode lives: its [actionModeBar] then takes the controls' row, the magnifier away. */
     actionMode: Boolean = false,
     actionModeBar: (@Composable () -> Unit)? = null,
@@ -160,6 +171,7 @@ fun TabFrame(
         scroll = scroll,
         bottom = maxOf(LocalListEnd.current, ime),
         onListTouch = onListTouch,
+        fadeSpans = fadeSpans,
         overlay = overlay,
         top = {
             // While a call goes on, the way back to it takes the name's place.
@@ -311,6 +323,7 @@ private fun TabFrameLayout(
     top: @Composable ColumnScope.() -> Unit,
     scroll: ScrollableState? = null,
     onListTouch: (() -> Unit)? = null,
+    fadeSpans: (() -> List<FadeSpan>)? = null,
     overlay: @Composable BoxScope.(PaddingValues) -> Unit = {},
     content: @Composable (PaddingValues) -> Unit
 ) {
@@ -343,9 +356,9 @@ private fun TabFrameLayout(
     // scrolled, and a list a query shortens back to its top loses it (topFadingEdgeStrength below).
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#softTopEdge
     // not ported: FloatingFrame's scrolledConnection and its sum (point 103: one sum served the three tabs)
-    val edgeStrength: () -> Float = {
+    val edgeStrength: (ScrollableState?) -> Float = { state ->
         val fade = with(density) { headerNow().toPx() }
-        topFadingEdgeStrength(scroll, fade)
+        topFadingEdgeStrength(state, fade)
     }
     // NewSearchFragment's onTouch, the list's touch listener: a touch down anywhere on the content tells onListTouch, never
     // consumed (it returns false), so the list still scrolls and a row still takes its tap; seen on the Initial pass, before
@@ -370,6 +383,8 @@ private fun TabFrameLayout(
         Modifier.scrollable(
             state = scroll,
             orientation = Orientation.Vertical,
+            overscrollEffect = null,
+            bringIntoViewSpec = PinnedHeaderSpec,
             reverseDirection = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Vertical, false),
             flingBehavior = fling
         )
@@ -390,7 +405,7 @@ private fun TabFrameLayout(
         Box(
             Modifier.fillMaxSize()
                 .then(onTouch)
-                .softTopEdge(headerNow, edgeStrength)
+                .softTopEdges(headerNow, edgeStrength, fadeSpans, scroll)
                 .then(if (look != null) Modifier.glassSource(backdrop, look) else Modifier)
         ) {
             ProvideBounce { content(contentPadding) }
@@ -429,6 +444,63 @@ private fun TabFrameLayout(
         }
     }
 }
+
+/**
+ * A header's children are pinned, never the list's content: when one takes focus, the scrollable that carries the
+ * header's drag must not scroll the list to bring it into view (ContentInViewNode#bringChildIntoView asks the spec).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/gestures/BringIntoViewSpec.kt#BringIntoViewSpec
+ * not ported: scrollAnimationSpec (platform: deprecated by androidx, no longer supported)
+ * not ported: defaultCalculateScrollDistance, DefaultBringIntoViewSpec (platform: internal to androidx, ours asks no scroll)
+ */
+private val PinnedHeaderSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+/** One page on screen for the top fade: its [left] and [right] edge in px of the frame, and its list's [scroll] state. */
+@Immutable
+class FadeSpan(val left: Float, val right: Float, val scroll: ScrollableState?)
+
+/** What the last draw of [softTopEdges] used, for the tests: each span's left, right and strength. */
+internal object FadeProbe {
+    var drawn: List<Triple<Float, Float, Float>> = emptyList()
+}
+
+/**
+ * softTopEdge drawn once per span: the same offscreen layer, the same DstIn vertical gradient down to the header's
+ * [height], whole again 16 dp below it, but one rect per span of the width, each with its own [strength] (its page's
+ * list), so two pages on screen fade apart. No [spans] given: one span, the whole width, [scroll]'s.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#softTopEdge
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/pager/PagerLayoutInfo.kt#visiblePagesInfo
+ */
+internal fun Modifier.softTopEdges(
+    height: () -> Dp,
+    strength: (ScrollableState?) -> Float,
+    spans: (() -> List<FadeSpan>)?,
+    scroll: ScrollableState?
+): Modifier =
+    this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val shown = spans?.invoke() ?: listOf(FadeSpan(0f, size.width, scroll))
+            val end = height().toPx()
+            FadeProbe.drawn = shown.map { Triple(it.left, it.right, strength(it.scroll)) }
+            shown.forEach { span ->
+                val s = strength(span.scroll)
+                if (s <= 0f) return@forEach
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 1f - s),
+                        1f to Color.Black,
+                        startY = end,
+                        endY = end + 16.dp.toPx()
+                    ),
+                    topLeft = Offset(span.left, 0f),
+                    size = Size(span.right - span.left, size.height),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+        }
 
 /**
  * How strong the top fade is over [scroll], 0 to 1: ScrollView's getTopFadingEdgeStrength, its steps kept, the scroll

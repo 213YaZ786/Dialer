@@ -107,7 +107,10 @@ fun ContactsScreen(
     // ones here, the phone's store being empty on the JVM, as Contacts' ListScreen takes `all`.
     entries: List<com.yaz.dialer.core.dial.PhoneEntry>? = koinInject<PhoneBook>().let { b ->
         b.entries.collectAsState().value.takeIf { b.loaded.collectAsState().value }
-    }
+    },
+    // The tabs' search is open: the list shows at its start, as the model opens its search as a new list at its top.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onCreateView
+    searchOpen: Boolean = false
 ) {
     val book: PhoneBook = koinInject()
     val haptics = rememberHaptics()
@@ -157,6 +160,9 @@ fun ContactsScreen(
     // The scroll state goes up to MainTabs: the header's drag and the dock's drag scroll this list.
     val handUp = LocalTabScroll.current
     LaunchedEffect(list) { handUp?.invoke(list) }
+    // NewSearchFragment's onCreateView: the search list starts at its top, at its opening and at each query.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onCreateView
+    LaunchedEffect(searchOpen, query) { if (searchOpen) list.scrollToItem(0) }
 
       // The frame gives the whole width (as SMS's); the list keeps its readable column here.
       Box(Modifier.fillMaxSize().padding(horizontal = com.yaz.dialer.navigation.LocalReadableInset.current)) {

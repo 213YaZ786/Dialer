@@ -146,7 +146,10 @@ fun RecentsScreen(
     // The selection and its bar, held by MainTabs, which draws the bar in the tabs' controls row (CallLogActionBar).
     actionMode: CallLogActionMode = rememberSaveable(saver = CallLogActionMode.Saver) { CallLogActionMode() },
     // The deletes waiting behind the Undo bar, held by MainTabs, which draws the bar over the tabs (TabFrame's overlay).
-    undo: UndoDelete = rememberUndoDelete(koinInject())
+    undo: UndoDelete = rememberUndoDelete(koinInject()),
+    // The tabs' search is open: the list shows at its start, as the model opens its search as a new list at its top.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onCreateView
+    searchOpen: Boolean = false
 ) {
     val history: CallHistory = koinInject()
     val book: PhoneBook = koinInject()
@@ -250,6 +253,9 @@ fun RecentsScreen(
     // The scroll state goes up to MainTabs: the header's drag and the dock's drag scroll this list.
     val handUp = LocalTabScroll.current
     LaunchedEffect(listState) { handUp?.invoke(listState) }
+    // NewSearchFragment's onCreateView: the search list starts at its top, at its opening and at each query.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onCreateView
+    LaunchedEffect(searchOpen, query) { if (searchOpen) listState.scrollToItem(0) }
 
     // Several cards taken: their bar is CallLogActionBar (below), which MainTabs draws in the tabs' controls row, pinned
     // above the list while the selection lives.

@@ -33,6 +33,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsProperties
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.yaz.dialer.feature.main.FadeProbe
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.core.calllog.CallEntry
@@ -336,4 +341,68 @@ class ListsSettleBehaviourTest : ScreenshotBase() {
         assertTrue("$recentsTint against $helplineTint", close(recentsTint, helplineTint, 0.03f))
         assertTrue(recentsTint.toArgb() != 0)
     }
+
+    // ---- 182. The top fade, once per page on screen ----
+
+    // Recents scrolled past its first rows, Favorites at rest, the pager held between the two: the fade is drawn from the
+    // spans of the pages on screen (PagerLayoutInfo's visiblePagesInfo), Recents' whole, Favorites' none, the two covering
+    // the width without a gap or an overlap, on both sides of half way, so nothing flips when currentPage does.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/pager/PagerLayoutInfo.kt#visiblePagesInfo
+    // not ported: the other members of PagerLayoutInfo (platform: only the pages' places are read)
+    private val roomToScroll = SemanticsMatcher("a list with room to scroll") {
+        it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.let { range -> range.maxValue() > 0f || range.value() > 0f } == true
+    } and hasScrollToIndexAction()
+
+    private fun held(fromRecents: Boolean, fraction: Float, picture: String? = null) {
+        allow()
+        tabs(TopDestination.RECENTS)
+        compose.waitForIdle()
+        compose.onAllNodes(roomToScroll).onFirst().performScrollToIndex(3)
+        compose.waitForIdle()
+        // The pager's own scroll action (held between two pages, no snap): ScrollBy moves it by pixels, as RecentsBehaviourTest's
+        // own use of SemanticsActions.ScrollBy and PagerLayoutInfo's pageSize (the pages' width).
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/pager/PagerLayoutInfo.kt#visiblePagesInfo
+        val frameWidth = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val pager = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        val scrollBy = { dx: Float ->
+            compose.onAllNodes(pager).onFirst().performSemanticsAction(SemanticsActions.ScrollBy) { it(dx, 0f) }
+            compose.waitForIdle()
+        }
+        if (!fromRecents) scrollBy(-frameWidth)
+        scrollBy((if (fromRecents) -fraction else fraction) * frameWidth)
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        // The draw runs when the frame is rendered: a capture renders it.
+        compose.onRoot().captureToImage()
+        val drawn = FadeProbe.drawn.sortedBy { it.first }
+        if (picture != null) compose.onRoot().captureRoboImage(
+            "src/test/screenshots/$picture.png",
+            roborazziOptions = RoborazziOptions(
+                compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f),
+                recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5)
+            )
+        )
+        val lefts = compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().map { it.boundsInRoot.left.toInt() }
+        val at = "from ${if (fromRecents) "Recents" else "Favorites"} at $fraction, spans $drawn, lists at $lefts"
+        assertEquals("two pages on screen: $at", 2, drawn.size)
+        // Favorites is the page on the left, Recents the one on the right.
+        assertEquals("Favorites' fade: $at", 0f, drawn[0].third, 0.001f)
+        assertEquals("Recents' fade: $at", 1f, drawn[1].third, 0.001f)
+        assertEquals("the first span starts the width: $at", 0f, drawn[0].first, 1f)
+        assertEquals("no gap nor overlap: $at", drawn[0].second, drawn[1].first, 1f)
+        assertEquals("the last span ends the width: $at", frameWidth, drawn[1].second, 1f)
+        val edge = if (fromRecents) fraction else 1f - fraction
+        assertEquals("the pages' edge follows the finger: $at", edge * frameWidth, drawn[0].second, 0.06f * frameWidth)
+    }
+
+    @Test fun fadeApartFromRecentsAt25() = held(true, 0.25f)
+    @Test fun fadeApartFromRecentsAt45() = held(true, 0.45f)
+    @Test fun fadeApartFromRecentsAt55() = held(true, 0.55f)
+    @Test fun fadeApartFromRecentsAt75() = held(true, 0.75f)
+    @Test fun fadeApartFromFavoritesAt25() = held(false, 0.25f)
+    @Test fun fadeApartFromFavoritesAt45() = held(false, 0.45f)
+    @Test fun fadeApartFromFavoritesAt55() = held(false, 0.55f)
+    @Test fun fadeApartFromFavoritesAt75() = held(false, 0.75f)
+
+    // The picture of the frame held near 0.3 toward Recents, phone, day (recorded by the session, not here).
+    @Test fun swipeRecentsScrolledPicture() = held(false, 0.3f, picture = "tabs_swipe_recents_scrolled_phone_light")
 }

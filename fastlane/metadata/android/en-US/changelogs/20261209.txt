@@ -1,0 +1,4 @@
+Fixes
+Tabs: a list scrolled down no longer shows under the title while its tab slides in.
+Search: the bar no longer comes over All, Missed and More, and each list starts at its top.
+Keypad during a call: a long press pastes on the empty field, and a cut then a paste no longer doubles the digits.

@@ -122,7 +122,10 @@ fun FavoritesScreen(
     },
     calls: List<com.yaz.dialer.core.calllog.CallEntry>? = koinInject<CallHistory>().let { h ->
         h.entries.collectAsState().value.takeIf { h.loaded.collectAsState().value || !h.canRead() }
-    }
+    },
+    // The tabs' search is open: the list shows at its start, as the model opens its search as a new list at its top.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onCreateView
+    searchOpen: Boolean = false
 ) {
     val book: PhoneBook = koinInject()
     val history: CallHistory = koinInject()
@@ -228,6 +231,9 @@ fun FavoritesScreen(
     // The scroll state goes up to MainTabs: the header's drag and the dock's drag scroll this list.
     val handUp = LocalTabScroll.current
     LaunchedEffect(listState) { handUp?.invoke(listState) }
+    // NewSearchFragment's onCreateView: the search list starts at its top, at its opening and at each query.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/NewSearchFragment.java#onCreateView
+    LaunchedEffect(searchOpen, query) { if (searchOpen) listState.scrollToItem(0) }
     // Until both reads are back, the mark as Recents shows it while the call log loads; the empty state only once they
     // are back and empty, as LineageOS Dialer's ContactsFragment shows its empty view only in onLoadFinished
     // (Apache-2.0, The Android Open Source Project).

@@ -7,7 +7,13 @@ import android.os.Looper
 import android.telecom.Call
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import com.yaz.dialer.feature.dialpad.DigitsEditText
+import org.junit.Assert.assertFalse
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -172,6 +178,67 @@ class CallKeysTest {
                 listOf("playDtmfTone" to '5', "stopDtmfTone" to null, "playDtmfTone" to '#', "stopDtmfTone" to null),
                 told.filter { it.first.contains("Dtmf") }
             )
+        }
+    }
+
+    private fun field(view: View): DigitsEditText? {
+        if (view is DigitsEditText) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) field(view.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    private fun plays() = told.filter { it.first == "playDtmfTone" }.size
+
+    // Point 180: the in-call field's long press shows the cursor, so Android's toolbar offers Paste on an empty field.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onLongClick
+    @Test
+    fun aLongClickOnTheEmptyFieldShowsTheCursor() {
+        call(Call.STATE_ACTIVE, Call.Details.DIRECTION_OUTGOING)
+        ActivityScenario.launch(CallActivity::class.java).use { scenario ->
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Keypad").performClick()
+            compose.waitForIdle()
+            scenario.onActivity {
+                val digits = field(it.window.decorView)!!
+                assertFalse(digits.isCursorVisible)
+                digits.performLongClick()
+                assertTrue(digits.isCursorVisible)
+            }
+        }
+    }
+
+    // Point 181: the field owns its text; what Android's toolbar cuts leaves the state too, so a paste is not added to it.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#getDtmfText
+    @Test
+    fun cutThenPasteReadsOnceAndSendsThreeTones() {
+        call(Call.STATE_ACTIVE, Call.Details.DIRECTION_OUTGOING)
+        ActivityScenario.launch(CallActivity::class.java).use { scenario ->
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Keypad").performClick()
+            compose.waitForIdle()
+            for (k in listOf(KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3)) {
+                key(scenario, KeyEvent.ACTION_DOWN, k)
+                key(scenario, KeyEvent.ACTION_UP, k)
+            }
+            var digits: DigitsEditText? = null
+            scenario.onActivity { digits = field(it.window.decorView) }
+            assertEquals("123", digits!!.text.toString())
+            val typedPlays = plays()
+            scenario.onActivity {
+                digits!!.onTextContextMenuItem(android.R.id.selectAll)
+                digits!!.onTextContextMenuItem(android.R.id.cut)
+            }
+            compose.waitForIdle()
+            assertEquals("", digits!!.text.toString())
+            assertEquals(typedPlays, plays())
+            scenario.onActivity {
+                app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", "123"))
+                digits!!.onTextContextMenuItem(android.R.id.paste)
+            }
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+            compose.waitForIdle()
+            assertEquals("123", digits!!.text.toString())
+            assertEquals(3, plays() - typedPlays)
         }
     }
 

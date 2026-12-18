@@ -1787,6 +1787,9 @@ private fun InCallKeypad(presenter: DialpadPresenter, getDtmfText: () -> String,
             presenter.stopDtmf()
         }
     }
+    // The factory's watcher reads the screen's current holders (a new call brings new ones).
+    val readDtmfText by androidx.compose.runtime.rememberUpdatedState(getDtmfText)
+    val writeDtmfText by androidx.compose.runtime.rememberUpdatedState(setDtmfText)
     val digitsStyle = MaterialTheme.typography.displaySmall
     val density = androidx.compose.ui.platform.LocalDensity.current
     val digitsTextSize = with(density) { digitsStyle.fontSize.toPx() }
@@ -1808,6 +1811,25 @@ private fun InCallKeypad(presenter: DialpadPresenter, getDtmfText: () -> String,
         // Long clickable, so Android's own toolbar offers Paste.
         dtmfDialerField.isLongClickable = true
         dtmfDialerField.isElegantTextHeight = false
+        // onLongClick: the digits held show the cursor and return false, so the long press goes on to Android's own
+        // toolbar, which offers Paste on an empty field only with a visible cursor.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#onLongClick
+        // not ported: onLongClick (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#InCallKeypad)
+        dtmfDialerField.setOnLongClickListener { dtmfDialerField.isCursorVisible = true; false }
+        // The field owns its text: getDtmfText reads it from the field; what the user's edit leaves in the view is
+        // written back to the held state (setDtmfText), after each change as the model's watcher acts.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#getDtmfText
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/DialpadFragment.java#setDtmfText
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadFragment.java#L310-L330
+        // not ported: getDtmfText, setDtmfText (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#InCallKeypad)
+        dtmfDialerField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val shown = s.toString()
+                if (shown != readDtmfText()) writeDtmfText(shown)
+            }
+        })
         dtmfDialerField.setOnReceiveContentListener(arrayOf("text/*")) { _, payload ->
             val clip = payload.clip
             val pasted = buildString {

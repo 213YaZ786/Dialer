@@ -1,6 +1,7 @@
 package com.yaz.dialer.ui.component
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollableState
@@ -323,6 +324,8 @@ fun FloatingFrame(
         Modifier.scrollable(
             state = scroll,
             orientation = Orientation.Vertical,
+            overscrollEffect = null,
+            bringIntoViewSpec = PinnedHeaderSpec,
             reverseDirection = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Vertical, reverseLayout),
             flingBehavior = fling
         )
@@ -610,6 +613,17 @@ internal fun Modifier.softTopEdge(height: () -> Dp, strength: () -> Float): Modi
                 blendMode = BlendMode.DstIn
             )
         }
+
+/**
+ * The header's children are pinned, never the list's content: a focus inside the header must not scroll the list
+ * through the header's dragScroll (ContentInViewNode#bringChildIntoView asks this spec).
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/gestures/BringIntoViewSpec.kt#BringIntoViewSpec
+ * not ported: scrollAnimationSpec (platform: deprecated by androidx, no longer supported)
+ * not ported: defaultCalculateScrollDistance, DefaultBringIntoViewSpec (platform: internal to androidx, ours asks no scroll)
+ */
+private val PinnedHeaderSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
 
 /**
  * softTopEdge mirrored: what lies beyond the last [height] above this element's bottom edge fades down to that

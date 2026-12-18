@@ -112,6 +112,7 @@ import com.yaz.dialer.feature.recents.NumberScreen
 import com.yaz.dialer.feature.recents.RecentsScreen
 import com.yaz.dialer.core.calllog.CallKind
 import com.yaz.dialer.data.contacts.PhoneBook
+import com.yaz.dialer.feature.main.FadeSpan
 import com.yaz.dialer.feature.main.TabFrame
 import com.yaz.dialer.ui.component.SearchPill
 import com.yaz.dialer.ui.component.PageGutter
@@ -665,6 +666,7 @@ internal fun MainTabs(
         // Material Components' HeaderBehavior,
         // https://github.com/material-components/material-components-android/blob/master/lib/java/com/google/android/material/appbar/HeaderBehavior.java).
         val tabScroll = remember { mutableStateListOf<ScrollableState?>(null, null, null) }
+        val mirrored = LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         val currentScroll = tabScroll[pager.currentPage]
         val dockDrag: Modifier = if (currentScroll != null) {
             Modifier.scrollable(
@@ -698,6 +700,20 @@ internal fun MainTabs(
                         title = tab.label,
                         onOpenSettings = onOpenSettings,
                         scroll = tabScroll[pager.currentPage],
+                        // The top fade once per page on screen: each page's offset and the pageSize, from the pager's layoutInfo
+                        // (PagerLayoutInfo's visiblePagesInfo), mirrored right to left, with that page's own list.
+                        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/pager/PagerLayoutInfo.kt#visiblePagesInfo
+                        // not ported: the other members of PagerLayoutInfo (platform: only the pages' places are needed)
+                        fadeSpans = {
+                            val layoutInfo = pager.layoutInfo
+                            val viewportWidth = layoutInfo.viewportSize.width.toFloat()
+                            layoutInfo.visiblePagesInfo.map { page ->
+                                val start = page.offset.toFloat().coerceIn(0f, viewportWidth)
+                                val end = (page.offset + layoutInfo.pageSize).toFloat().coerceIn(0f, viewportWidth)
+                                if (mirrored) FadeSpan(viewportWidth - end, viewportWidth - start, tabScroll[page.index])
+                                else FadeSpan(start, end, tabScroll[page.index])
+                            }
+                        },
                         searchOpen = searchOpen,
                         onSearch = { searching = true },
                         onListTouch = if (searchOpen) ::onSearchListTouch else null,
@@ -746,7 +762,7 @@ internal fun MainTabs(
                                 when (tabs[page]) {
                                     // Favorites waits for both reads; a call log it may not read counts as read, empty.
                                     TopDestination.FAVORITES -> FavoritesScreen(
-                                        query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts,
+                                        query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts, searchOpen = searchOpen,
                                         calls = shownCalls ?: emptyList<com.yaz.dialer.core.calllog.CallEntry>().takeIf { !history.canRead() }
                                     )
                                     TopDestination.RECENTS -> RecentsScreen(
@@ -757,10 +773,12 @@ internal fun MainTabs(
                                         calls = shownCalls,
                                         contacts = contacts.orEmpty(),
                                         actionMode = callLogAdapterOnActionModeStateChangedListener,
-                                        undo = recentsUndo
+                                        undo = recentsUndo,
+                                        searchOpen = searchOpen
                                     )
                                     TopDestination.CONTACTS -> ContactsScreen(
-                                        query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts
+                                        query = query, padding = padding, onOpenNumber = onOpenNumber, entries = contacts,
+                                        searchOpen = searchOpen
                                     )
                                 }
                             }
