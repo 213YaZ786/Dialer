@@ -168,6 +168,7 @@ class IntentMatchingTest {
 
     @Test
     fun `the update notice opens MainActivity by its launcher filter`() {
+        shadowOf(context as Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         context.getSharedPreferences(Updates.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Updates.INSTALLING, true).commit()
         UpdatedReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
         val manager = context.getSystemService(NotificationManager::class.java)
