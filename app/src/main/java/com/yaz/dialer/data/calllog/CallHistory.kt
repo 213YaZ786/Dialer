@@ -65,6 +65,8 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
      * The missed calls are seen: their dots go, and so does the system's
      * missed call notification.
      */
+    // MODIFY_PHONE_STATE is not declared: Telecom lets the default dialer make cancelMissedCallsNotification (TelecomManager's documentation).
+    @android.annotation.SuppressLint("MissingPermission")
     fun markMissedSeen() {
         if (_entries.value.none { it.isNew && it.kind == CallKind.MISSED }) return
         scope.launch(Dispatchers.IO) {
@@ -79,7 +81,14 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
             }
             // The app's missed call notices go with the dots (MissedCallNotificationCanceller.cancelAll).
             runCatching { MissedCallNotificationCanceller.cancelAll(context) }
-            runCatching { context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification() }
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#cancelMissedCallsNotification
+            runCatching {
+                try {
+                    context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification()
+                } catch (e: SecurityException) {
+                    android.util.Log.w("CallHistory", "TelecomManager.cancelMissedCalls called without permission.")
+                }
+            }
         }
     }
 
@@ -126,10 +135,17 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
      * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#cancelAllMissedCallsBackground
      * not ported: markAllMissedCallsInCallLogAsRead (the rows are deleted right after by ClearCallLogWorker)
      */
+    // MODIFY_PHONE_STATE is not declared: Telecom lets the default dialer make cancelMissedCallsNotification (TelecomManager's documentation).
+    @android.annotation.SuppressLint("MissingPermission")
     @WorkerThread
     private fun cancelAllMissedCallsBackground() {
         MissedCallNotificationCanceller.cancelAll(context)
-        context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification()
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#cancelMissedCallsNotification
+        try {
+            context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification()
+        } catch (e: SecurityException) {
+            android.util.Log.w("CallHistory", "TelecomManager.cancelMissedCalls called without permission.")
+        }
     }
 
     private fun load(): List<CallEntry> = runCatching {

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- One request to GitHub when the app opens, for the newest release. Nothing else goes out. -->
     <!-- The camera of an encrypted video call: Android lets only the phone app
@@ -70,6 +71,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <!-- Places the calls dialled in the app; Android grants it with the phone app role. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Finds contacts as a number is typed. Read only, nothing leaves the phone. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Marks a contact as a favourite (the star), nothing else is written. -->
@@ -186,7 +188,8 @@
 
                 <data android:scheme="voicemail" />
             </intent-filter>
-            <intent-filter>
+            <!-- No data, as LineageOS Dialer's filter: a data element would stop CALL_BUTTON, which carries none. -->
+            <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.CALL_BUTTON" />
 
                 <category android:name="android.intent.category.DEFAULT" />

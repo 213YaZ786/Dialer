@@ -72,8 +72,13 @@ class PreferredAccountWorker(
             }
         }
 
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#getDefaultOutgoingPhoneAccount
         val defaultPhoneAccount = runCatching {
-            appContext.getSystemService(TelecomManager::class.java).getDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL)
+            try {
+                appContext.getSystemService(TelecomManager::class.java).getDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL)
+            } catch (e: SecurityException) {
+                null
+            }
         }.getOrNull()
         if (defaultPhoneAccount != null) {
             return useDefaultSim(defaultPhoneAccount, candidates, dataId)

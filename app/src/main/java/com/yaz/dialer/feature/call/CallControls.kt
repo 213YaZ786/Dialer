@@ -267,7 +267,13 @@ fun CallControls(
         val manager = context.getSystemService(TelephonyManager::class.java)
         val sim = if (call.subId >= 0) runCatching { manager.createForSubscriptionId(call.subId) }.getOrNull() ?: manager else manager
         newButtonChooser(
-            voiceNetworkType = runCatching { sim.voiceNetworkType }.getOrDefault(TelephonyManager.NETWORK_TYPE_UNKNOWN),
+            voiceNetworkType = runCatching {
+                try {
+                    sim.voiceNetworkType
+                } catch (e: SecurityException) {
+                    TelephonyManager.NETWORK_TYPE_UNKNOWN
+                }
+            }.getOrDefault(TelephonyManager.NETWORK_TYPE_UNKNOWN),
             isWiFi = call.wifi,
             phoneType = sim.phoneType
         )

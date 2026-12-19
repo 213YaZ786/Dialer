@@ -187,6 +187,8 @@ fun DialerApp(clearTaskOnLaunch: Int = 0) {
     // The only owner of the window insets: screens below draw under the bars
     // and take them as padding themselves. Transparent, because the page's
     // ground with its ambient light is painted once under the whole app.
+    // The scaffold's padding stays unused: the insets are only the screens' own, and using it would move every page.
+    @Suppress("UnusedMaterial3ScaffoldPaddingParameter")
     Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) { _ ->
         DialerNavHost(navController)
     }
@@ -201,7 +203,7 @@ private fun DialerNavHost(navController: NavHostController) {
     // Source: AOSP Dialer's CallDetailsActivity is a plain activity, Back returns to whoever opened it
     // (https://android.googlesource.com/platform/packages/apps/Dialer/+/refs/heads/main/java/com/android/dialer/calldetails/AndroidManifest.xml).
     var numberFromOutside by rememberSaveable { mutableStateOf(false) }
-    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    val activity = androidx.activity.compose.LocalActivity.current
     fun leaveNumber() {
         navController.popBackStack()
         if (numberFromOutside) {
@@ -372,7 +374,7 @@ internal fun MainTabs(
     var dialpad by rememberSaveable { mutableStateOf<String?>(null) }
     // Opened for another app: closed (back, Close, or a call placed), the dialpad gives the screen back to it.
     var forOutside by rememberSaveable { mutableStateOf(false) }
-    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    val activity = androidx.activity.compose.LocalActivity.current
     fun closeDialpad() {
         dialpad = null
         if (forOutside) {

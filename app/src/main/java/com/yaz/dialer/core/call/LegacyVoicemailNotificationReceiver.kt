@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.telecom.PhoneAccountHandle
 import android.telephony.TelephonyManager
+import androidx.core.content.IntentCompat
 
 /**
  * Receives TelephonyManager.ACTION_SHOW_VOICEMAIL_NOTIFICATION and forwards to LegacyVoicemailNotifier. Legacy
@@ -29,7 +30,8 @@ class LegacyVoicemailNotificationReceiver : BroadcastReceiver() {
             return
         }
 
-        val phoneAccountHandle = intent.getParcelableExtra(
+        val phoneAccountHandle = IntentCompat.getParcelableExtra(
+            intent,
             TelephonyManager.EXTRA_PHONE_ACCOUNT_HANDLE,
             PhoneAccountHandle::class.java
         ) ?: return
@@ -58,11 +60,13 @@ class LegacyVoicemailNotificationReceiver : BroadcastReceiver() {
         }
 
         val voicemailNumber = intent.getStringExtra(TelephonyManager.EXTRA_VOICEMAIL_NUMBER)
-        val callVoicemailIntent = intent.getParcelableExtra(
+        val callVoicemailIntent = IntentCompat.getParcelableExtra(
+            intent,
             TelephonyManager.EXTRA_CALL_VOICEMAIL_INTENT,
             PendingIntent::class.java
         )
-        val voicemailSettingIntent = intent.getParcelableExtra(
+        val voicemailSettingIntent = IntentCompat.getParcelableExtra(
+            intent,
             TelephonyManager.EXTRA_LAUNCH_VOICEMAIL_SETTINGS_INTENT,
             PendingIntent::class.java
         )

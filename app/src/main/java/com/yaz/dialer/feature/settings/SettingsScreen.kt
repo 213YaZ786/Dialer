@@ -710,7 +710,13 @@ private fun rememberedSimsTile(onClick: () -> Unit): SettingsActionTile? {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { preferredSims.load() }
     }
     val callCapablePhoneAccounts = remember {
-        runCatching { context.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts.size }.getOrDefault(0)
+        runCatching {
+            try {
+                context.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts.size
+            } catch (e: SecurityException) {
+                0
+            }
+        }.getOrDefault(0)
     }
     if (callCapablePhoneAccounts <= 1 && rememberedSims == 0) return null
     return SettingsActionTile(

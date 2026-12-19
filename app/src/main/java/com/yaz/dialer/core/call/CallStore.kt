@@ -982,8 +982,17 @@ class CallStore(
     fun reply(id: Int, text: String) = calls[id]?.reject(true, text)
 
     /** Stops the ringing without answering: the call goes on until the caller gives up or voicemail takes it. */
+    // MODIFY_PHONE_STATE is not declared: Telecom lets the default dialer make this call (TelecomManager's documentation).
+    @android.annotation.SuppressLint("MissingPermission")
     fun silence() {
-        runCatching { context.getSystemService(TelecomManager::class.java).silenceRinger() }
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#silenceRinger
+        runCatching {
+            try {
+                context.getSystemService(TelecomManager::class.java).silenceRinger()
+            } catch (e: SecurityException) {
+                android.util.Log.w("CallStore", "TelecomManager.silenceRinger called without permission.")
+            }
+        }
         _silenced.value = true
     }
 
@@ -1411,7 +1420,13 @@ class CallStore(
             isCallSubjectSupported = isCallSubjectSupported,
             numberPresentation = details.handlePresentation,
             subId = details.accountHandle?.let { handle ->
-                runCatching { context.getSystemService(android.telephony.TelephonyManager::class.java).getSubscriptionId(handle) }.getOrNull()
+                runCatching {
+                    try {
+                        context.getSystemService(android.telephony.TelephonyManager::class.java).getSubscriptionId(handle)
+                    } catch (e: SecurityException) {
+                        null
+                    }
+                }.getOrNull()
             } ?: -1,
             numberCheck = if (details.callDirection != Call.Details.DIRECTION_INCOMING) NumberCheck.NONE else when (details.callerNumberVerificationStatus) {
                 Connection.VERIFICATION_STATUS_PASSED -> NumberCheck.VERIFIED
@@ -1529,7 +1544,13 @@ class CallStore(
         var callProviderLabel: String? = null
         val account = getPhoneAccount(details)
         if (account != null && !account.label.isNullOrEmpty()) {
-            val callCapableAccounts = runCatching { context.getSystemService(TelecomManager::class.java)?.callCapablePhoneAccounts }.getOrNull()
+            val callCapableAccounts = runCatching {
+                try {
+                    context.getSystemService(TelecomManager::class.java)?.callCapablePhoneAccounts
+                } catch (e: SecurityException) {
+                    null
+                }
+            }.getOrNull()
             if (callCapableAccounts != null && callCapableAccounts.size > 1) {
                 callProviderLabel = account.label.toString()
             }

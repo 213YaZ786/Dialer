@@ -58,7 +58,13 @@ class SensitiveCallLog(context: Context) {
         }
         return okayToLog.getOrPut(number to accountHandle) {
             val subId = accountHandle?.let {
-                runCatching { mContext.getSystemService(TelephonyManager::class.java)?.getSubscriptionId(it) }.getOrNull()
+                runCatching {
+                    try {
+                        mContext.getSystemService(TelephonyManager::class.java)?.getSubscriptionId(it)
+                    } catch (e: SecurityException) {
+                        null
+                    }
+                }.getOrNull()
             } ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
 
             // Don't log sensitive numbers. A telephony service that fails reads as not sensitive, as Telecom's own

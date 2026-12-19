@@ -13,6 +13,7 @@ import android.telecom.TelecomManager
 import android.util.Log
 import androidx.annotation.WorkerThread
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -36,7 +37,7 @@ class CallActionReceiver : BroadcastReceiver(), KoinComponent {
             ACTION_LEGACY_VOICEMAIL_DISMISSED -> {
                 // CallLogNotificationsService#onHandleIntent's ACTION_LEGACY_VOICEMAIL_DISMISSED: a preference write
                 // only, no call log permission asked.
-                intent.getParcelableExtra(EXTRA_PHONE_ACCOUNT_HANDLE, PhoneAccountHandle::class.java)?.let {
+                IntentCompat.getParcelableExtra(intent, EXTRA_PHONE_ACCOUNT_HANDLE, PhoneAccountHandle::class.java)?.let {
                     LegacyVoicemailNotificationReceiver.setDismissed(context, it, true)
                 }
                 return
@@ -155,8 +156,17 @@ class CallActionReceiver : BroadcastReceiver(), KoinComponent {
     }
 
     /** TelecomUtil's cancelMissedCallsNotification: Telecom keeps its own count of missed calls, this resets it. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#cancelMissedCallsNotification
+    // MODIFY_PHONE_STATE is not declared: Telecom lets the default dialer make this call (TelecomManager's documentation).
+    @android.annotation.SuppressLint("MissingPermission")
     private fun cancelMissedCallsNotification(context: Context) {
-        runCatching { context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification() }
+        runCatching {
+            try {
+                context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification()
+            } catch (e: SecurityException) {
+                Log.w("CallActionReceiver", "TelecomManager.cancelMissedCalls called without permission.")
+            }
+        }
     }
 
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/CallLogNotificationsService.java#createCancelAllMissedCallsPendingIntent

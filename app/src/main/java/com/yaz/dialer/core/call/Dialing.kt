@@ -74,10 +74,16 @@ object Dialing {
     fun call(context: Context, number: String, extras: Bundle = Bundle()): Boolean {
         val dialable = MalformedNumberRectifier.rectify(number).filter { it.isDigit() || it in "+*#,;" }
         if (dialable.isEmpty() || !canCall(context)) return false
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#placeCall
         val placed = runCatching {
-            context.getSystemService(TelecomManager::class.java)
-                .placeCall(Uri.fromParts("tel", dialable, null), extras)
-        }.isSuccess
+            try {
+                context.getSystemService(TelecomManager::class.java)
+                    .placeCall(Uri.fromParts("tel", dialable, null), extras)
+                true
+            } catch (e: SecurityException) {
+                false
+            }
+        }.getOrDefault(false)
         if (placed && isEmergencyNumber(context, dialable)) {
             EmergencyCallUtil.recordLastEmergencyCallTime(context)
             if (SystemCallScreen.missing(context)) SystemCallScreen.setNotice()
@@ -92,8 +98,13 @@ object Dialing {
     fun voicemail(context: Context): Boolean {
         if (!canCall(context)) return false
         return runCatching {
-            context.getSystemService(TelecomManager::class.java)
-                .placeCall(Uri.fromParts(PhoneAccount.SCHEME_VOICEMAIL, "", null), Bundle())
-        }.isSuccess
+            try {
+                context.getSystemService(TelecomManager::class.java)
+                    .placeCall(Uri.fromParts(PhoneAccount.SCHEME_VOICEMAIL, "", null), Bundle())
+                true
+            } catch (e: SecurityException) {
+                false
+            }
+        }.getOrDefault(false)
     }
 }

@@ -1,5 +1,6 @@
 package com.yaz.dialer.feature.dialpad
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.TypedValue
 import android.widget.EditText
@@ -15,6 +16,7 @@ import android.widget.TextView
  * [textSize] is set first, as the XML's textSize is, then read back; [minTextSize] defaults to it as getDimension does.
  * Its base, androidx.appcompat's AppCompatEditText, is the platform's EditText here: the app takes no appcompat.
  */
+@SuppressLint("AppCompatCustomView")
 open class ResizingTextEditText(context: Context, textSize: Float, minTextSize: Float = textSize) : EditText(context) {
 
     private val originalTextSize: Int

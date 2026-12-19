@@ -166,8 +166,14 @@ class BypassRinger(private val context: Context) {
                 }
                 runCatching {
                     val effect = android.os.VibrationEffect.createWaveform(longArrayOf(0, 800, 600), 0)
-                    context.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
-                        .vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM))
+                    val vibrator = context.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        vibrator.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM))
+                    } else {
+                        // Before Android 13, the same alarm usage through AudioAttributes (Vibrator.vibrate's documented pair).
+                        @Suppress("DEPRECATION")
+                        vibrator.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+                    }
                     vibrating = true
                 }
             }

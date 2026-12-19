@@ -200,6 +200,8 @@ class DialerInCallService : InCallService(), KoinComponent, CallStore.Controls {
     // Audio, Android 12 and 13.
 
     @Deprecated("Replaced by call endpoints on Android 14, still the only way before it")
+    // BLUETOOTH_CONNECT is not declared: the name read throws, is caught and reads as no name.
+    @android.annotation.SuppressLint("MissingPermission")
     override fun onCallAudioStateChanged(audioState: CallAudioState) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         val routes = buildList {
@@ -207,7 +209,15 @@ class DialerInCallService : InCallService(), KoinComponent, CallStore.Controls {
             if (audioState.supportedRouteMask and CallAudioState.ROUTE_WIRED_HEADSET != 0) add(AudioRoute(AudioRoute.Kind.WIRED, "Wired headset"))
             if (audioState.supportedRouteMask and CallAudioState.ROUTE_SPEAKER != 0) add(AudioRoute(AudioRoute.Kind.SPEAKER, "Speaker"))
             if (audioState.supportedRouteMask and CallAudioState.ROUTE_BLUETOOTH != 0) {
-                add(AudioRoute(AudioRoute.Kind.BLUETOOTH, audioState.activeBluetoothDevice?.let { runCatching { it.name }.getOrNull() } ?: "Bluetooth"))
+                add(AudioRoute(AudioRoute.Kind.BLUETOOTH, audioState.activeBluetoothDevice?.let { device ->
+                    // BLUETOOTH_CONNECT checked before the name is read, a refusal reads as no name.
+                    if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) return@let null
+                    try {
+                        device.name
+                    } catch (e: SecurityException) {
+                        null
+                    }
+                } ?: "Bluetooth"))
             }
         }
         val current = when (audioState.route) {

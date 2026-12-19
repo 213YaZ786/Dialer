@@ -82,7 +82,13 @@ object LegacyVoicemailNotifier {
         val notificationTitle =
             context.resources.getQuantityString(R.plurals.notification_voicemail_title, count, count)
         // getCarrierConfig asks READ_PHONE_STATE: without it, read as the model's null config.
-        val config: PersistableBundle? = runCatching { pinnedTelephonyManager.carrierConfig }.getOrNull()
+        val config: PersistableBundle? = runCatching {
+            try {
+                pinnedTelephonyManager.carrierConfig
+            } catch (e: SecurityException) {
+                null
+            }
+        }.getOrNull()
         val isOngoing = if (config == null) {
             false
         } else {
@@ -166,7 +172,11 @@ object LegacyVoicemailNotifier {
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/telecom/TelecomUtil.java#getCallCapablePhoneAccounts
     internal fun getCallCapablePhoneAccounts(context: Context): List<PhoneAccountHandle> {
         if (hasReadPhoneStatePermissions(context)) {
-            return context.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts ?: ArrayList()
+            try {
+                return context.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts ?: ArrayList()
+            } catch (e: SecurityException) {
+                return ArrayList()
+            }
         }
         return ArrayList()
     }

@@ -206,9 +206,13 @@ private fun emergencyNumber(context: Context): String {
         .firstOrNull { !it.isNullOrBlank() }?.lowercase()
     val usual = UnifiedNumbers[country] ?: "112"
     val listed = runCatching {
-        phone.emergencyNumberList.values.flatten()
-            .filter { EmergencyNumber.EMERGENCY_SERVICE_CATEGORY_UNSPECIFIED in it.emergencyServiceCategories }
-            .map { it.number }
+        try {
+            phone.emergencyNumberList.values.flatten()
+                .filter { EmergencyNumber.EMERGENCY_SERVICE_CATEGORY_UNSPECIFIED in it.emergencyServiceCategories }
+                .map { it.number }
+        } catch (e: SecurityException) {
+            null
+        }
     }.getOrNull().orEmpty()
     return listed.firstOrNull { it == usual } ?: listed.firstOrNull() ?: usual
 }
