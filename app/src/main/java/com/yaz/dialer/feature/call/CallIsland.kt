@@ -41,6 +41,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -89,7 +91,6 @@ import com.yaz.dialer.core.network.CellProtection
 import com.yaz.dialer.core.network.NetworkAlert
 import com.yaz.dialer.core.network.Protection
 import com.yaz.dialer.ui.component.ContactAvatar
-import com.yaz.dialer.ui.component.ReadableMinSize
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.component.OneHandedMode
@@ -528,20 +529,23 @@ private fun Ringing(call: CallInfo, photo: String?, twoG: Boolean, onDecline: (O
 }
 
 /**
- * The name in the island's fixed shape, on one line: it shrinks by TextAutoSize.StepBased from its style's size down to
- * ReadableMinSize (14 sp, the floor of every text), in steps of half a point, before its end is cut. Material's Text
- * hands its autoSize to BasicText as it is.
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextAutoSize.kt#StepBased
+ * The name in the island's fixed shape, on one line, scrolling when it is longer than its room: the model's one line
+ * status text of a call (singleLine, ellipsize marquee; its status line, not its name), by Compose's basicMarquee.
+ * In a picture (inspection mode) it stays still, clipped.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/contactgrid/res/layout/incall_contactgrid_top_row.xml#contactgrid_status_text
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/BasicMarquee.kt#basicMarquee
+ * not ported: basicMarquee (platform: Foundation's own modifier, called as it is)
  */
 @Composable
 private fun IslandName(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    val still = LocalInspectionMode.current
     Text(
         text,
         style = style,
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize, stepSize = 0.5.sp),
-        modifier = modifier
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        modifier = if (still) modifier else modifier.basicMarquee()
     )
 }
 

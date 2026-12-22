@@ -55,8 +55,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.EditText
 import androidx.core.content.ContextCompat
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -125,7 +123,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.resolveAsTypeface
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -185,6 +182,7 @@ import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.keypadKeySide
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
+import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassZone
 import com.yaz.dialer.ui.icon.AppIcons
@@ -238,7 +236,15 @@ fun DialpadScreen(
     // (getPermissionsCurrentlyDenied of allContactsGroupPermissionsUsedInDialer); the read alone decides the matches.
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/speeddial/SpeedDialFragment.java#onEmptyViewActionButtonClicked
     // not ported: Assert.checkArgument (platform: the ask shows only while the read is denied), LogUtil.i (platform: no personal data in logs)
-    val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    // Refused for good, the dialog says so and opens Android's page for the app, as Contacts and Recents.
+    // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/ui/component/PermissionHelp.kt#rememberPermissionAsk
+    // not ported: rememberPermissionAsk, openAppSettings (the app's own copy in ui/component, called as it is)
+    val askContacts = rememberPermissionAsk(
+        getPermissionsCurrentlyDenied(context, allContactsGroupPermissionsUsedInDialer),
+        title = "Contacts are off",
+        message = "Allow Contacts for Dialer in Android's settings",
+        onRefused = { haptics.reject() }
+    ) {
         contactsAllowed = hasContactsReadPermissions(context)
         if (contactsAllowed) book.refresh()
     }
@@ -328,15 +334,26 @@ fun DialpadScreen(
 
     // Waiting for the call permission, with the call it was asked for.
     var pendingCall by remember { mutableStateOf<(() -> Boolean)?>(null) }
-    val askCall = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    // Refused for good, the dialog says so and opens Android's page for the app, as Contacts and Recents.
+    // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/ui/component/PermissionHelp.kt#rememberPermissionAsk
+    // not ported: rememberPermissionAsk, openAppSettings (the app's own copy in ui/component, called as it is)
+    val askCall = rememberPermissionAsk(
+        arrayOf(Manifest.permission.CALL_PHONE),
+        title = "Calls are off",
+        message = "Allow Phone for Dialer in Android's settings",
+        onRefused = {
+            pendingCall = null
+            haptics.reject()
+        }
+    ) {
         val placed = pendingCall
         pendingCall = null
-        if (granted && placed != null && placed()) onClose()
+        if (placed != null && placed()) onClose()
     }
     fun place(placed: () -> Boolean) {
         if (!Dialing.canCall(context)) {
             pendingCall = placed
-            askCall.launch(Manifest.permission.CALL_PHONE)
+            askCall()
             return
         }
         if (placed()) onClose() else haptics.reject()
@@ -635,7 +652,7 @@ fun DialpadScreen(
             contactsAllowed = contactsAllowed,
             onAllowContacts = {
                 val deniedPermissions = getPermissionsCurrentlyDenied(context, allContactsGroupPermissionsUsedInDialer)
-                if (deniedPermissions.isNotEmpty()) askContacts.launch(deniedPermissions)
+                if (deniedPermissions.isNotEmpty()) askContacts()
             },
             onSearchListTouch = { onSearchListTouch() },
             modifier = modifier
@@ -2185,14 +2202,13 @@ private fun SearchContactViewHolder(
             }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 if (showPhoto) {
-                    Text(nameWithQueryBolded, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // The name and the number wrap whole on the lines they need, the row growing, as Recents' cards.
+                    Text(nameWithQueryBolded, style = MaterialTheme.typography.titleMedium)
                 }
                 Text(
                     secondaryInfo,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (oneHandedMode == OneHandedMode.END) callToAction()

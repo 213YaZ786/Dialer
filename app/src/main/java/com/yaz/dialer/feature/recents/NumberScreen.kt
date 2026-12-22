@@ -580,7 +580,10 @@ private fun HistoryRow(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .semantics { onLongClick("More") { menu.open(); true } }
+                    // The row's words merged with its action, as Compose's clickable merges its children, so the focus
+                    // lands on a row that says the call.
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/Clickable.kt#applySemantics
+                    .semantics(mergeDescendants = true) { onLongClick("More") { menu.open(); true } }
                     .pointerInput(Unit) { detectTapGestures(onLongPress = { menu.open() }) }
                     .padding(horizontal = ItemLeadingSpace, vertical = 12.dp)
             ) {

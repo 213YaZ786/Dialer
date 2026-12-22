@@ -1,8 +1,14 @@
 package com.yaz.dialer.screenshot
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.compose.ui.test.performClick
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -310,6 +316,40 @@ class DialpadLayoutBehaviourTest : ScreenshotBase() {
             .fetchSemanticsNodes().filter { it.boundsInRoot.center.y in pane.top..pane.bottom }
             .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
         assertEquals(listOf("Find your contacts as you type", "Allow contacts"), texts)
+    }
+
+    // ---- Point 192: the call permission refused for good.
+
+    // Android's answer to the request in front, a second after it was asked: refused.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/ui/component/PermissionAskTest.kt#answer
+    private fun refuse(permission: String) {
+        val shadow = shadowOf(compose.activity)
+        val request = shadow.peekNextStartedActivity()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        shadow.receiveResult(
+            request, Activity.RESULT_OK,
+            Intent()
+                .putExtra("android.content.pm.extra.REQUEST_PERMISSIONS_NAMES", arrayOf(permission))
+                .putExtra("android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS", intArrayOf(PackageManager.PERMISSION_DENIED))
+        )
+        shadow.clearNextStartedActivities()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun callRefusedTwiceOpensTheSettingsDialog() {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CONTACTS)
+        shadowOf(compose.activity.application).denyPermissions(Manifest.permission.CALL_PHONE)
+        val manager = shadowOf(compose.activity.packageManager)
+        manager.setShouldShowRequestPermissionRationale(Manifest.permission.CALL_PHONE, true)
+        pad("0612345678")
+        compose.onNode(callButton).performClick()
+        refuse(Manifest.permission.CALL_PHONE)
+        compose.onAllNodesWithText("Open settings").assertCountEquals(0)
+        manager.setShouldShowRequestPermissionRationale(Manifest.permission.CALL_PHONE, false)
+        compose.onNode(callButton).performClick()
+        refuse(Manifest.permission.CALL_PHONE)
+        compose.onAllNodesWithText("Open settings").assertCountEquals(1)
     }
 
     @Test

@@ -450,9 +450,10 @@ fun CallScreen(
             if (call.video && call.phase == CallPhase.ACTIVE) {
                 Box(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) { Caller(call, primaryInfo, rowStyle, compact = true, overVideo = true) }
             } else {
-                // With the keypad open, the name and the timer, small: the keys need the room.
+                // With the keypad open, the name and the timer, small: the keys need the room. Over the dimmed ground
+                // the timer and the network's words take onSurface, onSurfaceVariant reads too pale there.
                 Caller(call, primaryInfo, rowStyle, compact = true)
-                updateBottomRow(call, primaryInfo, MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+                updateBottomRow(call, primaryInfo, MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface))
             }
             }
             Spacer(Modifier.weight(1f))

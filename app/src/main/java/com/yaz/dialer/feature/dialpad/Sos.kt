@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import com.yaz.dialer.ui.theme.customColors
@@ -123,9 +124,17 @@ fun SosButton(onCall: (String) -> Unit, modifier: Modifier = Modifier) {
             // reserved bounds (before it in the chain): a touch in the margin lands on the number field under the row
             // first, which a press set on the pill alone would lose to.
             // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/InteractiveComponentSize.kt#minimumInteractiveComponentSize
+            // The hold as TalkBack's own long click, named as Clickable's long click semantics: what a completed
+            // hold does.
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/Clickable.kt#applySemantics
             .semantics {
                 role = Role.Button
                 contentDescription = "Emergency call. Hold to call $number"
+                onLongClick("Call $number") {
+                    haptics.done()
+                    call(number)
+                    true
+                }
             }
             .pointerInput(number) {
                 awaitEachGesture {

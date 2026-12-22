@@ -97,7 +97,9 @@ internal fun PosterStage(entry: PhoneEntry) {
                     dstOffset = IntOffset(left.toInt(), top.toInt()),
                     dstSize = IntSize((w * scale).toInt(), (h * scale).toInt())
                 )
-                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.22f to Color.Transparent, 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.82f)))
+                // LineageOS's dark layer under a call's words over a picture, from the top to below the words,
+                // then deepening towards the controls.
+                drawRect(Brush.verticalGradient(0f to VideocallOverlayBackground, 0.45f to VideocallOverlayBackground, 1f to Color.Black.copy(alpha = 0.82f)))
             }
         } else {
             // The photo was too small to be a poster: only the ground (the monogram is gone).
@@ -105,6 +107,13 @@ internal fun PosterStage(entry: PhoneEntry) {
         }
     }
 }
+
+/**
+ * The black layer under a call's words over a picture or a film: InCallUI's videocall_overlay_background_color,
+ * #7E000000.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/commontheme/res/values/colors.xml#videocall_overlay_background_color
+ */
+internal val VideocallOverlayBackground = Color(0x7E000000)
 
 /**
  * The ground of a saved contact's call screen: black, a light of the contact's colour, a shade towards the

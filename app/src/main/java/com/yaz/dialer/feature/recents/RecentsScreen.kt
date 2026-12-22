@@ -970,7 +970,13 @@ private fun CallLine(
                                 fontWeight = typeface
                             ),
                             color = if (call.kind == CallKind.MISSED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.alignByBaseline()
+                            // CardRow asks the card's intrinsic height, where a FlowRow counts an item's least width:
+                            // the name's longest word, so the time seemed to fit beside a name that wraps, and the card
+                            // came out one line short. The name's least width is its one line width (IntrinsicSize.Max),
+                            // the width the layout gives it, up to the whole line: height and layout agree.
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/Intrinsic.kt#IntrinsicSize
+                            // not ported: IntrinsicSize, requiredWidth, requiredHeight (Compose's own, width(IntrinsicSize) called as it is)
+                            modifier = Modifier.width(IntrinsicSize.Max).alignByBaseline()
                         )
                         // The weighted end item, as Frontr's actions row. A FlowRow places a weighted item by its least
                         // width, so the time reports its one line width as its least (IntrinsicSize.Max) and is never

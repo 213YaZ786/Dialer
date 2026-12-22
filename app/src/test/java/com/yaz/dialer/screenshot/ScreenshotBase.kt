@@ -30,6 +30,7 @@ import com.yaz.dialer.ui.glass.glassGround
 import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
 import com.yaz.dialer.ui.component.LocalLeftHanded
+import com.yaz.dialer.ui.checkScreen
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -179,14 +180,17 @@ abstract class ScreenshotBase {
         compose.mainClock.autoAdvance = !held
         compose.activity.setContent { Frame(night, plain = false, picture = picture, scheme = scheme, body = body) }
         settle(held)
+        landed(held, name)
         interact()
         settle(held)
+        landed(held, name)
         val path = "src/test/screenshots/$name.png"
         if (window) {
             captureScreenRoboImage(path, roborazziOptions = options)
         } else {
             compose.onRoot().captureRoboImage(path, roborazziOptions = options)
         }
+        checkScreen(path)
     }
 
     // As captureForDevice: the qualifiers first, then the content set on the activity again; [interact] taps what the
@@ -212,14 +216,17 @@ abstract class ScreenshotBase {
                 compose.mainClock.autoAdvance = !held
                 compose.activity.setContent { Frame(night, plain, picture, body = body) }
                 settle(held)
+                landed(held, name)
                 interact()
                 settle(held)
+                landed(held, name)
                 val path = "src/test/screenshots/${name}${if (plain) "_plain" else ""}_${device}_${if (night) "dark" else "light"}.png"
                 if (window) {
                     captureScreenRoboImage(path, roborazziOptions = options)
                 } else {
                     compose.onRoot().captureRoboImage(path, roborazziOptions = options)
                 }
+                checkScreen(path)
             }
         }
     }
@@ -247,14 +254,17 @@ abstract class ScreenshotBase {
                 compose.mainClock.autoAdvance = !held
                 compose.activity.setContent { Frame(night = false, plain = false, picture = picture, body = body) }
                 settle(held)
+                landed(held, name)
                 interact()
                 settle(held)
+                landed(held, name)
                 val path = "src/test/screenshots/${name}_edge_${edge}.png"
                 if (window) {
                     captureScreenRoboImage(path, roborazziOptions = options)
                 } else {
                     compose.onRoot().captureRoboImage(path, roborazziOptions = options)
                 }
+                checkScreen(path)
             }
         } finally {
             RuntimeEnvironment.setQualifiers(savedQualifiers)
@@ -286,19 +296,37 @@ abstract class ScreenshotBase {
     // global queues. It is asked until it holds nothing: each result is then posted to the main looper, which the next
     // frames or settle run, in the order the pictures were recorded with (the looper is not idled here, the test clock
     // does not move). Bounded by [limitMillis] of real time, past which the test fails naming [what].
+    // Every capture also waits here through [landed], before interact() and before the picture.
     // https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/1.10.2/kotlinx-coroutines-core/jvm/src/scheduling/CoroutineScheduler.kt#toString
     // not ported: worker states, running workers queues, Pool Size, created workers (platform: queues, CPUs and
     // blocking tasks already tell)
     protected fun offMainDone(what: String, limitMillis: Long = 30_000) {
         val end = System.currentTimeMillis() + limitMillis
-        while (true) {
-            val state = coroutineScheduler.toString()
-            val busy = listOf("blocking tasks = ", "CPUs acquired = ", "global CPU queue size = ", "global blocking queue size = ").any { counter ->
-                Regex(Regex.escape(counter) + "(\\d+)").find(state)?.groupValues?.get(1)?.toInt() != 0
-            }
-            if (!busy) return
-            check(System.currentTimeMillis() < end) { "$what never ended off the main thread in ${limitMillis / 1000} s: $state" }
+        while (offMainBusy()) {
+            check(System.currentTimeMillis() < end) { "$what never ended off the main thread in ${limitMillis / 1000} s: $coroutineScheduler" }
             Thread.onSpinWait()
+        }
+    }
+
+    // https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/1.10.2/kotlinx-coroutines-core/jvm/src/scheduling/CoroutineScheduler.kt#toString
+    // not ported: worker states, running workers queues, Pool Size, created workers (platform: queues, CPUs and
+    // blocking tasks already tell)
+    private fun offMainBusy(): Boolean {
+        val state = coroutineScheduler.toString()
+        return listOf("blocking tasks = ", "CPUs acquired = ", "global CPU queue size = ", "global blocking queue size = ").any { counter ->
+            Regex(Regex.escape(counter) + "(\\d+)").find(state)?.groupValues?.get(1)?.toInt() != 0
+        }
+    }
+
+    // What was started off the main thread lands before the picture: the scheduler at rest, its results run on the
+    // main looper, then a settle, again while that settle started more work, 5 times at most. A held page gets no
+    // settle: it would move the clock and change what the picture shows.
+    private fun landed(held: Boolean, what: String) {
+        repeat(5) {
+            offMainDone(what)
+            shadowOf(Looper.getMainLooper()).idle()
+            if (!held) settle(held)
+            if (!offMainBusy()) return
         }
     }
 

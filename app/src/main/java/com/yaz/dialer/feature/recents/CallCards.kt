@@ -40,9 +40,15 @@ import com.yaz.dialer.core.calllog.CallKind
 import com.yaz.dialer.core.calllog.FEATURES_ASSISTED_DIALING
 import com.yaz.dialer.data.calllog.CallLogCache
 import com.yaz.dialer.data.calllog.TelecomUtil
+import com.yaz.dialer.ui.component.LABEL_CONTRAST
 import com.yaz.dialer.ui.component.ZoneSurface
+import com.yaz.dialer.ui.component.readableOver
+import com.yaz.dialer.ui.component.washedGround
+import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.theme.customColors
+import com.yaz.dialer.ui.theme.getColorRoles
+import com.yaz.dialer.ui.theme.zone
 
 /** A card is at least this wide: its face column, a bubble of words and the call button (SMS's rule). */
 internal val CARD_MIN_WIDTH = 280.dp
@@ -124,10 +130,26 @@ internal fun LastCallBubble(group: CallGroup, why: String?, allowed: Boolean, ca
         val label = accountLabel
         if (!label.isNullOrEmpty()) {
             val color = callLogCache.getAccountColor(accountHandle)
+            // The accent role of the SIM's own colour (its hue at tone 40 by day, 80 by night), kept while it reads
+            // on the card (its glass tint over the ground, its zone tone without glass), else the secondary text colour.
+            // https://raw.githubusercontent.com/material-components/material-components-android/master/lib/java/com/google/android/material/color/MaterialColors.java#getColorRoles
+            // not ported: getColorRoles (in app/src/main/java/com/yaz/dialer/ui/theme/CustomColors.kt#getColorRoles)
+            // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/ZoneSurface.kt#readableOver
+            // not ported: readableOver (the kit's own, called as it is)
+            val glass = LocalGlass.current
+            val ground = if (glass != null) {
+                washedGround(glass.ground, glass.zoneTint)
+            } else {
+                washedGround(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.zone)
+            }
             Text(
                 label,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (color == PhoneAccount.NO_HIGHLIGHT_COLOR) secondary else Color(color),
+                color = if (color == PhoneAccount.NO_HIGHLIGHT_COLOR) {
+                    secondary
+                } else {
+                    readableOver(ground, getColorRoles(MaterialTheme.colorScheme, color).accent, secondary, LABEL_CONTRAST)
+                },
                 // call_log_call_account_margin_bottom, the label's top margin under the type and date line.
                 modifier = Modifier.padding(top = 2.dp)
             )

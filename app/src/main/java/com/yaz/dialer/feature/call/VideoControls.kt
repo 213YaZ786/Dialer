@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -90,7 +93,21 @@ fun VideoCallLayer(
                 open = false
             }
         )
-        Box(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 12.dp, start = 24.dp, end = 24.dp)) { TopLine(call) }
+        // The name and the timer over the other person's film stand on LineageOS's dark layer: edge to edge from the
+        // top, whole down to the words' last line, then fading out below them. It takes no touch.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/commontheme/res/values/colors.xml#videocall_overlay_background_color
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .drawBehind {
+                    val words = (size.height - VideoScrimFade.toPx()) / size.height
+                    drawRect(Brush.verticalGradient(0f to VideocallOverlayBackground, words to VideocallOverlayBackground, 1f to Color.Transparent))
+                }
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 12.dp, start = 24.dp, end = 24.dp, bottom = VideoScrimFade)
+        ) { TopLine(call) }
         // Hang up and the controls are the pane their menus open above (MenuAbove), never over a button.
         val menuPane = remember { MenuPane() }
         CompositionLocalProvider(LocalMenuPane provides menuPane) {
@@ -258,6 +275,9 @@ private fun TopLine(call: CallInfo) {
         }
     }
 }
+
+/** The room under the video call's words where their dark layer fades out. */
+private val VideoScrimFade = 32.dp
 
 private val VideoButton = 60.dp
 private val SmallButton = 52.dp

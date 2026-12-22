@@ -47,6 +47,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -815,9 +816,12 @@ internal fun MainTabs(
             // width), the portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
             val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
             val clearance = if (clearsPill) 0.dp else SideDockClearance
-            // With the bottom nav and the FAB hidden nothing floats at the bottom: the lists end at the navigation bar.
+            // The lists end above the button while it shows, a selection included: the model's list keeps its
+            // floating_action_button_list_bottom_padding in action mode too. The search hides the button: the lists end
+            // at the navigation bar.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/layout/call_log_fragment.xml#floating_action_button_list_bottom_padding
             val listEndNow by animateDpAsState(
-                if (bottomNavVisible) listEnd(navigationBar, buttonAbove) else navigationBar,
+                if (fabShown) listEnd(navigationBar, buttonAbove) else navigationBar,
                 motionScheme.defaultSpatialSpec(),
                 label = "listEnd"
             )
@@ -869,9 +873,10 @@ internal fun MainTabs(
         } else {
             // The dialpad button rests just above the dock until moved; the lists end over it, so over the dock too (listEnd).
             val buttonAbove = DockClearance + 4.dp
-            // With the bottom nav and the FAB hidden nothing floats at the bottom: the lists end at the navigation bar.
+            // While the button shows, a selection included, the lists end above it, as the side layout's above.
+            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/res/layout/call_log_fragment.xml#floating_action_button_list_bottom_padding
             val listEndNow by animateDpAsState(
-                if (bottomNavVisible) listEnd(navigationBar, buttonAbove) else navigationBar,
+                if (fabShown) listEnd(navigationBar, buttonAbove) else navigationBar,
                 motionScheme.defaultSpatialSpec(),
                 label = "listEnd"
             )
@@ -1060,9 +1065,14 @@ private fun MovableDialpadButton(onClick: () -> Unit, above: Dp, demo: Boolean =
         DialpadButtonFace(
             base = base,
             input = Modifier
+                // The tap lives in pointerInput, so the action is declared for TalkBack beside the role, as Compose's
+                // clickable does it: applySemantics gives role and onClick together.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/Clickable.kt#applySemantics
+                // not ported: applySemantics (its focusableNode, disabled and applyAdditionalSemantics: no focus, never disabled here)
                 .semantics {
                     role = Role.Button
                     contentDescription = "Dialpad"
+                    onClick { onClick(); true }
                 }
                 .pointerInput(roomX, roomY, horizontal) {
                     awaitEachGesture {

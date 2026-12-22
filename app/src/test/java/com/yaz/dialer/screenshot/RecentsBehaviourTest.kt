@@ -42,6 +42,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -154,6 +156,47 @@ class RecentsBehaviourTest : ScreenshotBase() {
     // Whether a node is placed on the window: an unplaced one (the filters under the action mode) has no bounds.
     private fun shown(matcher: SemanticsMatcher): Boolean =
         compose.onAllNodes(matcher).fetchSemanticsNodes().any { it.layoutInfo.isPlaced && it.boundsInRoot.width > 0f }
+
+    // ---- Points 189, 191 and 192.
+
+    private val dialpadButton = hasContentDescription("Dialpad") and hasClickAction()
+
+    // Point 189: the round button opens the dialpad by its semantics action, as TalkBack's double tap presses it.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/Clickable.kt#applySemantics
+    // not ported: applySemantics (the button's own, in navigation/DialerApp.kt: read here by its action)
+    @Test
+    fun dialpadButtonPressedBySemantics() {
+        tabs()
+        val five = hasContentDescription("5") and hasClickAction()
+        compose.onAllNodes(five).assertCountEquals(0)
+        compose.onNode(dialpadButton).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onAllNodes(five).assertCountEquals(1)
+    }
+
+    // Point 191: the long named card on the tablet keeps its call line whole, one line of bodyMedium's 14 sp or more
+    // (drawn without its line height).
+    @Test
+    fun longNamedCardKeepsItsCallLineOnTablet() {
+        tabs(qualifiers = TABLET)
+        val line = compose.onAllNodes(hasText("1 h 02 min", substring = true), useUnmergedTree = true).fetchSemanticsNodes().single()
+        val least = with(line.layoutInfo.density) { 14.sp.toPx() }
+        assertTrue("the call line is ${line.boundsInRoot.height} px tall", line.boundsInRoot.height >= least)
+    }
+
+    // Point 192: scrolled to its end during a selection, the last card stands above the dialpad button.
+    @Test
+    fun selectionListEndsAboveDialpadButton() {
+        tabs()
+        selectOne()
+        compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("Today"))).performScrollToKey("call/14")
+        compose.waitForIdle()
+        val cards = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).fetchSemanticsNodes()
+            .filter { it.layoutInfo.isPlaced && it.boundsInRoot.width > 0f }
+        val last = cards.maxOf { it.boundsInRoot.bottom }
+        val button = compose.onNode(dialpadButton).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("the last card ends at $last, the button starts at $button", last <= button)
+    }
 
     // ---- Point 121: the action mode's bar.
 
