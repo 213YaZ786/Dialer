@@ -318,16 +318,17 @@ abstract class ScreenshotBase {
         }
     }
 
-    // What was started off the main thread lands before the picture: the scheduler at rest, its results run on the
-    // main looper, then a settle, again while that settle started more work, 5 times at most. A held page gets no
-    // settle: it would move the clock and change what the picture shows.
+    // A load ended during the settle leaves its result on the main looper: ask the scheduler first, then the looper,
+    // 10 rounds at most. A held page gets no settle (it moves the clock), so nothing comes due after its idle().
+    // https://raw.githubusercontent.com/robolectric/robolectric/master/shadows/framework/src/main/java/org/robolectric/shadows/ShadowLooper.java#isIdle
     private fun landed(held: Boolean, what: String) {
-        repeat(5) {
+        var rounds = 0
+        do {
+            check(rounds++ < 10) { "$what still has work after 10 rounds: $coroutineScheduler" }
             offMainDone(what)
             shadowOf(Looper.getMainLooper()).idle()
             if (!held) settle(held)
-            if (!offMainBusy()) return
-        }
+        } while (offMainBusy() || !shadowOf(Looper.getMainLooper()).isIdle)
     }
 
     // Dispatchers.Default is kotlinx's DefaultScheduler, a SchedulerCoroutineDispatcher holding its scheduler in the

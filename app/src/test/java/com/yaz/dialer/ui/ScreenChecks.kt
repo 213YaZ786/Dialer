@@ -2,6 +2,7 @@ package com.yaz.dialer.ui
 
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -17,13 +18,20 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import java.io.File
 import java.text.BreakIterator
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.cbrt
 import kotlin.math.hypot
 import kotlin.math.max
@@ -31,11 +39,13 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import org.robolectric.Shadows.shadowOf
 
 // The checks every picture of every app is measured with, the same way: contrast, target, label, action, gutter, word, cut.
 // Each finding is one line "picture | rule | element | measure", appended to build/outputs/screen-checks.txt.
 // SCREEN_CHECKS=report only writes them; otherwise the picture's findings fail its test.
-// Called after the picture: nothing here waits, idles or moves the test clock, the screen is only read.
+// An app's accepted findings, each with its reason, are in app/src/test/resources/screen-checks-accepted.txt.
+// Called after the picture: nothing here moves the test clock; the main looper is idled once, then the screen is read.
 // Now in Android's captureForDevice: one call per picture, every finding kept.
 // https://raw.githubusercontent.com/android/nowinandroid/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureForDevice
 // not ported: setQualifiers, setContent, LocalInspectionMode, DarkMode, captureRoboImage
@@ -54,9 +64,12 @@ internal fun checkScreen(path: String) {
 }
 
 // The results of every check on the screen, as runCheckOnHierarchy returns them: nothing written, nothing failed.
-// Without a picture at [path], no contrast.
+// Without a picture at [path], no contrast. The results [suppressingMatcher] accepts are not returned.
 // https://raw.githubusercontent.com/google/Accessibility-Test-Framework-for-Android/master/src/main/java/com/google/android/apps/common/testing/accessibility/framework/checks/SpeakableTextPresentCheck.java#runCheckOnHierarchy
-internal fun screenFindings(path: String): List<String> {
+internal fun screenFindings(
+    path: String,
+    suppressingMatcher: List<ResultMatcher> = acceptedResultMatchers()
+): List<String> {
     val picture = path.substringAfterLast('/').removeSuffix(".png")
     val results = mutableListOf<String>()
     fun result(rule: String, root: ShownRoot, element: SemanticsNode, message: String) {
@@ -66,6 +79,9 @@ internal fun screenFindings(path: String): List<String> {
         results.add(listOf(picture, rule, named(element), "$message, $place").joinToString(" | ") { it.replace('\n', ' ') })
     }
 
+    // Without a recorded picture nothing has laid the window out, the test clock being held.
+    // https://raw.githubusercontent.com/robolectric/robolectric/master/robolectric/src/main/java/org/robolectric/android/internal/RoboMonitoringInstrumentation.java#waitForIdleSync
+    shadowOf(Looper.getMainLooper()).idle()
     val roots = shownRoots()
     check(roots.isNotEmpty()) { "$picture: no Compose root on screen" }
     assertGutters(roots, ::result)
@@ -73,8 +89,46 @@ internal fun screenFindings(path: String): List<String> {
     speakableTextPresent(roots, ::result)
     noEllipsizedText(roots, ::result)
     textContrast(path, roots, ::result)
-    return results
+    return suppressMatchingResults(results, suppressingMatcher)
 }
+
+// An accepted finding: its rule, the start of its picture's name and of its element ("*" for any), and why.
+internal class ResultMatcher(val rule: String, val picture: String, val element: String, val reason: String) {
+    fun matches(result: String): Boolean {
+        val (resultPicture, resultRule, resultElement) = result.split(" | ")
+        return resultRule == rule && (picture == "*" || resultPicture.startsWith(picture)) &&
+            (element == "*" || resultElement.startsWith(element))
+    }
+}
+
+private val RULES = setOf("gutter", "target", "label", "action", "word", "cut", "contrast")
+
+// The app's accepted findings, "rule | picture prefix | element prefix | reason" each line. A line that could accept
+// more than it says (no rule, no reason, any picture and any element) fails the test rather than blind the check.
+// https://raw.githubusercontent.com/google/Accessibility-Test-Framework-for-Android/master/src/main/java/com/google/android/apps/common/testing/accessibility/framework/integrations/espresso/AccessibilityValidator.java#setSuppressingResultMatcher
+internal fun resultMatchers(text: String): List<ResultMatcher> = text.lines().mapIndexedNotNull { index, line ->
+    if (line.isBlank() || line.trimStart().startsWith("#")) return@mapIndexedNotNull null
+    fun refused(why: String): Nothing = throw AssertionError("screen-checks-accepted.txt line ${index + 1}, $why: $line")
+    val parts = line.split("|", limit = 4).map { it.trim() }
+    if (parts.size != 4 || parts[1].isEmpty() || parts[2].isEmpty()) refused("malformed")
+    val (rule, picture, element, reason) = parts
+    if (rule !in RULES) refused("unknown rule")
+    if (reason.isEmpty()) refused("no reason")
+    if (picture == "*" && element == "*") refused("any picture and any element")
+    ResultMatcher(rule, picture, element, reason)
+}
+
+// The file is optional, on the test's classpath (app/src/test/resources).
+private fun acceptedResultMatchers(): List<ResultMatcher> = resultMatchers(
+    ResultMatcher::class.java.classLoader?.getResourceAsStream("screen-checks-accepted.txt")
+        ?.use { it.bufferedReader().readText() } ?: ""
+)
+
+// Suppressed results are in no file and throw nothing.
+// https://raw.githubusercontent.com/google/Accessibility-Test-Framework-for-Android/master/src/main/java/com/google/android/apps/common/testing/accessibility/framework/integrations/espresso/AccessibilityValidator.java#suppressMatchingResults
+// not ported: getSuppressedResultCopy (platform: a finding is one line, dropped whole)
+internal fun suppressMatchingResults(results: List<String>, matcher: List<ResultMatcher>): List<String> =
+    results.filterNot { result -> matcher.any { it.matches(result) } }
 
 private typealias Finding = (String, ShownRoot, SemanticsNode, String) -> Unit
 
@@ -246,7 +300,7 @@ private fun noEllipsizedText(roots: List<ShownRoot>, finding: Finding) {
             textLayouts(node).forEach { layout ->
                 brokenWords(layout).forEach { finding("word", root, node, it) }
                 val ellipsized = (0 until layout.lineCount).any { layout.isLineEllipsized(it) } &&
-                    !(layout.layoutInput.text.length > 40 && layout.lineCount >= 2)
+                    !(layout.layoutInput.text.length > 40 && layout.lineCount >= 2) && !holdsWordNoLineCould(layout)
                 val fontSize = layout.layoutInput.style.fontSize
                 val fontPx = with(layout.layoutInput.density) { (if (fontSize.isSp) fontSize else 14.sp).toPx() }
                 val last = layout.lineCount - 1
@@ -271,7 +325,8 @@ private fun noEllipsizedText(roots: List<ShownRoot>, finding: Finding) {
 }
 
 // A line other than the last that ends between two letters or digits, where BreakIterator's line instance allows no
-// break. A line's end is getLineEnd's exclusive offset, trailing spaces counted.
+// break. A line's end is getLineEnd's exclusive offset, trailing spaces counted. Not a finding: a line Android
+// hyphenated, and a word no page of ours could hold whole (noLineCouldHold).
 // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextLayoutResult.kt#getLineEnd
 private fun brokenWords(layout: TextLayoutResult): List<String> {
     val text = layout.layoutInput.text.text
@@ -287,9 +342,72 @@ private fun brokenWords(layout: TextLayoutResult): List<String> {
         val before = if (split) text.codePointAt(end - 1) else text.codePointBefore(end)
         val after = if (split) before else text.codePointAt(end)
         if (!inWord(before) || !inWord(after) || boundaries.isBoundary(end)) return@mapNotNull null
+        if (isHyphenDrawn(layout, lineIndex)) return@mapNotNull null
+        if (noLineCouldHold(layout, text.substring(boundaries.preceding(end), boundaries.following(end)))) {
+            return@mapNotNull null
+        }
         "line ${lineIndex + 1} ends inside a word: \"${text.substring(maxOf(0, end - 12), end)}/" +
             "${text.substring(end, minOf(text.length, end + 12))}\""
     }
+}
+
+// The width of [text] alone on one line, with the layout's own resolver and direction.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextMeasurer.kt#measure
+private fun measureAlone(
+    layoutInput: TextLayoutInput,
+    text: AnnotatedString,
+    style: TextStyle = layoutInput.style,
+    density: Density = layoutInput.density
+): Float {
+    val textMeasurer = TextMeasurer(layoutInput.fontFamilyResolver, density, layoutInput.layoutDirection)
+    val result = textMeasurer.measure(text = text, style = style, softWrap = false, maxLines = 1)
+    return result.getLineRight(0) - result.getLineLeft(0)
+}
+
+// Hyphens.Auto does not say a hyphen was drawn (a word no pattern splits is cut bare): the line is then wider than its
+// own characters. A justified line is stretched at its spaces, so its width says nothing.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextLayoutResult.kt#getLineRight
+private fun isHyphenDrawn(layout: TextLayoutResult, lineIndex: Int): Boolean {
+    val layoutInput = layout.layoutInput
+    if (layoutInput.style.hyphens != Hyphens.Auto) return false
+    val end = layout.getLineEnd(lineIndex, visibleEnd = true)
+    val line = layoutInput.text.subSequence(layout.getLineStart(lineIndex), end)
+    if (layoutInput.style.textAlign == TextAlign.Justify && line.any { it.isWhitespace() }) return false
+    return isWiderByHyphen(
+        layout.getLineRight(lineIndex) - layout.getLineLeft(lineIndex),
+        measureAlone(layoutInput, line),
+        measureAlone(layoutInput, AnnotatedString("-"))
+    )
+}
+
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextLayoutResult.kt#getLineRight
+internal fun isWiderByHyphen(lineWidth: Float, textWidth: Float, hyphenWidth: Float): Boolean =
+    lineWidth - textWidth >= hyphenWidth / 2f
+
+// Half of the narrowest window we draw (320 dp) without its 16 dp gutter: a two-column page holds no wider word.
+private const val TWO_COLUMN_WIDTH_DP = 144f
+
+// Wider than the layout and than a two-column page, at 14 sp and font scale 1: no size of ours keeps it whole (a long
+// German name in a grid cell). A narrower word is a box made too small.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextMeasurer.kt#measure
+private fun noLineCouldHold(layout: TextLayoutResult, word: String): Boolean {
+    val layoutInput = layout.layoutInput
+    val width = measureAlone(
+        layoutInput,
+        AnnotatedString(word.trimEnd()),
+        layoutInput.style.copy(fontSize = 14.sp),
+        Density(layoutInput.density.density, 1f)
+    )
+    return width > layout.size.width && width > TWO_COLUMN_WIDTH_DP * layoutInput.density.density
+}
+
+// The same runs between two of BreakIterator's line boundaries, each one measured.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextLayoutResult.kt#getLineEnd
+private fun holdsWordNoLineCould(layout: TextLayoutResult): Boolean {
+    val text = layout.layoutInput.text.text
+    val boundaries = BreakIterator.getLineInstance().apply { setText(text) }
+    return generateSequence(boundaries.first()) { boundaries.next().takeIf { it != BreakIterator.DONE } }
+        .toList().zipWithNext().any { (start, end) -> noLineCouldHold(layout, text.substring(start, end)) }
 }
 
 // The screen rect of every window, where captureScreenRoboImage draws it: its layout params' gravity, x and y in the
@@ -399,6 +517,31 @@ private fun isPotentiallyObscured(root: ShownRoot, view: SemanticsNode): Boolean
 // Text against the colour around it, icon buttons against the ground of their centre. Only on the topmost
 // window: what is under a dialog or a menu is blurred. The ground of a text is the most frequent colour apart from the
 // text's own, when it holds 15 % of the box (large letters may be the most frequent colour), else the most frequent.
+// One text laid several times at one place (a number clipped in two colours) is one finding, only when every layer
+// fails: a clipped layer is measured against pixels that are not its own.
+private class TextLayer(
+    val view: SemanticsNode, val bounds: Rect, val ratio: Double, val needed: Double, val ink: Int, val ground: Int
+)
+
+// DuplicateClickableBoundsCheck's views grouped by location, here by speakable text and location.
+// https://raw.githubusercontent.com/google/Accessibility-Test-Framework-for-Android/master/src/main/java/com/google/android/apps/common/testing/accessibility/framework/checks/DuplicateClickableBoundsCheck.java#getLocationActionToViewMap
+// not ported: ViewLocationActionHolder (platform: bounds within 1 px, not hashed), visibility and clickable
+// filters (platform: the layers are texts already measured on screen)
+private fun getLocationTextToViewMap(allViews: List<TextLayer>): List<List<TextLayer>> {
+    val locationTextToViewMap = mutableListOf<MutableList<TextLayer>>()
+    for (view in allViews) {
+        val bounds = view.bounds
+        val elements = locationTextToViewMap.firstOrNull {
+            val location = it.first().bounds
+            named(it.first().view) == named(view.view) &&
+                abs(location.left - bounds.left) <= 1f && abs(location.top - bounds.top) <= 1f &&
+                abs(location.right - bounds.right) <= 1f && abs(location.bottom - bounds.bottom) <= 1f
+        }
+        if (elements == null) locationTextToViewMap.add(mutableListOf(view)) else elements.add(view)
+    }
+    return locationTextToViewMap
+}
+
 private fun textContrast(path: String, roots: List<ShownRoot>, finding: Finding) {
     val file = File(path)
     if (!file.exists()) return
@@ -411,6 +554,7 @@ private fun textContrast(path: String, roots: List<ShownRoot>, finding: Finding)
     val topmost = roots.filter { it.unmerged.size > 1 }.maxOfOrNull { it.window } ?: return
     roots.filter { it.window == topmost }.forEach { root ->
         val density = root.view.resources.displayMetrics.density
+        val texts = mutableListOf<TextLayer>()
         root.unmerged.filter { onScreen(root, it) }.forEach text@{ node ->
             if (generateSequence(node) { it.parent }.any { it.config.getOrNull(SemanticsProperties.Disabled) != null }) return@text
             val style = textLayouts(node).firstOrNull()?.layoutInput?.style ?: return@text
@@ -432,7 +576,12 @@ private fun textContrast(path: String, roots: List<ShownRoot>, finding: Finding)
                 (size >= WCAG_LARGE_BOLD_TEXT_MIN_SIZE && (style.fontWeight?.weight ?: 400) >= 700)
             val needed = if (large) CONTRAST_RATIO_WCAG_LARGE_TEXT else CONTRAST_RATIO_WCAG_NORMAL_TEXT
             val ratio = calculateContrastRatio(ink, ground)
-            if (ratio < needed - 0.05) finding("contrast", root, node, measure(ratio, needed, ink, ground))
+            texts.add(TextLayer(node, Rect(node.positionInRoot, node.size.toSize()), ratio, needed, ink, ground))
+        }
+        for (elements in getLocationTextToViewMap(texts)) {
+            if (elements.any { it.ratio >= it.needed - 0.05 }) continue
+            val culprit = elements.maxBy { it.ratio }
+            finding("contrast", root, culprit.view, measure(culprit.ratio, culprit.needed, culprit.ink, culprit.ground))
         }
         root.merged.filter { control(root, it) }.forEach icon@{ node ->
             val config = node.config

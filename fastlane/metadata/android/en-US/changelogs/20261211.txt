@@ -1,0 +1,5 @@
+Fixes
+Recents: a card shows its call's length again on a tablet, SIM names are easier to read, and the last calls stay clear of the dialpad button while you select.
+Dialpad: long names and numbers are shown whole. If calls or contacts were refused, the button now opens Android's settings.
+Call screen: the words over a contact's picture or a video are readable.
+TalkBack: the dialpad button, the SOS key and each call in a person's history can be used.
