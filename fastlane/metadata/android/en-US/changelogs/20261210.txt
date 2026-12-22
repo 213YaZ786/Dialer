@@ -1,0 +1,4 @@
+Fixes
+Call screen: the background takes the contact's colour, by day and by night, never the blurred photo.
+A person's page: no empty band at its top when scrolled.
+Recents: choosing several calls no longer pushes the list down.
