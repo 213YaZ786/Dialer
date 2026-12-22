@@ -2,7 +2,6 @@ package com.yaz.dialer.feature.recents
 
 import com.yaz.dialer.ui.component.FloatingAction
 import com.yaz.dialer.ui.component.FloatingFrame
-import com.yaz.dialer.ui.component.FloatingTop
 import com.yaz.dialer.ui.component.PageGutter
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.asPaddingValues
@@ -248,10 +247,11 @@ fun NumberScreen(
     FloatingFrame(
         bottom = 0.dp,
         scroll = pageList,
-        // No back arrow: the system back leaves (Frontr's pages, the user 2026-12-02; ui-rules 25). The empty top keeps
-        // the page clear of the status bar.
-        // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/search/SearchScreen.kt#SearchScreen
-        top = { FloatingTop(null) },
+        // No back arrow: the system back leaves (Frontr's pages, the user 2026-12-02; ui-rules 25). The frame lays the
+        // status bar's spacer itself, then this empty slot, so the header is the status bar alone: no band without a
+        // title or an action (point 185).
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingFrame
+        top = {},
         overlay = { UndoBar(undo, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp) }
     ) { padding ->
         // The person's colour, chosen in the Contacts app, when there is no photo.

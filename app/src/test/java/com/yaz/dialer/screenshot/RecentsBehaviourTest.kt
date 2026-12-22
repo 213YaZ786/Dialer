@@ -213,6 +213,47 @@ class RecentsBehaviourTest : ScreenshotBase() {
         compose.onAllNodes(leave).assertCountEquals(0)
     }
 
+    // ---- Point 187: the action mode's bar lies over the filters' room, the list does not move.
+
+    // Frame by frame, the clock held as noZeroSelectedWhileLeaving, so the bar's fade and size are seen whole.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/RecentsBehaviourTest.kt#RecentsBehaviourTest
+    @Test
+    fun listStaysStillThroughSelection() {
+        tabs()
+        val heading = compose.onNodeWithText("Today")
+        fun top() = heading.fetchSemanticsNode().boundsInRoot.top
+        val before = top()
+        fun stillFor(what: String) = repeat(60) {
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals("Today's top $what, frame $it", before, top(), 0.5f)
+        }
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodes(hasContentDescription("Select ", substring = true)).onFirst().performClick()
+        stillFor("while the bar comes in")
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+        compose.onNode(leave).performClick()
+        stillFor("while the bar leaves")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onAllNodesWithText("1 selected").assertCountEquals(0)
+        assertEquals("Today's top once the selection has ended", before, top(), 0.5f)
+    }
+
+    @Test
+    fun barLiesOverFiltersRoomAndCoversNoRow() {
+        tabs()
+        val filter = compose.onNode(allFilter).fetchSemanticsNode().boundsInRoot
+        selectOne()
+        val bar = compose.onNode(leave).fetchSemanticsNode().boundsInRoot
+        assertTrue("the bar $bar lies over the filters' room $filter", bar.top < filter.bottom && bar.bottom > filter.top)
+        val rows = (compose.onAllNodesWithText("Today").fetchSemanticsNodes() +
+            // The cards' faces, not the bar's own Select all.
+            compose.onAllNodes(hasContentDescription("Select ", substring = true) and !hasContentDescription("Select all")).fetchSemanticsNodes())
+            .filter { it.layoutInfo.isPlaced }
+        assertTrue("rows on screen", rows.size > 1)
+        rows.forEach { assertTrue("a row at ${it.boundsInRoot} starts above the bar's bottom ${bar.bottom}", it.boundsInRoot.top >= bar.bottom - 0.5f) }
+    }
+
     // ---- Point 122: the Undo bar on TabFrame's overlay.
 
     @Test

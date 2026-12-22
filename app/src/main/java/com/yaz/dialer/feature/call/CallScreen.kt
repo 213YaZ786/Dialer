@@ -41,14 +41,15 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.compose.material3.ColorScheme
+import com.yaz.dialer.ui.component.groundSide
+import com.yaz.dialer.ui.glass.GlassLook
+import com.yaz.dialer.ui.glass.Halo
+import com.yaz.dialer.ui.theme.getColorRoles
+import com.yaz.dialer.ui.theme.isLightTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.AnimationVector1D
@@ -275,8 +276,9 @@ fun CallScreen(
     // At least the screen's height, so the buttons sit at the bottom, and
     // scrolling when two calls and the keypad need more: Hang up is never
     // pushed out of reach.
-    // Over a saved contact's ground or poster the call screen is dark, its glass and its words light, whatever the theme.
-    PosterTheme(saved) {
+    // Over a poster chosen in Contacts the call screen is dark, its glass and its words light; a saved contact without
+    // one keeps the app's theme (point 184).
+    PosterTheme(poster) {
     // Answer green and decline red as the custom colours of the theme the waves are let go in (CustomColors.kt), the
     // waves in their buttons' fill: the answer's wave is told by its colour, read inside PosterTheme as IncomingChoice reads it.
     // Hang up lets no wave go: the model's end is still (requests.md point 171).
@@ -331,17 +333,23 @@ fun CallScreen(
     // The dimming in the theme's scrim role, no fixed black.
     val scrim = MaterialTheme.colorScheme.scrim
     // The call's ground recorded for the sheet's glass, as FloatingFrame records its content: one backdrop, glassSource
-    // on what lies behind the sheet only (this ground: the page's light, a saved contact's photo blurred or their
-    // colour, a poster, a video), never on the sheet or its buttons; the sheet reads it through LocalGlassBackdrop,
-    // given only while glass is on (glassBackdrop). Inside PosterTheme, so a saved contact's ground is recorded under
-    // the look it provides. The blur and the dimming of an open keypad stay outside glassSource, as FloatingFrame
+    // on what lies behind the sheet only (this ground: the page's wash, in a saved contact's colour, a poster, a
+    // video), never on the sheet or its buttons; the sheet reads it through LocalGlassBackdrop, given only while glass
+    // is on (glassBackdrop). Inside PosterTheme, so a poster is recorded under the look it provides. The blur and the
+    // dimming of an open keypad stay outside glassSource, as FloatingFrame
     // keeps its fade outside: the backdrop records the ground whole.
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingFrame
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/GlassBackdrop.kt#glassSource
     // not ported: glassSource (the kit's own modifier, called as it is), FloatingPane (the kit's own pane, called as it is)
     // not ported: onPostScroll, calculateLeftPadding, calculateTopPadding, calculateRightPadding, calculateBottomPadding (FloatingFrame's scroll sum and Scaffold padding: the call column has no header over it)
     // not ported: topBar, body, floating, SubcomposeLayout (FloatingFrame's three slots: the ground and the column are the call screen's own Box children)
-    val look = LocalGlass.current
+    // A saved contact without a poster: the window's ground, its wash in the contact's colour (point 184).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/Glass.kt#Halo
+    // https://raw.githubusercontent.com/material-components/material-components-android/master/lib/java/com/google/android/material/color/MaterialColors.java#getColorRoles
+    val window = LocalGlass.current
+    val tone = entry?.look?.color?.takeIf { saved && !poster }
+    val scheme = MaterialTheme.colorScheme
+    val look = remember(window, tone, scheme) { contactWash(window, tone, scheme) }
     val backdrop = rememberGlassBackdrop()
     val glassBackdrop = backdrop.takeIf { look != null }
     Box(
@@ -352,7 +360,6 @@ fun CallScreen(
     ) {
         if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING)) VideoStage(call, actions, photo = photo, look = entry?.look)
         else if (poster) PosterStage(entry)
-        else CallingCard(photo, tone = if (saved) entry.look?.color?.let { Color(it) } ?: MaterialTheme.colorScheme.primary else null)
     }
     // What the rows know of the person (PrimaryInfo): the name or the number, whether the name is only the number, the
     // place the number belongs to as the location (a landline's city for a stranger, the country of a number from
@@ -1419,64 +1426,21 @@ private fun updatePrimaryNameAndPhoto(primaryInfo: PrimaryInfo, contactNameTextV
     )
 }
 
-/**
- * The contact's photo behind the whole call screen, blurred to light and
- * colour, fading into the page towards the controls so the glass reads.
- */
-@Composable
-private fun CallingCard(photo: String?, tone: Color? = null) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, photo) {
-        value = photo?.let { uri ->
-            withContext(Dispatchers.IO) {
-                // The thumbnail is enough: it is blurred anyway.
-                runCatching {
-                    context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap()
-                }.getOrNull()
-            }
-        }
-    }
-    val show = remember { Animatable(0f) }
-    // The photo fades in on the scheme's default effects spring.
-    val motionScheme = MaterialTheme.motionScheme
-    LaunchedEffect(image) { if (image != null) show.animateTo(1f, motionScheme.defaultEffectsSpec()) }
-    // A saved contact: its ground, and over it the photo blurred 36 dp at 0.85, under a scrim of black 0.25 to 0.55
-    // so the white words read (moved from the drawing below, CallingCard):
-    // https://github.com/213YaZ786/Dialer/blob/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallingCard
-    if (tone != null) {
-        Box(Modifier.fillMaxSize()) {
-            ContactGround(tone)
-            image?.let { bitmap ->
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = show.value }) {
-                    androidx.compose.foundation.Image(
-                        bitmap,
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().blur(36.dp).graphicsLayer { alpha = 0.85f }
-                    )
-                    // The theme's scrim role, no fixed black.
-                    val scrim = MaterialTheme.colorScheme.scrim
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(scrim.copy(alpha = 0.25f), scrim.copy(alpha = 0.55f)))))
-                }
-            }
-        }
-        return
-    }
-    val bitmap = image ?: return
-    val ground = MaterialTheme.colorScheme.background
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = show.value }) {
-        androidx.compose.foundation.Image(
-            bitmap,
-            contentDescription = null,
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().blur(36.dp).graphicsLayer { alpha = 0.55f }
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0f to ground.copy(alpha = 0.25f), 0.45f to ground.copy(alpha = 0.35f), 0.8f to ground.copy(alpha = 0.85f), 1f to ground)
-            )
-        )
-    }
+// The window's look, its wash in the contact's colour [color]: each halo where it is, at its alpha, in the colour
+// the app's own wash takes, from the roles of the contact's colour. The window's look itself without glass, without
+// a colour or with 0 (the accent in the look row).
+// https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/Glass.kt#Halo
+// https://raw.githubusercontent.com/material-components/material-components-android/master/lib/java/com/google/android/material/color/MaterialColors.java#getColorRoles
+internal fun contactWash(window: GlassLook?, color: Int?, scheme: ColorScheme): GlassLook? {
+    if (window == null || color == null || color == 0) return window
+    val roles = getColorRoles(scheme, color)
+    val dark = !isLightTheme(scheme)
+    val wash = groundSide(roles.accentContainer, roles.onAccentContainer, dark)
+    return GlassLook(
+        window.dark, window.ground, window.halos.map { Halo(it.x, it.y, it.radius, wash.copy(alpha = it.color.alpha)) },
+        zoneTint = window.zoneTint, floatTint = window.floatTint, accentTint = window.accentTint,
+        quiet = window.quiet, liquidZones = window.liquidZones
+    )
 }
 
 /**

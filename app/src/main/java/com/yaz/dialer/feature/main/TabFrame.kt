@@ -2,6 +2,8 @@ package com.yaz.dialer.feature.main
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -167,7 +169,27 @@ fun TabFrame(
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation-layout/src/androidMain/kotlin/androidx/compose/foundation/layout/WindowInsetsPadding.android.kt#imePadding
     // not ported: imePadding's windowInsetsPadding and debugInspectorInfo (platform: the padding goes to the lists' content padding)
     val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    // The controls' row has three states (0 none, 1 the search, 2 the action mode), a tab's action mode taking the row
+    // while it lives (the model's ActionMode over its toolbar), the search back once its bar has left.
+    val shownControls = when {
+        actionMode && actionModeBar != null -> 2
+        searchOpen && controls != null -> 1
+        else -> 0
+    }
+    // Held here so the content's padding knows when the row holds the action mode's bar: from the frame it is asked for
+    // until its leaving has ended, the fade and the size both.
+    val controlsTransition = updateTransition(shownControls, label = "search")
+    val controlsRow = remember { ControlsRowHeights() }
     TabFrameLayout(
+        // The action mode's bar lies over what it hides, as the model's ActionMode over its toolbar, and the lists do not
+        // move: while the row holds it, the content's top is the header without that row, plus the search's row when the
+        // search is open under the action mode. The header's own height, and so its top fade, stays whole.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/main/TabFrame.kt#TabFrameLayout
+        contentTop = { header ->
+            if (controlsTransition.currentState == 2 || controlsTransition.targetState == 2) {
+                header - controlsRow.row + if (searchOpen && controls != null) controlsRow.search else 0
+            } else header
+        },
         scroll = scroll,
         bottom = maxOf(LocalListEnd.current, ime),
         onListTouch = onListTouch,
@@ -264,25 +286,27 @@ fun TabFrame(
             // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ListTopRow
             // not ported: ListTopRow's capsule state and its rowHeight (point 94: closed, the tabs show no row at all),
             // AppBarWithSearch (platform: the magnifier stands in FloatingTop's slot instead)
-            // A tab's action mode takes the row while it lives (the model's ActionMode over its toolbar), the search back
-            // once its bar has left; the three states (0 none, 1 the search, 2 the action mode) swap by the same fade.
-            val shownControls = when {
-                actionMode && actionModeBar != null -> 2
-                searchOpen && controls != null -> 1
-                else -> 0
-            }
-            if (controls != null || actionModeBar != null) AnimatedContent(
-                shownControls,
+            // The row's three states (shownControls above) swap by the same fade; its height and the search's are noted
+            // as they are measured, before the content's padding is set.
+            if (controls != null || actionModeBar != null) controlsTransition.AnimatedContent(
+                modifier = Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    controlsRow.row = placeable.height
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                },
                 transitionSpec = {
                     (fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.defaultEffectsSpec()))
                         .using(SizeTransform { _, _ -> motionScheme.defaultSpatialSpec() })
                 },
-                contentAlignment = Alignment.Center,
-                label = "search"
+                contentAlignment = Alignment.Center
             ) { isVisible ->
                 when (isVisible) {
                     2 -> actionModeBar?.invoke()
-                    1 -> controls?.invoke()
+                    1 -> Box(Modifier.layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        controlsRow.search = placeable.height
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    }) { controls?.invoke() }
                     else -> Box(Modifier.fillMaxWidth())
                 }
             }
@@ -320,6 +344,8 @@ fun TabFrame(
 @Composable
 private fun TabFrameLayout(
     bottom: Dp,
+    /** The content's top padding in px, from the header's measured height (the action mode's row left out). */
+    contentTop: (header: Int) -> Int,
     top: @Composable ColumnScope.() -> Unit,
     scroll: ScrollableState? = null,
     onListTouch: (() -> Unit)? = null,
@@ -430,7 +456,7 @@ private fun TabFrameLayout(
 
         // Update the backing state for the content padding before subcomposing the body.
         headerState.value = topBarHeight.toDp()
-        contentPadding.paddingHolder = PaddingValues(top = topBarHeight.toDp(), bottom = bottom)
+        contentPadding.paddingHolder = PaddingValues(top = contentTop(topBarHeight).toDp(), bottom = bottom)
 
         val bodyContentPlaceables = subcompose(TabFrameContent.MainContent, body).map { it.measure(looseConstraints) }
         val overlayPlaceables = subcompose(TabFrameContent.Overlay, floating).map { it.measure(looseConstraints) }
@@ -454,6 +480,18 @@ private fun TabFrameLayout(
  */
 private val PinnedHeaderSpec = object : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+/**
+ * The controls' row's measured height and the search's in it, in px, written and read in the frame's measure pass, as
+ * TabFrameLayout writes the header's height before the content is subcomposed.
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/main/TabFrame.kt#TabFrameLayout
+ * not ported: TabFrameLayout (in app/src/main/java/com/yaz/dialer/feature/main/TabFrame.kt#TabFrameLayout)
+ * not ported: calculateLeftPadding, calculateTopPadding, calculateRightPadding, calculateBottomPadding, edgeStrength, headerNow (in app/src/main/java/com/yaz/dialer/feature/main/TabFrame.kt#TabFrameLayout)
+ */
+private class ControlsRowHeights {
+    var row = 0
+    var search = 0
 }
 
 /** One page on screen for the top fade: its [left] and [right] edge in px of the frame, and its list's [scroll] state. */

@@ -202,12 +202,15 @@ class CallScreenshotTest : ScreenshotBase() {
     // and place start loading then. So one frame, the work off the main thread waited for (the photo decoded on
     // Dispatchers.IO and the place worked out on Dispatchers.Default leave no node to wait for: ScreenshotBase's
     // offMainDone), then the frames left of the thirty, the clock where the pictures were recorded, as swapMidpoint
-    // waits before its frames.
+    // waits before its frames. The entry, then its photo, each starts at the frame after the one before it landed, so
+    // that frame and wait are taken three times within the thirty.
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#swapMidpoint
     private fun settled() {
-        frames(1)
-        offMainDone("The call's photo and place")
-        frames(29)
+        repeat(3) {
+            frames(1)
+            offMainDone("The call's photo and place")
+        }
+        frames(27)
     }
 
     private fun tap(label: String) = compose.onNodeWithContentDescription(label).performClick()
@@ -408,6 +411,12 @@ class CallScreenshotTest : ScreenshotBase() {
         compose.onAllNodesWithContentDescription("Unmuted").assertCountEquals(0)
     }
 
+    // A saved contact with a photo and a colour chosen in Contacts, no poster: the app's theme and ground, the ground's
+    // wash in the colour (point 184), pictured by screen() as active() pictures an active call.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#CallScreenshotTest
+    @Test
+    fun contactColourGround() = screen("call_contact_colour", calls(call(3, CallPhase.ACTIVE, PICTURED, PICTURED_NUMBER, connectedAgo = MINUTES)))
+
     /**
      * Android's contacts as a provider of the test: Calls' people, and Valentina with a poster chosen in Contacts
      * (her look row: a colour, the bold style, a little zoom) and her photo, a gradient. It answers the queries
@@ -427,7 +436,7 @@ class CallScreenshotTest : ScreenshotBase() {
                     ContactsContract.Data.DATA1 -> data1
                     ContactsContract.Data.PHOTO_URI -> person.photo
                     ContactsContract.Data.STARRED -> 0
-                    ContactsContract.Contacts.Photo.PHOTO -> if (person.photo != null) gradient else null
+                    ContactsContract.Contacts.Photo.PHOTO -> if (person.photo != null) photoOf(person) else null
                     else -> null
                 }
             })
@@ -455,7 +464,7 @@ class CallScreenshotTest : ScreenshotBase() {
             val path = uri.pathSegments
             val person = people.firstOrNull { path.size == 3 && path[0] == "contacts" && it.id.toString() == path[1] && it.photo != null }
                 ?: throw FileNotFoundException(uri.toString())
-            val file = File.createTempFile("poster${person.id}", ".png").apply { deleteOnExit(); writeBytes(gradient) }
+            val file = File.createTempFile("poster${person.id}", ".png").apply { deleteOnExit(); writeBytes(photoOf(person)) }
             return AssetFileDescriptor(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), 0, AssetFileDescriptor.UNKNOWN_LENGTH)
         }
 
@@ -486,6 +495,14 @@ class CallScreenshotTest : ScreenshotBase() {
         private const val POSTER_NUMBER = "+79161234567"
         private const val STRANGER = "+33611223344"
 
+        // Point 184's person: saved, a photo, a colour chosen, no poster chosen.
+        private const val PICTURED = "Nadia Benali"
+        private const val PICTURED_NUMBER = "+33755501234"
+        private const val PICTURED_ID = 9L
+
+        // Her look row: a purple alone, the rest as ContactLook's defaults, so no poster (posterChosen).
+        private val colourLook = """{"color":${0xFF7B1FA2.toInt()},"zoom":1.0,"x":0.5,"y":0.4,"style":"classic"}"""
+
         // Contacts' look row (ContactLook.parse, version 1): a teal, the bold style, the photo zoomed a little.
         private val posterLook = """{"color":${0xFF00897B.toInt()},"zoom":1.15,"x":0.5,"y":0.45,"style":"bold"}"""
 
@@ -495,7 +512,20 @@ class CallScreenshotTest : ScreenshotBase() {
             } else {
                 Person(entry.contactId, entry.name, entry.number)
             }
+        } + Person(PICTURED_ID, PICTURED, PICTURED_NUMBER, photo = "content://com.android.contacts/contacts/$PICTURED_ID/display_photo", look = colourLook)
+
+        // Point 184's photo: a plain diagonal gradient of two colours, no face, served as the poster's photo is.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#CallScreenshotTest
+        private val twoColours: ByteArray by lazy {
+            val bitmap = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawRect(0f, 0f, 1200f, 1600f, Paint().apply {
+                shader = LinearGradient(0f, 0f, 1200f, 1600f, 0xFF7B1FA2.toInt(), 0xFFFF8F00.toInt(), Shader.TileMode.CLAMP)
+            })
+            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         }
+
+        fun photoOf(person: Person): ByteArray = if (person.id == PICTURED_ID) twoColours else gradient
 
         // The poster's photo: a gradient with a soft light, no face, larger than half of every screen pictured.
         val gradient: ByteArray by lazy {

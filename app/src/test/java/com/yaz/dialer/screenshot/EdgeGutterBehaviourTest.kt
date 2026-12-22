@@ -16,10 +16,14 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.dialer.core.dial.PhoneEntry
@@ -43,6 +47,7 @@ import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.glassGround
 import com.yaz.dialer.ui.glass.rememberGlassLook
 import com.yaz.dialer.ui.theme.DialerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -202,6 +207,42 @@ class EdgeGutterBehaviourTest : ScreenshotBase() {
         val log = Calls.log(compose.activity.packageName)
         firstFrame { NumberScreen(number = Calls.LONG_NUMBER, onBack = {}, onDial = {}, everyCall = log, contacts = Calls.people, canShowKeys = false) }
         assertGutters("number page")
+    }
+
+    // Point 185: the number page keeps no band under the status bar. FloatingFrame lays the status bar's spacer and then
+    // an empty top, so the page's top padding is the status bar inset alone, read from the person's header: its row
+    // starts 8 dp under the padding, at the higher of the face and the name. The inset is handed to the window's compose
+    // view as MainSearchBehaviourTest's listEndsAboveKeyboard hands the keyboard's. A long history (Kenji's hundred
+    // calls), scrolled to its end and back.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingFrame
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/EdgeGutterBehaviourTest.kt#EdgeGutterBehaviourTest
+    @Test
+    fun numberPageHeaderIsTheStatusBarAlone() {
+        allow()
+        val log = Calls.log(compose.activity.packageName)
+        val kenji = Calls.people.first { it.name == "Kenji Watanabe" }
+        firstFrame { NumberScreen(number = kenji.number, onBack = {}, onDial = {}, everyCall = log, contacts = Calls.people, canShowKeys = false) }
+        val statusBar = 128
+        val content = compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+        val owner = (content.getChildAt(0) as android.view.ViewGroup).getChildAt(0)
+        compose.runOnUiThread {
+            val insets = androidx.core.view.WindowInsetsCompat.Builder()
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, statusBar, 0, 0))
+                .setVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars(), true)
+                .build()
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(owner, insets)
+        }
+        compose.waitForIdle()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(androidx.compose.ui.test.hasText("Delete this history"))
+        compose.waitForIdle()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.waitForIdle()
+        val name = compose.onAllNodes(androidx.compose.ui.test.hasText(kenji.name)).fetchSemanticsNodes()
+        val face = compose.onAllNodes(SemanticsMatcher("the face") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open in Contacts" }).fetchSemanticsNodes()
+        assertTrue("number page: no person header found", name.isNotEmpty() && face.isNotEmpty())
+        val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
+        val padding = (name + face).minOf { it.layoutInfo.coordinates.positionInRoot().y } - 8f * density
+        assertEquals("number page: top padding $padding px, status bar $statusBar px", statusBar.toFloat(), padding, density)
     }
 
     @Test
