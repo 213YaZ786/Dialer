@@ -168,6 +168,8 @@ import com.yaz.dialer.ui.component.FloatingPane
 import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.glass.LocalGlassBackdrop
 import com.yaz.dialer.ui.glass.glassSource
+import com.yaz.dialer.ui.glass.glassGround
+import com.yaz.dialer.ui.glass.glassLookOf
 import com.yaz.dialer.ui.glass.rememberGlassBackdrop
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.icon.AppIcons
@@ -343,20 +345,41 @@ fun CallScreen(
     // not ported: glassSource (the kit's own modifier, called as it is), FloatingPane (the kit's own pane, called as it is)
     // not ported: onPostScroll, calculateLeftPadding, calculateTopPadding, calculateRightPadding, calculateBottomPadding (FloatingFrame's scroll sum and Scaffold padding: the call column has no header over it)
     // not ported: topBar, body, floating, SubcomposeLayout (FloatingFrame's three slots: the ground and the column are the call screen's own Box children)
-    // A saved contact without a poster: the window's ground, its wash in the contact's colour (point 184).
+    // A saved contact without a poster: the window's ground, its wash in the colours of the contact's picture (point
+    // 193), else in the colour chosen in Contacts (point 184). While the picture is being read the ground stays plain,
+    // then the tints come in on the theme's effects spring. With glass off the tints alone are drawn, by the kit's own
+    // glassGround, and everything glass stays off.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation-core/src/commonMain/kotlin/androidx/compose/animation/core/AnimateAsState.kt#animateFloatAsState
     // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/Glass.kt#Halo
     // https://raw.githubusercontent.com/material-components/material-components-android/master/lib/java/com/google/android/material/color/MaterialColors.java#getColorRoles
+    // not ported: getColorRoles (in app/src/main/java/com/yaz/dialer/ui/theme/CustomColors.kt#getColorRoles)
+    // not ported: animateFloatAsState (platform: Compose's own, called)
+    // not ported: CallScreen (in app/src/main/java/com/yaz/dialer/feature/call/CallScreen.kt#CallScreen)
     val window = LocalGlass.current
-    val tone = entry?.look?.color?.takeIf { saved && !poster }
+    val picture = rememberPhotoTints(photo.takeIf { saved && !poster })
+    val tone = entry?.look?.color?.takeIf { saved && !poster && picture != null }
+    val arrivalSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val arrival by androidx.compose.runtime.key(photo) {
+        animateFloatAsState(if (picture.isNullOrEmpty()) 0f else 1f, arrivalSpec, label = "tints")
+    }
     val scheme = MaterialTheme.colorScheme
-    val look = remember(window, tone, scheme) { contactWash(window, tone, scheme) }
+    val look = remember(window, tone, scheme, picture, arrival) {
+        contactWash(window, tone, scheme, picture.orEmpty(), arrival.coerceIn(0f, 1f))
+    }
     val backdrop = rememberGlassBackdrop()
-    val glassBackdrop = backdrop.takeIf { look != null }
+    val glassBackdrop = backdrop.takeIf { window != null }
     Box(
         Modifier.fillMaxSize()
             .then(if (behind > 0f) Modifier.blur((28 * behind).dp) else Modifier)
             .drawWithContent { drawContent(); drawRect(scrim.copy(alpha = 0.22f * behind)) }
-            .then(if (look != null) Modifier.glassSource(backdrop, look) else Modifier)
+            .then(
+                when {
+                    look == null -> Modifier
+                    window == null -> Modifier.glassGround(look, look.ground)
+                    else -> Modifier.glassSource(backdrop, look)
+                }
+            )
     ) {
         if (call.video && (call.phase == CallPhase.ACTIVE || call.phase == CallPhase.DIALING)) VideoStage(call, actions, photo = photo, look = entry?.look)
         else if (poster) PosterStage(entry)
@@ -1427,20 +1450,55 @@ private fun updatePrimaryNameAndPhoto(primaryInfo: PrimaryInfo, contactNameTextV
     )
 }
 
-// The window's look, its wash in the contact's colour [color]: each halo where it is, at its alpha, in the colour
-// the app's own wash takes, from the roles of the contact's colour. The window's look itself without glass, without
-// a colour or with 0 (the accent in the look row).
+// Where the halos of a picture's colours lie, the first, second and third (point 193, the user's choice on a picture),
+// and their alpha, by day and by night.
+private val PicturePlaces = listOf(
+    Halo(0.5f, 0f, 1.2f, Color.Unspecified),
+    Halo(1f, 0.34f, 1.0f, Color.Unspecified),
+    Halo(0f, 0.52f, 1.0f, Color.Unspecified)
+)
+private const val PictureAlpha = 0.80f
+
+// The window's look, its wash in the contact's colour. The colours of the contact's [picture] first, one halo each in
+// its own place, over the plain ground with glass off too (a look of glassLookOf's, its halos the picture's alone):
+// they come in by [arrival], the window's own halos going as they arrive. Else the colour [color] chosen in Contacts:
+// each halo where it is, at its alpha. Each colour is the one the app's own wash takes, from the roles of the
+// contact's colour. The window's look itself without a picture's colour and without glass, a colour or with 0 (the
+// accent in the look row).
 // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/Glass.kt#Halo
 // https://raw.githubusercontent.com/material-components/material-components-android/master/lib/java/com/google/android/material/color/MaterialColors.java#getColorRoles
-internal fun contactWash(window: GlassLook?, color: Int?, scheme: ColorScheme): GlassLook? {
-    if (window == null || color == null || color == 0) return window
-    val roles = getColorRoles(scheme, color)
+internal fun contactWash(
+    window: GlassLook?,
+    color: Int?,
+    scheme: ColorScheme,
+    picture: List<Int> = emptyList(),
+    arrival: Float = 1f
+): GlassLook? {
     val dark = !isLightTheme(scheme)
-    val wash = groundSide(roles.accentContainer, roles.onAccentContainer, dark)
+    fun wash(tint: Int): Color {
+        val roles = getColorRoles(scheme, tint)
+        return groundSide(roles.accentContainer, roles.onAccentContainer, dark)
+    }
+    val base: GlassLook
+    val halos: List<Halo>
+    if (picture.isNotEmpty()) {
+        base = window ?: glassLookOf(scheme)
+        val leaving = if (arrival < 1f) window?.halos.orEmpty().map {
+            Halo(it.x, it.y, it.radius, it.color.copy(alpha = it.color.alpha * (1f - arrival)))
+        } else emptyList()
+        halos = leaving + picture.zip(PicturePlaces) { tint, place ->
+            Halo(place.x, place.y, place.radius, wash(tint).copy(alpha = PictureAlpha * arrival))
+        }
+    } else {
+        if (window == null || color == null || color == 0) return window
+        base = window
+        val chosen = wash(color)
+        halos = window.halos.map { Halo(it.x, it.y, it.radius, chosen.copy(alpha = it.color.alpha)) }
+    }
     return GlassLook(
-        window.dark, window.ground, window.halos.map { Halo(it.x, it.y, it.radius, wash.copy(alpha = it.color.alpha)) },
-        zoneTint = window.zoneTint, floatTint = window.floatTint, accentTint = window.accentTint,
-        quiet = window.quiet, liquidZones = window.liquidZones
+        base.dark, base.ground, halos,
+        zoneTint = base.zoneTint, floatTint = base.floatTint, accentTint = base.accentTint,
+        quiet = base.quiet, liquidZones = base.liquidZones
     )
 }
 

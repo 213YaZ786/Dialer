@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.drawToBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -417,6 +418,77 @@ class CallScreenshotTest : ScreenshotBase() {
     @Test
     fun contactColourGround() = screen("call_contact_colour", calls(call(3, CallPhase.ACTIVE, PICTURED, PICTURED_NUMBER, connectedAgo = MINUTES)))
 
+    // Point 193's person: a photo and no colour chosen, the ground tinted from the picture's colours; active and
+    // ringing, and once with Settings' "Glass effects" off.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#CallScreenshotTest
+    @Test
+    fun pictureTintsGround() = screen("call_picture_tints", calls(call(3, CallPhase.ACTIVE, TINTED, TINTED_NUMBER, connectedAgo = MINUTES)))
+
+    @Test
+    fun pictureTintsRinging() = screen("call_picture_tints_incoming", calls(call(1, CallPhase.RINGING, TINTED, TINTED_NUMBER, canReplyByText = true)))
+
+    @Test
+    fun pictureTintsGlassOff() {
+        val actions: CallStore = GlobalContext.get().get()
+        capture("call_picture_tints", plain = true, held = true, interact = ::settled) {
+            CallScreen(state = calls(call(3, CallPhase.ACTIVE, TINTED, TINTED_NUMBER, connectedAgo = MINUTES)), keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = actions)
+        }
+    }
+
+    // A colour chosen in Contacts and no photo: the wash in the colour, as point 184 draws it.
+    @Test
+    fun chosenColourGround() = screen("call_chosen_colour", calls(call(3, CallPhase.ACTIVE, COLOURED, COLOURED_NUMBER, connectedAgo = MINUTES)))
+
+    // The user's fault (point 193): a contact with a picture and no colour chosen had the app's plain wash. Read on the
+    // drawn screen: the ground at its two sides differs from a contact's without a picture, glass on and off, day and
+    // night. The frame is swapMidpoint's, the window drawn into a bitmap as Roborazzi draws a view (drawToBitmap).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#swapMidpoint
+    // https://raw.githubusercontent.com/takahirom/roborazzi/main/roborazzi/src/main/java/com/github/takahirom/roborazzi/Roborazzi.kt
+    @Test
+    fun aPictureTintsTheGroundOnScreen() {
+        val actions: CallStore = GlobalContext.get().get()
+        RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
+        compose.mainClock.autoAdvance = false
+        var picture = 0
+        fun sides(name: String, number: String, night: Boolean, glass: Boolean): List<Int> {
+            val key = picture++
+            val state = calls(call(3, CallPhase.ACTIVE, name, number, connectedAgo = MINUTES))
+            compose.activity.setContent {
+                CompositionLocalProvider(LocalInspectionMode provides true) {
+                    DialerTheme(darkTheme = night, dynamicColor = false) {
+                        val look = rememberGlassLook(MaterialTheme.colorScheme, glass, quiet = true, liquidZones = true)
+                        CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                            androidx.compose.runtime.key(key) {
+                                Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
+                                    CallScreen(state = state, keypadOpen = false, onKeypad = {}, onAddCall = {}, actions = actions)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeBy(500L)
+            settled()
+            frames()
+            val bitmap = compose.activity.window.decorView.drawToBitmap()
+            return listOf(bitmap.getPixel(4, (bitmap.height * 0.52f).toInt()), bitmap.getPixel(bitmap.width - 5, (bitmap.height * 0.34f).toInt()))
+        }
+        listOf(false, true).forEach { night ->
+            listOf(true, false).forEach { glass ->
+                val plain = sides(JOELLE, JOELLE_NUMBER, night, glass)
+                val tinted = sides(TINTED, TINTED_NUMBER, night, glass)
+                plain.zip(tinted).forEach { (from, to) ->
+                    val far = listOf(android.graphics.Color::red, android.graphics.Color::green, android.graphics.Color::blue)
+                        .maxOf { kotlin.math.abs(it(from) - it(to)) }
+                    org.junit.Assert.assertTrue(
+                        "night=$night glass=$glass: ground ${Integer.toHexString(to)} as without a picture (${Integer.toHexString(from)})",
+                        far >= 12
+                    )
+                }
+            }
+        }
+    }
+
     /**
      * Android's contacts as a provider of the test: Calls' people, and Valentina with a poster chosen in Contacts
      * (her look row: a colour, the bold style, a little zoom) and her photo, a gradient. It answers the queries
@@ -500,6 +572,14 @@ class CallScreenshotTest : ScreenshotBase() {
         private const val PICTURED_NUMBER = "+33755501234"
         private const val PICTURED_ID = 9L
 
+        // Point 193's person: saved, a photo, no colour. And one with a colour, no photo.
+        private const val TINTED = "Lina Haddad"
+        private const val TINTED_NUMBER = "+33755501299"
+        private const val TINTED_ID = 10L
+        private const val COLOURED = "Karim Saidi"
+        private const val COLOURED_NUMBER = "+33755501377"
+        private const val COLOURED_ID = 11L
+
         // Her look row: a purple alone, the rest as ContactLook's defaults, so no poster (posterChosen).
         private val colourLook = """{"color":${0xFF7B1FA2.toInt()},"zoom":1.0,"x":0.5,"y":0.4,"style":"classic"}"""
 
@@ -512,7 +592,9 @@ class CallScreenshotTest : ScreenshotBase() {
             } else {
                 Person(entry.contactId, entry.name, entry.number)
             }
-        } + Person(PICTURED_ID, PICTURED, PICTURED_NUMBER, photo = "content://com.android.contacts/contacts/$PICTURED_ID/display_photo", look = colourLook)
+        } + Person(PICTURED_ID, PICTURED, PICTURED_NUMBER, photo = "content://com.android.contacts/contacts/$PICTURED_ID/display_photo", look = colourLook) +
+            Person(TINTED_ID, TINTED, TINTED_NUMBER, photo = "content://com.android.contacts/contacts/$TINTED_ID/display_photo") +
+            Person(COLOURED_ID, COLOURED, COLOURED_NUMBER, look = colourLook)
 
         // Point 184's photo: a plain diagonal gradient of two colours, no face, served as the poster's photo is.
         // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallScreenshotTest.kt#CallScreenshotTest
@@ -525,7 +607,7 @@ class CallScreenshotTest : ScreenshotBase() {
             ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         }
 
-        fun photoOf(person: Person): ByteArray = if (person.id == PICTURED_ID) twoColours else gradient
+        fun photoOf(person: Person): ByteArray = if (person.id == PICTURED_ID || person.id == TINTED_ID) twoColours else gradient
 
         // The poster's photo: a gradient with a soft light, no face, larger than half of every screen pictured.
         val gradient: ByteArray by lazy {
