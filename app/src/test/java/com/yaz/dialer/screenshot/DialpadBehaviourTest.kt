@@ -301,7 +301,7 @@ class DialpadBehaviourTest : ScreenshotBase() {
             val source = remember { MutableInteractionSource() }
             val isPressed by source.collectIsPressedAsState()
             pressed = isPressed
-            GlassKey('5', 72.dp, onPressedListener = null, onLongPress = { false }, voicemail = false, order = 0, interactionSource = source)
+            GlassKey('5', 72.dp, onPressedListener = null, onLongPress = { false }, voicemail = false, interactionSource = source)
         }
         compose.onNode(key('5')).performTouchInput { down(center) }
         compose.waitForIdle()

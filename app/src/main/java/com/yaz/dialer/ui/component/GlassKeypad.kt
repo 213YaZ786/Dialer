@@ -1,7 +1,13 @@
 package com.yaz.dialer.ui.component
 
 import androidx.compose.foundation.background
-import kotlinx.coroutines.delay
+import android.content.res.Configuration
+import android.text.TextUtils
+import android.util.Log
+import android.view.View
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
@@ -119,14 +125,13 @@ fun GlassKeypad(
         keys.pressedDialpadKeys.clear()
         onPauseOrDispose { keys.pressedDialpadKeys.clear() }
     }
-    var index = 0
     val natural = keypadKeySide(keySize)
     val side = minOf(natural, maxSide).coerceAtLeast(48.dp)
     val keyFill = side / natural
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp * keyFill)) {
         listOf("123", "456", "789", "*0#").forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(22.dp * keyFill)) {
-                row.forEach { key -> GlassKey(key, side, keys, keys::onLongClick, voicemail && key == '1', order = index++, lit = lit == key, colors = colors, keyFill = keyFill) }
+                row.forEach { key -> GlassKey(key, side, keys, keys::onLongClick, voicemail && key == '1', lit = lit == key, colors = colors, keyFill = keyFill) }
             }
         }
     }
@@ -175,6 +180,138 @@ private class PressedDialpadKeys : OnPressedListener {
         }
         return true
     }
+}
+
+// DialpadView's TAG and animation parameters, and dimens.xml's dialpad_key_button_translate_y.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadView.java#L56-L61
+private const val TAG = "DialpadView"
+private const val DELAY_MULTIPLIER = 0.66
+private const val DURATION_MULTIPLIER = 0.8
+private const val KEY_FRAME_DURATION = 33
+private val translateDistance = 100.dp
+
+// AnimUtils' interpolator.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/animation/AnimUtils.java#L33
+private val EASE_OUT_EASE_IN = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
+/**
+ * The key's animation delay, for landscape left to right, landscape right to left, or portrait.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadView.java#getKeyButtonAnimationDelay
+ */
+private fun getKeyButtonAnimationDelay(buttonId: Char, isLandscapeMode: Boolean, isRtl: Boolean): Int {
+    if (isLandscapeMode) {
+        if (isRtl) {
+            if (buttonId == '3') {
+                return KEY_FRAME_DURATION * 1
+            } else if (buttonId == '6') {
+                return KEY_FRAME_DURATION * 2
+            } else if (buttonId == '9') {
+                return KEY_FRAME_DURATION * 3
+            } else if (buttonId == '#') {
+                return KEY_FRAME_DURATION * 4
+            } else if (buttonId == '2') {
+                return KEY_FRAME_DURATION * 5
+            } else if (buttonId == '5') {
+                return KEY_FRAME_DURATION * 6
+            } else if (buttonId == '8') {
+                return KEY_FRAME_DURATION * 7
+            } else if (buttonId == '0') {
+                return KEY_FRAME_DURATION * 8
+            } else if (buttonId == '1') {
+                return KEY_FRAME_DURATION * 9
+            } else if (buttonId == '4') {
+                return KEY_FRAME_DURATION * 10
+            } else if (buttonId == '7' || buttonId == '*') {
+                return KEY_FRAME_DURATION * 11
+            }
+        } else {
+            if (buttonId == '1') {
+                return KEY_FRAME_DURATION * 1
+            } else if (buttonId == '4') {
+                return KEY_FRAME_DURATION * 2
+            } else if (buttonId == '7') {
+                return KEY_FRAME_DURATION * 3
+            } else if (buttonId == '*') {
+                return KEY_FRAME_DURATION * 4
+            } else if (buttonId == '2') {
+                return KEY_FRAME_DURATION * 5
+            } else if (buttonId == '5') {
+                return KEY_FRAME_DURATION * 6
+            } else if (buttonId == '8') {
+                return KEY_FRAME_DURATION * 7
+            } else if (buttonId == '0') {
+                return KEY_FRAME_DURATION * 8
+            } else if (buttonId == '3') {
+                return KEY_FRAME_DURATION * 9
+            } else if (buttonId == '6') {
+                return KEY_FRAME_DURATION * 10
+            } else if (buttonId == '9' || buttonId == '#') {
+                return KEY_FRAME_DURATION * 11
+            }
+        }
+    } else {
+        if (buttonId == '1') {
+            return KEY_FRAME_DURATION * 1
+        } else if (buttonId == '2') {
+            return KEY_FRAME_DURATION * 2
+        } else if (buttonId == '3') {
+            return KEY_FRAME_DURATION * 3
+        } else if (buttonId == '4') {
+            return KEY_FRAME_DURATION * 4
+        } else if (buttonId == '5') {
+            return KEY_FRAME_DURATION * 5
+        } else if (buttonId == '6') {
+            return KEY_FRAME_DURATION * 6
+        } else if (buttonId == '7') {
+            return KEY_FRAME_DURATION * 7
+        } else if (buttonId == '8') {
+            return KEY_FRAME_DURATION * 8
+        } else if (buttonId == '9') {
+            return KEY_FRAME_DURATION * 9
+        } else if (buttonId == '*') {
+            return KEY_FRAME_DURATION * 10
+        } else if (buttonId == '0' || buttonId == '#') {
+            return KEY_FRAME_DURATION * 11
+        }
+    }
+    Log.e(TAG, "Attempted to get animation delay for invalid key button id.")
+    return 0
+}
+
+/**
+ * The key's animation duration, for landscape left to right, landscape right to left, or portrait.
+ * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadView.java#getKeyButtonAnimationDuration
+ */
+private fun getKeyButtonAnimationDuration(buttonId: Char, isLandscapeMode: Boolean, isRtl: Boolean): Int {
+    if (isLandscapeMode) {
+        if (isRtl) {
+            if (buttonId == '1' || buttonId == '4' || buttonId == '7' || buttonId == '*') {
+                return KEY_FRAME_DURATION * 8
+            } else if (buttonId == '2' || buttonId == '5' || buttonId == '8' || buttonId == '0') {
+                return KEY_FRAME_DURATION * 9
+            } else if (buttonId == '3' || buttonId == '6' || buttonId == '9' || buttonId == '#') {
+                return KEY_FRAME_DURATION * 10
+            }
+        } else {
+            if (buttonId == '1' || buttonId == '4' || buttonId == '7' || buttonId == '*') {
+                return KEY_FRAME_DURATION * 10
+            } else if (buttonId == '2' || buttonId == '5' || buttonId == '8' || buttonId == '0') {
+                return KEY_FRAME_DURATION * 9
+            } else if (buttonId == '3' || buttonId == '6' || buttonId == '9' || buttonId == '#') {
+                return KEY_FRAME_DURATION * 8
+            }
+        }
+    } else {
+        if (buttonId == '1' || buttonId == '2' || buttonId == '3' || buttonId == '4' || buttonId == '5' || buttonId == '6') {
+            return KEY_FRAME_DURATION * 10
+        } else if (buttonId == '7' || buttonId == '8' || buttonId == '9') {
+            return KEY_FRAME_DURATION * 9
+        } else if (buttonId == '*' || buttonId == '0' || buttonId == '#') {
+            return KEY_FRAME_DURATION * 8
+        }
+    }
+    Log.e(TAG, "Attempted to get animation duration for invalid key button id.")
+    return 0
 }
 
 /**
@@ -228,7 +365,6 @@ internal fun GlassKey(
     onPressedListener: OnPressedListener?,
     onLongPress: (Char) -> Boolean,
     voicemail: Boolean,
-    order: Int,
     lit: Boolean = false,
     colors: IconButtonColors? = null,
     interactionSource: MutableInteractionSource? = null,
@@ -239,13 +375,21 @@ internal fun GlassKey(
     val motion = MaterialTheme.motionScheme
     val glow by androidx.compose.animation.core.animateFloatAsState(if (lit) 1f else 0f, motion.fastSpatialSpec(), label = "lit")
     val accent = MaterialTheme.colorScheme.primary
-    // The keys come in one after the other, from the top left, like a
-    // wave of drops settling.
-    val rise = remember { Animatable(0f) }
+    // DialpadView's animateShow: each key slides in from the translate distance, after its own delay and over its own
+    // duration, on EASE_OUT_EASE_IN; along X in landscape (negative in an RTL locale), along Y upright. It runs each
+    // time the keypad comes to show, as DialpadFragment's onHiddenChanged calls it (the in-call dialpad's too).
+    // [slide] is the share of the distance still to go.
+    // not ported: showListener, AnimatorListenerAdapter (platform: the layer draws the translation from the first frame)
+    val configuration = LocalConfiguration.current
+    val isLandscapeMode = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isRtl = TextUtils.getLayoutDirectionFromLocale(configuration.locales[0]) == View.LAYOUT_DIRECTION_RTL
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadView.java#animateShow
+    val slide = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
-        delay(order * 22L)
-        // Each key rising into place: the theme's default spatial spring.
-        rise.animateTo(1f, motion.defaultSpatialSpec())
+        val delay = (getKeyButtonAnimationDelay(key, isLandscapeMode, isRtl) * DELAY_MULTIPLIER).toInt()
+        val duration = (getKeyButtonAnimationDuration(key, isLandscapeMode, isRtl) * DURATION_MULTIPLIER).toInt()
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/DialpadView.java#animateShow
+        slide.animateTo(0f, tween(durationMillis = duration, delayMillis = delay, easing = EASE_OUT_EASE_IN))
     }
     val haptics = rememberHaptics()
     val glass = LocalGlass.current
@@ -314,9 +458,16 @@ internal fun GlassKey(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.graphicsLayer {
-            val p = rise.value
-            alpha = p.coerceIn(0f, 1f)
-            val s = (0.6f + 0.4f * p) * (1f + 0.1f * glow)
+            val offset = slide.value * translateDistance.roundToPx()
+            if (isLandscapeMode) {
+                // Landscape orientation requires translation along the X axis.
+                // For RTL locales, ensure we translate negative on the X axis.
+                translationX = (if (isRtl) -1 else 1) * offset
+            } else {
+                // Portrait orientation requires translation along the Y axis.
+                translationY = offset
+            }
+            val s = 1f + 0.1f * glow
             scaleX = s
             scaleY = s
         }.then(

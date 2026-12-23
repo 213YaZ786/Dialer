@@ -390,10 +390,12 @@ fun CallIsland(
       // Its own window over other apps provides no text colour: given here, for dark mode too.
       androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onSurface) {
         // The glass changes size; what it holds fades across, each laid out at its own final size.
+        // The new content grows from MaterialFadeThrough's start scale.
+        // https://raw.githubusercontent.com/material-components/material-components-android/master/lib/java/com/google/android/material/transition/MaterialFadeThrough.java#L33
         AnimatedContent(
             shape,
             transitionSpec = {
-                (fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.96f)) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
+                (fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.92f)) togetherWith fadeOut(motionScheme.fastEffectsSpec()) using
                     androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() }
             },
             modifier = Modifier.wrapContentSize(unbounded = true),

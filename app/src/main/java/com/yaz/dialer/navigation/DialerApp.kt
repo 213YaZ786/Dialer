@@ -232,14 +232,15 @@ private fun DialerNavHost(navController: NavHostController) {
         navController = navController,
         startDestination = Routes.MAIN,
         // Opening scales up from slightly small, going back scales down, the
-        // same motion as the other apps.
+        // same motion as the other apps. MaterialFadeThrough's start scale.
+        // https://raw.githubusercontent.com/material-components/material-components-android/master/lib/java/com/google/android/material/transition/MaterialFadeThrough.java#L33
         enterTransition = {
-            scaleIn(initialScale = 0.94f, animationSpec = motion.defaultSpatialSpec()) + fadeIn(animationSpec = motion.defaultEffectsSpec())
+            scaleIn(initialScale = 0.92f, animationSpec = motion.defaultSpatialSpec()) + fadeIn(animationSpec = motion.defaultEffectsSpec())
         },
         exitTransition = { fadeOut(animationSpec = motion.defaultEffectsSpec()) },
         popEnterTransition = { fadeIn(animationSpec = motion.defaultEffectsSpec()) },
         popExitTransition = {
-            scaleOut(targetScale = 0.94f, animationSpec = motion.defaultSpatialSpec()) + fadeOut(animationSpec = motion.defaultEffectsSpec())
+            scaleOut(targetScale = 0.92f, animationSpec = motion.defaultSpatialSpec()) + fadeOut(animationSpec = motion.defaultEffectsSpec())
         },
         modifier = Modifier.fillMaxSize()
     ) {

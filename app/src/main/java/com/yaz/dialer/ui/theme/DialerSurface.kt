@@ -51,7 +51,7 @@ fun ComponentActivity.DialerSurface(content: @Composable () -> Unit) {
     DialerTheme(darkTheme = dark, pureBlack = settings.pureBlack, textScale = settings.textScale) {
         // Quiet glass, as SMS's AppSurface: the long press menu's pane (dialogGlass) for every pane (the user, 2026-11-01).
         // Every zone (cards, tiles, keys) as liquid glass, the floating panes unchanged (point 57).
-        val look = rememberGlassLook(MaterialTheme.colorScheme, settings.glass, quiet = true, liquidZones = true)
+        val look = rememberGlassLook(MaterialTheme.colorScheme, settings.glass, quiet = true)
         // Text and icons take the theme's colour in every window: without it
         // Compose draws them black, unreadable on a dark ground.
         CompositionLocalProvider(

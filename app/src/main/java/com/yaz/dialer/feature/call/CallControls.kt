@@ -126,7 +126,8 @@ import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.theme.customColors
-import kotlinx.coroutines.delay
+import com.yaz.dialer.ui.component.rememberVisibleCount
+import com.yaz.dialer.ui.component.staggeredItem
 import kotlin.math.hypot
 
 /** How a control answers when it is turned on or used. */
@@ -685,11 +686,13 @@ private fun CheckableLabeledButton(button: CallButton, iconSize: Dp, order: Int)
                     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
                     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
                     // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
+                    // The icons grow from and shrink to Material's closed scale.
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#L2449
                     AnimatedContent(
                         targetState = button.icon,
                         transitionSpec = {
-                            (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
-                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motionScheme.fastEffectsSpec())) using
+                            (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.8f) + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
+                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.8f) + fadeOut(motionScheme.fastEffectsSpec())) using
                                 SizeTransform { _, _ -> motionScheme.fastSpatialSpec() }
                         },
                         label = "icon"
@@ -1107,37 +1110,33 @@ internal fun EndCallButton(
     }
 }
 
+/** The items every [Appear] counts to: the highest order used (5, the grid's and the video call's sixth) plus one. */
+private const val APPEAR_ITEMS = 6
+
 /**
- * Rises into place, a little after the controls before it: a move and a scale, the expressive scheme's default spatial
- * spring ([modifier] is the place its parent gives it, a tile's in the pills' row). Once per call and panel: the call
- * and the panel CallScreen provides ([LocalAppearPanel]) keep in CallStore that it has played, so the screen made again
- * for the same call (a return from the island, a panel swapped back) shows the buttons in place from the first frame;
- * with none provided it plays at each composition.
- * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/call/CallControls.kt#Appear
- * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+ * Comes in after the controls before it, as Material's FAB menu staggers its items: a count on the slow effects spring,
+ * each item growing on the fast spatial spring and fading in on the fast effects spring (the kit's rememberVisibleCount
+ * and staggeredItem; [modifier] is the place its parent gives it, a tile's in the pills' row). Once per call and panel:
+ * the call and the panel CallScreen provides ([LocalAppearPanel]) keep in CallStore that it has played, so the screen
+ * made again for the same call (a return from the island, a panel swapped back) shows the buttons in place from the
+ * first frame; with none provided it plays at each composition. An order past the count comes in with the last one.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/FloatingActionButtonMenu.kt#FloatingActionButtonMenuItemColumn
+ * not ported: FloatingActionButtonMenuItemColumn's stagger and items (in app/src/main/java/com/yaz/dialer/ui/component/StaggeredEntrance.kt#rememberVisibleCount)
+ * not ported: Layout, semantics, verticalScroll (platform: the call's panels lay out their own buttons)
  */
 @Composable
 fun Appear(order: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val panel = LocalAppearPanel.current
-    val rise = remember { Animatable(if (panel != null && panel.first.hasShownAppear(panel.second, panel.third)) 1f else 0f) }
-    val defaultSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    // Read at the first composition: a button already played takes no staggeredItem, which always starts hidden.
+    val played = remember { panel != null && panel.first.hasShownAppear(panel.second, panel.third) }
     LaunchedEffect(Unit) {
-        if (rise.value >= 1f) return@LaunchedEffect
         // Played from here on: every button of the panel has read its rest in this same composition.
-        panel?.let { it.first.setHasShownAppear(it.second, it.third, true) }
-        delay(order * STAGGER_MS)
-        rise.animateTo(1f, defaultSpatialSpec)
+        if (!played) panel?.let { it.first.setHasShownAppear(it.second, it.third, true) }
     }
-    Box(
-        modifier.graphicsLayer {
-            val p = rise.value
-            alpha = p.coerceIn(0f, 1f)
-            val s = 0.7f + 0.3f * p
-            scaleX = s
-            scaleY = s
-            translationY = (1f - p) * 24.dp.toPx()
-        }
-    ) { content() }
+    val place = if (played) modifier else {
+        modifier.staggeredItem(rememberVisibleCount(true, APPEAR_ITEMS) > minOf(order, APPEAR_ITEMS - 1))
+    }
+    Box(place) { content() }
 }
 
 /**
@@ -1244,11 +1243,13 @@ fun CallControl(
                     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
                     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#SizeTransform
                     // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt), SizeTransform (Compose's own, called with the scheme's spec)
+                    // The icons grow from and shrink to Material's closed scale.
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#L2449
                     AnimatedContent(
                         targetState = icon,
                         transitionSpec = {
-                            (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
-                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motionScheme.fastEffectsSpec())) using
+                            (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.8f) + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
+                                (scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.8f) + fadeOut(motionScheme.fastEffectsSpec())) using
                                 SizeTransform { _, _ -> motionScheme.fastSpatialSpec() }
                         },
                         label = "icon"
@@ -1815,4 +1816,3 @@ private fun createCommonMapping(): MutableMap<Int, MappingInfo> {
 
 val ControlSize = 72.dp
 val ControlGap = 28.dp
-private const val STAGGER_MS = 45L

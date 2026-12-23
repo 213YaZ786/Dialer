@@ -82,10 +82,12 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
         // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
         val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
         val bubble: @Composable () -> Unit = { Box(Modifier.widthIn(min = 64.dp)) {
+            // The letter pops from and to Material's menu's closed scale.
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#L2449
             androidx.compose.animation.AnimatedVisibility(
                 visible = touched != null,
-                enter = scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(motionScheme.defaultEffectsSpec()),
-                exit = scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(motionScheme.fastEffectsSpec()),
+                enter = scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.8f) + fadeIn(motionScheme.defaultEffectsSpec()),
+                exit = scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.8f) + fadeOut(motionScheme.fastEffectsSpec()),
                 modifier = Modifier.offset { IntOffset(0, (fingerY - with(density) { 28.dp.toPx() }).roundToInt()) }
             ) {
                 var last by remember { mutableStateOf("") }

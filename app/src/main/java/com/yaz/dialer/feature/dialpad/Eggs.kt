@@ -4,9 +4,6 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -94,8 +91,8 @@ private fun BellDial(onDone: () -> Unit, modifier: Modifier) {
     var letters by remember { mutableIntStateOf(0) }
     val ink = MaterialTheme.colorScheme.primary
     val rim = MaterialTheme.colorScheme.onSurfaceVariant
-    // The finger's pull is a move: the theme's default spatial spring. The run back keeps its even pace: a rotary dial
-    // returns on its governor, one click every 25 degrees at a steady rate, a clock and not a spring.
+    // The finger's pull is a move: the theme's default spatial spring; the run back, one click every 25 degrees, its
+    // slow spatial spring.
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
     // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
     val motionScheme = MaterialTheme.motionScheme
@@ -104,7 +101,7 @@ private fun BellDial(onDone: () -> Unit, modifier: Modifier) {
         // Pulled round to the stop, then it runs back with its clicks, twice.
         repeat(2) {
             turn.animateTo(250f, motionScheme.defaultSpatialSpec())
-            turn.animateTo(0f, tween(900, easing = LinearEasing))
+            turn.animateTo(0f, motionScheme.slowSpatialSpec())
         }
         for (i in 1..WATSON.length) {
             letters = i
@@ -158,16 +155,15 @@ private fun Clapper(onDone: () -> Unit, modifier: Modifier) {
     val haptics = rememberHaptics()
     val fall = remember { Animatable(0f) }
     val stick = remember { Animatable(-28f) }
-    // The slate's fall is a move: the theme's default spatial spring; the stick's rebound a small part: its fast
-    // spatial spring. The clap itself keeps its 110 ms: the instant a film's slate claps shut, the frame sound is
-    // matched to.
+    // The slate's fall is a move: the theme's default spatial spring; the stick's clap and rebound a small part: its
+    // fast spatial spring.
     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
     // not ported: expressive (the theme's MotionScheme.expressive(), Theme.kt)
     val motionScheme = MaterialTheme.motionScheme
     LaunchedEffect(Unit) {
         fall.animateTo(1f, motionScheme.defaultSpatialSpec())
         delay(250)
-        stick.animateTo(0f, tween(110, easing = FastOutSlowInEasing))
+        stick.animateTo(0f, motionScheme.fastSpatialSpec())
         haptics.done()
         stick.animateTo(-4f, motionScheme.fastSpatialSpec())
         stick.animateTo(0f, motionScheme.fastSpatialSpec())
