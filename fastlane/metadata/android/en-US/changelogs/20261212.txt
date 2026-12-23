@@ -1,0 +1,2 @@
+New
+Call screen: the background takes its tints from your contact's picture. Without a picture, it takes the colour chosen for them in Contacts.

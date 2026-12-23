@@ -20,8 +20,8 @@ android {
         applicationId = "com.yaz.dialer"
         minSdk = 31
         targetSdk = 37
-        versionCode = 20261211
-        versionName = "2026.12.11"
+        versionCode = 20261212
+        versionName = "2026.12.12"
     }
 
     signingConfigs {
