@@ -134,7 +134,10 @@ import com.yaz.dialer.core.dial.KeyTones
 import com.yaz.dialer.core.dial.T9
 import com.yaz.dialer.core.network.CellProtection
 import com.yaz.dialer.core.network.CellWatch
+import com.yaz.dialer.ui.component.CARD_CONTENT_END
 import com.yaz.dialer.ui.component.ContactAvatar
+import com.yaz.dialer.ui.component.ItemLeadingAvatarSize
+import com.yaz.dialer.ui.component.ListCapsule
 import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.ReadableMinSize
 import com.yaz.dialer.core.dial.Numbers
@@ -1123,13 +1126,13 @@ fun DialpadScreen(
             } else {
                 suggestions(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PageGutter))
                 // The keys take what the window leaves once the matches keep one row (SearchContactViewHolder's: its
-                // padding of 12 dp above and below around the 44 dp face or its two lines, in the list's padding of 8 dp)
+                // on ListCapsule, its padding above and below around the face or its two lines, in the list's padding of 8 dp)
                 // and the bottom's gap and navigation bar are laid: the keys then fill that room (DialpadKeys), as
                 // dialpad.xml's rows of weight 1 fill the dialpad the fragment gives them.
                 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/dialpadview/res/layout/dialpad.xml#dialpad
                 val typography = MaterialTheme.typography
                 val density = LocalDensity.current
-                val matchRow = 8.dp * 2 + 12.dp * 2 + with(density) { maxOf(44.dp, typography.titleMedium.lineHeight.toDp() + typography.bodyMedium.lineHeight.toDp()) }
+                val matchRow = 8.dp * 2 + CARD_CONTENT_END * 2 + with(density) { maxOf(ItemLeadingAvatarSize,typography.titleMedium.lineHeight.toDp() + typography.bodyMedium.lineHeight.toDp()) }
                 val bottom = 16.dp + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
                 BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Box(Modifier.heightIn(max = (maxHeight - matchRow - bottom).coerceAtLeast(0.dp))) { keys() }
@@ -2149,70 +2152,48 @@ private fun SearchContactViewHolder(
         else -> AnnotatedString(name)
     }
     val currentAction = getCallToAction(cursor?.carrierPresence ?: 0)
-    ZoneSurface(
-        shape = ShapeDefaults.ExtraLarge,
+    // The capsule of every app's lists (the kit's ListCapsule): the call to action (setCallToAction's video camera) at its
+    // end, at its start for a left hand, as Recents' cards lay their call button.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#setCallToAction
+    ListCapsule(
         onClick = {
             haptics.tick()
             listener.placeVoiceCall(number, position)
         },
-        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
-    ) {
-        // The row as FlorisBoard's ImeUi row: the call to action (setCallToAction's video camera, moved as it was) laid
-        // after the text for END (a right hand) and before the face for START (Settings' Left-handed), as Recents'
-        // cards lay their call button; the rest keeps its order.
-        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
-        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/cp2/SearchContactViewHolder.java#setCallToAction
-        // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
-        // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset
-        val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            val callToAction: @Composable () -> Unit = {
-                when (currentAction) {
-                    CallToAction.NONE -> {}
-                    CallToAction.VIDEO_CALL -> {
-                        // The call to action's own target, a transparent circle of Material's least touch size in the pane.
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(LocalMinimumInteractiveComponentSize.current)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) {
-                                    haptics.tick()
-                                    listener.placeVideoCall(number, position)
-                                }
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.quantum_ic_videocam_vd_white_24),
-                                contentDescription = stringResource(R.string.description_search_video_call),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+        face = {
+            // The photo INVISIBLE on a number's further rows: its room kept (the capsule's), nothing drawn.
+            if (showPhoto) ContactAvatar(if (recent) null else name, match.entry.photo, ItemLeadingAvatarSize, look = match.entry.look)
+        },
+        end = if (currentAction != CallToAction.VIDEO_CALL) null else ({
+            // The call to action's own target, a transparent circle of Material's least touch size in the pane.
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(LocalMinimumInteractiveComponentSize.current)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        haptics.tick()
+                        listener.placeVideoCall(number, position)
                     }
-                }
-            }
-            if (oneHandedMode == OneHandedMode.START && currentAction != CallToAction.NONE) {
-                callToAction()
-                Spacer(Modifier.width(8.dp))
-            }
-            if (showPhoto) {
-                ContactAvatar(if (recent) null else name, match.entry.photo, 44.dp, look = match.entry.look)
-            } else {
-                // The photo INVISIBLE: its room kept, nothing drawn.
-                Spacer(Modifier.size(44.dp))
-            }
-            Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                if (showPhoto) {
-                    // The name and the number wrap whole on the lines they need, the row growing, as Recents' cards.
-                    Text(nameWithQueryBolded, style = MaterialTheme.typography.titleMedium)
-                }
-                Text(
-                    secondaryInfo,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            ) {
+                Icon(
+                    painterResource(R.drawable.quantum_ic_videocam_vd_white_24),
+                    contentDescription = stringResource(R.string.description_search_video_call),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (oneHandedMode == OneHandedMode.END) callToAction()
+        })
+    ) {
+        if (showPhoto) {
+            // The name and the number wrap whole on the lines they need, the row growing, as Recents' cards.
+            Text(nameWithQueryBolded, style = MaterialTheme.typography.titleMedium)
         }
+        Text(
+            secondaryInfo,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -2944,27 +2925,18 @@ private fun SearchActionViewHolder(action: Int, position: Int, query: String, li
     }
 
     val (actionText, actionImage) = setAction(action, query)
-    ZoneSurface(
-        shape = ShapeDefaults.ExtraLarge,
+    ListCapsule(
         onClick = {
             haptics.tick()
             onClick()
         },
-        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+        // search_action_image: a bare icon of 24 dp (48 dp less its 12 dp of padding), tinted as an icon (?colorIcon),
+        // no container of its own, centred in the room the matches' face takes so the text lines up with their names.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/layout/search_action_layout.xml#search_action_image
+        face = { Icon(actionImage, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp)) }
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            // search_action_image: a bare icon of 24 dp (48 dp less its 12 dp of padding), tinted as an icon (?colorIcon),
-            // no container of its own, centred in the room the matches' face takes so the text lines up with their names.
-            // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/searchfragment/list/res/layout/search_action_layout.xml#search_action_image
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                Icon(actionImage, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
-            }
-            Text(
-                actionText,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f).padding(start = 14.dp)
-            )
-        }
+        Text(actionText, style = MaterialTheme.typography.titleMedium)
     }
 }
 

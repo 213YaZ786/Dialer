@@ -1,6 +1,10 @@
 package com.yaz.dialer.feature.recents
 
+import com.yaz.dialer.ui.component.CARD_CONTENT_START
+import com.yaz.dialer.ui.component.CARD_WORDS_START
 import com.yaz.dialer.ui.component.FloatingAction
+import com.yaz.dialer.ui.component.ItemLeadingAvatarSize
+import com.yaz.dialer.ui.component.cardPadding
 import com.yaz.dialer.ui.component.FloatingFrame
 import com.yaz.dialer.ui.component.PageGutter
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -94,6 +98,7 @@ import com.yaz.dialer.ui.component.ZoneAlertDialog
 import androidx.compose.ui.text.style.TextAlign
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
+import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.icon.AppIcons
 import java.time.Instant
 import java.time.ZoneId
@@ -431,8 +436,8 @@ fun NumberScreen(
                         Text(
                             "History",
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.fillMaxWidth().padding(start = ItemLeadingSpace, bottom = 8.dp)
+                            color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth().padding(start = CARD_CONTENT_START, bottom = 8.dp)
                         )
                     }
                 }
@@ -523,14 +528,6 @@ fun NumberScreen(
 }
 
 /**
- * A call's row starts this far inside the history's card, and the History title over it: Material 3's list item
- * leading space, ListTokens.ItemLeadingSpace (MeasurementTokens.Space200, 16 dp; the tokens are internal to material3,
- * so its value here).
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ListTokens.kt#ItemLeadingSpace
- */
-private val ItemLeadingSpace = 16.0.dp
-
-/**
  * The shape of the call at [index] of [count] in the history's one card, as Material 3's
  * ListItemDefaults.segmentedShapes gives a segmented list's items theirs: a single item takes all four corners of the
  * override shape, the first its top corners, the last its bottom corners, those between the default shape. Here the
@@ -585,7 +582,8 @@ private fun HistoryRow(
                     // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/Clickable.kt#applySemantics
                     .semantics(mergeDescendants = true) { onLongClick("More") { menu.open(); true } }
                     .pointerInput(Unit) { detectTapGestures(onLongPress = { menu.open() }) }
-                    .padding(horizontal = ItemLeadingSpace, vertical = 12.dp)
+                    // Inside the row, the sizes of every app's list capsule (the kit's ListCapsule).
+                    .padding(cardPadding())
             ) {
                 // An encrypted call carries its lock on the kind's glyph, as a Recents card puts it on its face: the
                 // glyph in a Box, CallFaceMark at its bottom end, 2 dp out.
@@ -593,7 +591,7 @@ private fun HistoryRow(
                 // not ported: CallLine's name, bold if unread, call button and menu (the history row keeps its own)
                 // not ported: CallFaceMark (called as it is)
                 Box {
-                    KindBadge(call.kind, size = 32.dp)
+                    KindBadge(call.kind, size = ItemLeadingAvatarSize)
                     if (call.encrypted) CallFaceMark(AppIcons.Lock, "End-to-end encrypted", Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
                 }
                 // The kind and the date each wrap whole on the lines they need (the kit's WholeText, as Frontr's
@@ -605,14 +603,14 @@ private fun HistoryRow(
                 // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/post/PostDetailScreen.kt#PostBody
                 val day = Instant.ofEpochMilli(call.date).atZone(ZoneId.systemDefault()).toLocalDate()
                 FlowRow(
-                    Modifier.weight(1f).padding(start = 14.dp),
+                    Modifier.weight(1f).padding(start = CARD_WORDS_START),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
                         WholeText(
                             kindLabel(call.kind) + (why?.let { ", $it" }.orEmpty()),
-                            style = MaterialTheme.typography.bodyLarge
+                            style = MaterialTheme.typography.titleMedium
                         )
                         if (call.duration > 0) {
                             WholeText(durationLabel(call.duration), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

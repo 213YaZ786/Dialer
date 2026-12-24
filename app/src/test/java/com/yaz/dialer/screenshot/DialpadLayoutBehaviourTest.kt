@@ -37,6 +37,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -366,14 +367,14 @@ class DialpadLayoutBehaviourTest : ScreenshotBase() {
 
     // ---- Point 170: a list cut by a zone fades at that edge, bottom as well as top.
 
-    // The ink of one pixel row of [bitmap]: the spread of its luminance across the row (a row of ground has none).
+    // The ink of one pixel row of [bitmap]: the spread of its luminance from one pixel to the next (a row of ground has
+    // none, its halos' soft light changes too slowly to count).
     private fun ink(bitmap: android.graphics.Bitmap, y: Int): Double {
         val lum = (0 until bitmap.width).map { x ->
             val c = bitmap.getPixel(x, y)
             0.299 * ((c shr 16) and 0xff) + 0.587 * ((c shr 8) and 0xff) + 0.114 * (c and 0xff)
         }
-        val mean = lum.average()
-        return Math.sqrt(lum.sumOf { (it - mean) * (it - mean) } / lum.size)
+        return Math.sqrt(lum.zipWithNext { a, b -> (b - a) * (b - a) }.average())
     }
 
     // DialpadScreenshotTest's matches typed ("56"), on a window too short for them: with more rows beyond the
@@ -390,6 +391,8 @@ class DialpadLayoutBehaviourTest : ScreenshotBase() {
         assertTrue("the rest of the list shows no ink in its last 16 dp: $restBand of $restAll", restBand > 0.0)
         // Scrolled away from rest, rows lie beyond the bottom edge: the cut edge's last pixel row is the ground.
         compose.onNode(list).performScrollToIndex(Calls.people.size - 1)
+        // Moved on by a line, so a row's words lie across that edge, not the room under them in its capsule.
+        compose.onNode(list).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -px(32.dp)) }
         compose.waitForIdle()
         val away = compose.onNode(list).captureToImage().asAndroidBitmap()
         val awayAll = (0 until away.height).maxOf { ink(away, it) }

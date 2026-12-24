@@ -42,6 +42,7 @@ import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.component.rememberHaptics
+import com.yaz.dialer.ui.glass.LocalGlass
 import kotlin.math.roundToInt
 
 /**
@@ -98,7 +99,7 @@ fun LetterRail(letters: List<String>, onLetter: (String) -> Unit, modifier: Modi
                         last,
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary
                     )
                 }
             }

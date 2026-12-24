@@ -39,8 +39,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,7 +62,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -90,11 +87,11 @@ import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.ZoneAlertDialog
-import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.icon.AppIcons
-import com.yaz.dialer.ui.component.LocalLeftHanded
+import com.yaz.dialer.ui.component.ListCapsule
+import com.yaz.dialer.ui.component.WholeText
 
 /**
  * The route of the helplines: HelplineActivity's showUi (the list loaded off the main thread, the LoadingMark until it
@@ -254,8 +251,8 @@ fun HelplinesScreen(
 
 /**
  * HelplineAdapter's ViewHolder.bind: the name (or "Unknown organization"), the categories, the languages when there
- * are any, the call button only for a number; a tap on the card its details. Drawn as Recents' CallLine: ZoneSurface on
- * Material's extraLarge corner, the call button at the end, at the start for a left hand (Settings' Left-handed).
+ * are any, the call button only for a number; a tap on the card its details. Drawn on the capsule cut from Recents'
+ * CallLine (ListCapsule), the call button at the end, at the start for a left hand (Settings' Left-handed).
  * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/helplines/HelplineAdapter.java#bind
  * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#CallLine
  * From CallLine: its face, time, kind badge, long press menu, selection and blocked reason are left out (a helpline has
@@ -265,53 +262,33 @@ fun HelplinesScreen(
 private fun bind(item: HelplineItem, modifier: Modifier, initiateCall: (String) -> Unit, onItemClicked: (HelplineItem) -> Unit) {
     val res = LocalContext.current.resources
     val haptics = rememberHaptics()
-    val shape = MaterialTheme.shapes.extraLarge
     val name = item.name.ifEmpty { stringResource(R.string.unknown_helpline_name) }
     val categories = remember(item) { HelplineUtils.getCategories(res, item) }
     val languages = remember(item) { HelplineUtils.getLanguages(res, item) }
     val number = item.item.number
-    val leftHanded = LocalLeftHanded.current
-    ZoneSurface(
-        shape = shape,
-        modifier = modifier.clip(shape).clickable(onClickLabel = "Details") {
+    // The capsule of every app's lists (the kit's ListCapsule), without a face.
+    ListCapsule(
+        modifier = modifier,
+        onClickLabel = "Details",
+        onClick = {
             haptics.tick()
             onItemClicked(item)
-        }
+        },
+        // Recents' call button, one look for every card that calls: its size, its round zone, the answer's green.
+        // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#CallButton
+        end = if (number.isEmpty()) null else ({ CallButton(selected = null, hidden = false, callBack = { initiateCall(number) }) })
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = if (leftHanded) 10.dp else 20.dp, end = if (leftHanded) 20.dp else 10.dp, top = 14.dp, bottom = 14.dp)
-            ) {
-                // Recents' call button, one look for every card that calls: its size, its round zone, the answer's green.
-                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#CallButton
-                @Composable
-                fun CallButton() {
-                    if (number.isNotEmpty()) CallButton(selected = null, hidden = false, callBack = { initiateCall(number) })
-                }
-                if (leftHanded) {
-                    CallButton()
-                    Spacer(Modifier.width(12.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(name, style = MaterialTheme.typography.titleMedium)
-                    if (categories.isNotEmpty()) Text(
-                        categories,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (languages.isNotEmpty()) Text(
-                        languages,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (!leftHanded) {
-                    Spacer(Modifier.width(12.dp))
-                    CallButton()
-                }
-            }
-        }
+        WholeText(name, style = MaterialTheme.typography.titleMedium)
+        if (categories.isNotEmpty()) Text(
+            categories,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (languages.isNotEmpty()) Text(
+            languages,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

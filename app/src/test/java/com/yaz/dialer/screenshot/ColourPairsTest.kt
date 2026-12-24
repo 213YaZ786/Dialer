@@ -13,7 +13,12 @@ import com.yaz.dialer.ui.component.groundSide
 import com.yaz.dialer.ui.component.readableOn
 import com.yaz.dialer.ui.component.readableOver
 import com.yaz.dialer.ui.component.washedGround
+import androidx.compose.ui.graphics.toArgb
+import com.yaz.dialer.ui.glass.ContrastColorUtil
 import com.yaz.dialer.ui.glass.GlassLook
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import com.yaz.dialer.ui.glass.glassLookOf
 import com.yaz.dialer.ui.theme.getColorRoles
 import org.junit.Assert.assertEquals
@@ -29,6 +34,8 @@ import org.junit.Test
  * Measured by androidx's ColorUtils.calculateContrast (ported in ZoneSurface.kt), as WCAG's contrast ratio.
  * https://raw.githubusercontent.com/androidx/androidx/androidx-main/core/core/src/main/java/androidx/core/graphics/ColorUtils.java#calculateContrast
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class, sdk = [36])
 class ColourPairsTest {
 
     /** One pairing: where, the bar, the composite under it, the colour drawn now and the one drawn before the point. */
@@ -47,14 +54,16 @@ class ColourPairsTest {
         val oldAccent = oldAccentTint(s, dark)
         val list = mutableListOf<Pairing>()
 
-        // ZoneSurface(accent = true): the zone's text by readableOn over the accent wash.
+        // ZoneSurface(accent = true): the zone's text over the accent wash, chosen where the ground's halos read worst
+        // (haloGround), then held to its ratio on the bare ground; the kit's InksOnGroundTest reads it on every halo.
         run {
             val under = washedGround(ground, look.accentTint)
+            val halo = washedGround(look.haloGround!!, look.accentTint)
             list += Pairing(
                 "ZoneSurface accent text", LABEL_CONTRAST, under,
-                readableOn(under, s.onSurface, s.onPrimaryContainer),
+                Color(ContrastColorUtil.ensureTextContrast((if (dark) s.onSurface else groundSide(s.onSurface, s.onPrimaryContainer, true)).toArgb(), halo.toArgb(), dark)),
                 readableOn(washedGround(ground, oldAccent), s.onSurface, s.onPrimaryContainer)
-            )
+            ).also { beforeUnder[it] = halo }
         }
         // DialerApp.kt DialpadButtonFace: the dialpad sign on the accent tinted floating glass.
         run {
@@ -91,9 +100,12 @@ class ColourPairsTest {
         run {
             val under = washedGround(ground, look.accentTint)
             val today = if (!dark) s.onPrimaryContainer else s.onSurface
-            val other = if (!dark) s.onSurface else s.onPrimaryContainer
-            list += Pairing("FloatingPane accent text", LABEL_CONTRAST, under, readableOver(under, today, other, LABEL_CONTRAST), today)
-                .also { beforeUnder[it] = washedGround(ground, oldAccent) }
+            // The ink is chosen where the ground's halos read worst (haloGround), then held to its ratio on the bare ground.
+            val halo = washedGround(look.haloGround!!, look.accentTint)
+            val words = if (dark) s.onSurface else groundSide(s.onSurface, s.onPrimaryContainer, true)
+            val ink = Color(ContrastColorUtil.ensureTextContrast(words.toArgb(), halo.toArgb(), dark))
+            list += Pairing("FloatingPane accent text", LABEL_CONTRAST, under, ink, today)
+                .also { beforeUnder[it] = halo }
         }
         // FloatingDock.kt: the chosen tab's icon on the drop.
         run {
@@ -245,7 +257,8 @@ class ColourPairsTest {
         for (s in listOf(com.yaz.dialer.ui.theme.DialerLightColors, com.yaz.dialer.ui.theme.DialerDarkColors)) {
             val look = glassLookOf(s, quiet = true, liquidZones = true)
             assertEquals(oldAccentTint(s, look.dark), look.accentTint)
-            assertEquals(s.primaryContainer.copy(alpha = if (look.dark) 0.55f else 0.80f), look.halos.single().color)
+            // The container's halo, the third of the ground's four (ScreenChecksTest's groundHalos reads them all).
+            assertEquals(s.primaryContainer.copy(alpha = if (look.dark) 0.55f else 0.80f), look.halos[2].color)
             beforeUnder.clear()
             for (p in pairs(s)) {
                 val keep = if (p.site in callSigns) SIGN_CONTRAST else LABEL_CONTRAST

@@ -111,6 +111,8 @@ class DialpadRowsBehaviourTest : ScreenshotBase() {
     // The theme's colours, read in the frame.
     private var primary = Color.Unspecified
     private var error = Color.Unspecified
+    // The ink of a heading on the ground (the look's headingTint).
+    private var heading: Color? = null
 
     // firstFrame's frame, the window's [qualifiers] and [glass] set first.
     private fun firstFrame(
@@ -125,6 +127,7 @@ class DialpadRowsBehaviourTest : ScreenshotBase() {
                     primary = MaterialTheme.colorScheme.primary
                     error = MaterialTheme.colorScheme.error
                     val look = rememberGlassLook(MaterialTheme.colorScheme, glass, quiet = true, liquidZones = true)
+                    heading = look?.headingTint
                     CompositionLocalProvider(
                         LocalGlass provides look,
                         LocalContentColor provides MaterialTheme.colorScheme.onBackground,
@@ -378,7 +381,7 @@ class DialpadRowsBehaviourTest : ScreenshotBase() {
             .minBy { it.boundsInRoot.top }
         val style = textStyleOf(title)
         assertEquals(FontWeight.Bold, style.fontWeight)
-        assertEquals(primary, style.color)
+        assertEquals(heading, style.color)
     }
 
     // ---- The correction to point 114.

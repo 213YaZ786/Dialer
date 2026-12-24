@@ -1,0 +1,3 @@
+# A person's face kept off the kit's ListCapsule: file | part of the call | why | source (https) or "the user, YYYY-MM-DD".
+# A line that matches nothing fails the test (PersonOnCapsuleTest).
+feature/contacts/ContactsScreen.kt | ContactAvatar(contactViewHolder.name | LineageOS's contact row: the letter column, then a tile of its letter's segmented group, with the capsule's face, paddings and words | https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/layout/contact_row.xml

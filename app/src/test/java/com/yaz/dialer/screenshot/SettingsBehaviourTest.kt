@@ -567,18 +567,18 @@ class SettingsBehaviourTest : ScreenshotBase() {
         purgeWebView(webView)
     }
 
-    // Point 97: the app's ground is one wash of the container tone from the top, by day and by night, as DialerSurface
-    // asks for its look (quiet, liquid zones).
-    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/glass/Glass.kt#glassLookOf
+    // The app's ground is Contacts' four halos (the user, 2026-12-24), by day and by night, on the app's own colours, as
+    // DialerSurface asks for its look (quiet, liquid zones); the container's halo stands third, at the bottom left.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/java/com/yaz/contacts/ui/glass/Glass.kt#glassLookOf
     @Test
-    fun glassLookOfGroundIsOneWash() {
+    fun glassLookOfGroundIsFourHalos() {
         for ((scheme, alpha) in listOf(DialerLightColors to 0.80f, DialerDarkColors to 0.55f)) {
             val halos = glassLookOf(scheme, quiet = true, liquidZones = true).halos
-            assertEquals(1, halos.size)
-            val halo = halos.single()
-            assertEquals(0.5f, halo.x, 0f)
-            assertEquals(0f, halo.y, 0f)
-            assertEquals(1.2f, halo.radius, 0f)
+            assertEquals(4, halos.size)
+            val halo = halos[2]
+            assertEquals(0.25f, halo.x, 0f)
+            assertEquals(0.85f, halo.y, 0f)
+            assertEquals(0.55f, halo.radius, 0f)
             assertEquals(scheme.primaryContainer.copy(alpha = alpha), halo.color)
         }
     }

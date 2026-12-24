@@ -54,7 +54,6 @@ import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.telecom.PhoneAccountHandle
 import android.text.TextUtils
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -95,7 +94,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -134,7 +132,7 @@ import com.yaz.dialer.data.calllog.PhoneAccountUtils
 import com.yaz.dialer.data.calllog.TelecomUtil
 import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.data.contacts.PhoneIndex
-import com.yaz.dialer.feature.contacts.ItemLeadingAvatarSize
+import com.yaz.dialer.ui.component.ItemLeadingAvatarSize
 import com.yaz.dialer.feature.recents.CARD_MIN_WIDTH
 import com.yaz.dialer.feature.recents.CardRow
 import com.yaz.dialer.feature.recents.kindIcon
@@ -153,7 +151,7 @@ import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneAlertDialog
 import com.yaz.dialer.feature.settings.FadedEdgeBox
-import com.yaz.dialer.ui.component.ZoneSurface
+import com.yaz.dialer.ui.component.ListCapsule
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.icon.AppIcons
@@ -678,7 +676,6 @@ private fun CallStatsListItem(
 ) {
     val res = LocalContext.current.resources
     val haptics = rememberHaptics()
-    val shape = MaterialTheme.shapes.extraLarge
     val shown = rememberShown(details, index)
     val locale = LocalConfiguration.current.locales[0]
 
@@ -735,52 +732,45 @@ private fun CallStatsListItem(
         }.format(percent / 100.0)
     }
 
-    ZoneSurface(
-        shape = shape,
-        modifier = modifier.clip(shape).clickable(onClickLabel = "Details") {
+    // The capsule of every app's lists (the kit's ListCapsule).
+    ListCapsule(
+        modifier = modifier,
+        onClickLabel = "Details",
+        onClick = {
             haptics.tick()
             onClick(details)
-        }
+        },
+        face = { ContactAvatar(shown.name, shown.photo, ItemLeadingAvatarSize, look = shown.look) }
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 12.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)
-            ) {
-                ContactAvatar(shown.name, shown.photo, ItemLeadingAvatarSize, look = shown.look)
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    // The name whole on the card's width, on the lines it needs.
-                    WholeText(
-                        nameText,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    // The bar (CallStatsBarStyle: 4 dp high, 6 dp above and below) and the share at the card's end, on the
-                    // bar's line so the name keeps the whole width (a long number is one word); never cut.
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        LinearColorBar(`in`, out, missed, blocked, Modifier.weight(1f).padding(vertical = 6.dp).height(4.dp))
-                        Text(
-                            percentText,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            textAlign = TextAlign.End,
-                            // A least width holding "100.0 %", so every card's bar is as long and the bars compare.
-                            modifier = Modifier.padding(start = 8.dp).widthIn(min = 56.dp).width(IntrinsicSize.Max)
-                        )
-                    }
-                    // The model's label and number views side by side, wrapping as two pieces: a number is never split
-                    // over two lines (its spaces made non-breaking).
-                    if (labelText != null || numberText != null) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOfNotNull(labelText, numberText?.replace(' ', ' ')).forEach {
-                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+        // The name whole on the card's width, on the lines it needs.
+        WholeText(
+            nameText,
+            style = MaterialTheme.typography.titleMedium.copy(
+                textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr
+            ),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        // The bar (CallStatsBarStyle: 4 dp high, 6 dp above and below) and the share at the card's end, on the
+        // bar's line so the name keeps the whole width (a long number is one word); never cut.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LinearColorBar(`in`, out, missed, blocked, Modifier.weight(1f).padding(vertical = 6.dp).height(4.dp))
+            Text(
+                percentText,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.End,
+                // A least width holding "100.0 %", so every card's bar is as long and the bars compare.
+                modifier = Modifier.padding(start = 8.dp).widthIn(min = 56.dp).width(IntrinsicSize.Max)
+            )
+        }
+        // The model's label and number views side by side, wrapping as two pieces: a number is never split
+        // over two lines (its spaces made non-breaking).
+        if (labelText != null || numberText != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOfNotNull(labelText, numberText?.replace(' ', ' ')).forEach {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

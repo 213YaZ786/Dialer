@@ -101,6 +101,7 @@ import com.yaz.dialer.ui.component.BoldButton
 import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPillMenu
+import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.icon.AppIcons
 import org.koin.compose.koinInject
 
@@ -344,7 +345,7 @@ fun FavoritesScreen(
                         Text(
                             "Frequently called",
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )
                         if (oneHandedMode == OneHandedMode.END) clearFrequents()

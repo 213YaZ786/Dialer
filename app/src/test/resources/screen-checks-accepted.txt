@@ -1,0 +1,5 @@
+# Accepted findings of the screen checks (ui/ScreenChecks.kt): rule | picture prefix | element prefix | reason
+ground | call_ | no text, no role | the call's own page: the bottom panel of its buttons from edge to edge, the video, the poster, or the ground in the contact's colours
+ground | scheme2026_call_ | no text, no role | the call's own page: the bottom panel of its buttons from edge to edge
+ground | number_ | no text, no role | the person's own light over the ground at the page's top (the kit's HeroGlow)
+ground | tabs_contacts_ | no text, no role | the letter rail stands in the margin

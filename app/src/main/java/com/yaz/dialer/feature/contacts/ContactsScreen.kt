@@ -65,6 +65,9 @@ import com.yaz.dialer.data.contacts.PhoneBook
 import com.yaz.dialer.ui.component.OneHandedMode
 import com.yaz.dialer.ui.component.PageGutter
 import com.yaz.dialer.data.settings.SettingsStore
+import com.yaz.dialer.ui.component.CARD_WORDS_START
+import com.yaz.dialer.ui.component.ItemLeadingAvatarSize
+import com.yaz.dialer.ui.component.cardPadding
 import com.yaz.dialer.ui.component.LocalLeftHanded
 import com.yaz.dialer.ui.component.LoadingMark
 import com.yaz.dialer.feature.main.LocalTabScroll
@@ -82,6 +85,7 @@ import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.component.rememberPillMenu
 import com.yaz.dialer.ui.component.segmentedShape
+import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.ui.theme.customColors
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -302,23 +306,11 @@ fun ContactsScreen(
 private val LIST_GAP = 8.dp
 
 // A row's sizes, the model's contactsfragment dimens (Apache-2.0, The Android Open Source Project): header_width,
-// row_height, row_start_padding, row_top_bottom_padding, text_padding_start, text_padding_end; photo_size is
-// ItemLeadingAvatarSize, row_end_margin (16 dp) PageGutter, wider where the rail's touch strip is, measured (railRoom).
+// row_height; row_end_margin (16 dp) is PageGutter, wider where the rail's touch strip is, measured (railRoom). Inside the
+// tile the face, the paddings and the words are those of every app's list capsule (ListCapsule, the user, 2026-12-24).
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/contactsfragment/res/values/dimens.xml
 private val HEADER_WIDTH = 56.dp
 private val ROW_HEIGHT = 56.dp
-private val ROW_START_PADDING = 16.dp
-private val ROW_TOP_BOTTOM_PADDING = 8.dp
-private val TEXT_PADDING_START = 16.dp
-private val TEXT_PADDING_END = 8.dp
-
-/**
- * The face of a person in a list, one size in every list of the app (Recents, Contacts): Material 3's list item
- * leading avatar, ListTokens.ItemLeadingAvatarSize, 40 dp (the tokens are internal to material3, so its value here),
- * the model's photo_size too.
- * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ListTokens.kt#ItemLeadingAvatarSize
- */
-internal val ItemLeadingAvatarSize = 40.0.dp
 
 /**
  * The type of header inserted at position 0 of the list: none, or the row that adds a contact (the tab's). Ported from
@@ -563,7 +555,7 @@ internal fun PersonLine(contactViewHolder: ContactViewHolder, person: Person, sh
                 contactViewHolder.headerText,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                 modifier = if (contactViewHolder.showHeader) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }
             )
         }
@@ -580,15 +572,12 @@ internal fun PersonLine(contactViewHolder: ContactViewHolder, person: Person, sh
                     onLongClick = menu::open
                 )
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = ROW_START_PADDING, top = ROW_TOP_BOTTOM_PADDING, bottom = ROW_TOP_BOTTOM_PADDING)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(cardPadding())) {
                     ContactAvatar(contactViewHolder.name, person.photo, ItemLeadingAvatarSize, look = person.look)
                     WholeText(
                         contactViewHolder.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f).padding(start = TEXT_PADDING_START, end = TEXT_PADDING_END)
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f).padding(start = CARD_WORDS_START)
                     )
                 }
             }
@@ -659,17 +648,14 @@ private fun AddContactViewHolder(top: Dp) {
             shape = shape,
             modifier = Modifier.weight(1f).heightIn(min = ROW_HEIGHT).clip(shape).clickable(role = Role.Button) { onClick() }
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = ROW_START_PADDING, top = ROW_TOP_BOTTOM_PADDING, bottom = ROW_TOP_BOTTOM_PADDING)
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(cardPadding())) {
                 Box(Modifier.size(ItemLeadingAvatarSize), contentAlignment = Alignment.Center) {
                     Icon(AppIcons.PersonAdd, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 WholeText(
                     "Create new contact",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f).padding(start = TEXT_PADDING_START, end = TEXT_PADDING_END)
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f).padding(start = CARD_WORDS_START)
                 )
             }
         }

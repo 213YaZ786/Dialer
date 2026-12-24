@@ -53,9 +53,6 @@ import com.yaz.dialer.ui.theme.zone
 /** A card is at least this wide: its face column, a bubble of words and the call button (SMS's rule). */
 internal val CARD_MIN_WIDTH = 280.dp
 
-/** Every card is this tall at least, so the cards of a grid row stand even. */
-internal val CARD_HEIGHT = 104.dp
-
 /** The face of a person card, and the column it stands in with the name under it. */
 internal val CARD_FACE_COLUMN = 80.dp
 

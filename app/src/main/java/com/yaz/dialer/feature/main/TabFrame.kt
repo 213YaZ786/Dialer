@@ -272,7 +272,7 @@ fun TabFrame(
                                     // not ported: LocalTitleCollapse (in app/src/main/java/com/yaz/dialer/ui/component/FloatingPane.kt#FloatingTop)
                                     title,
                                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.semantics { heading() }
                                 ) }

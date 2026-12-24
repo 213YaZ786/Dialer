@@ -109,11 +109,12 @@ internal fun PosterStage(entry: PhoneEntry) {
 }
 
 /**
- * The black layer under a call's words over a picture or a film: InCallUI's videocall_overlay_background_color,
- * #7E000000.
- * https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/incallui/commontheme/res/values/colors.xml#videocall_overlay_background_color
+ * The black layer under a call's words over a picture or a film, InCallUI's videocall_overlay_background_color, at
+ * Media3's value for controls over a video: white words on it reach a label's 4.5:1 over a white picture too
+ * (InCallUI's #7E000000 gives 4.0).
+ * https://raw.githubusercontent.com/androidx/media/release/libraries/ui/src/main/res/values/colors.xml#exo_black_opacity_60
  */
-internal val VideocallOverlayBackground = Color(0x7E000000)
+internal val VideocallOverlayBackground = Color(0x98000000)
 
 /**
  * The ground of a saved contact's call screen: black, a light of the contact's colour, a shade towards the

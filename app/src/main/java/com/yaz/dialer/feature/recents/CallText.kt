@@ -195,7 +195,7 @@ fun blockedWhy(context: Context, call: CallEntry, prefixes: List<BlockedPrefix> 
  */
 @Composable
 fun kindTint(kind: CallKind): Color = when (kind) {
-    CallKind.MISSED -> MaterialTheme.colorScheme.error
+    CallKind.MISSED -> com.yaz.dialer.ui.glass.LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error
     CallKind.INCOMING -> customColors().answer.accent
     CallKind.OUTGOING -> MaterialTheme.colorScheme.primary
     CallKind.VOICEMAIL -> MaterialTheme.colorScheme.tertiary

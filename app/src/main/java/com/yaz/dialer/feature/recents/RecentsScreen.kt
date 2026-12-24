@@ -27,7 +27,6 @@ import com.yaz.dialer.ui.component.GlassMenu
 import com.yaz.dialer.ui.component.DropdownMenuGroup
 import com.yaz.dialer.ui.component.SelectableDropdownMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +38,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.padding
@@ -56,7 +54,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import com.yaz.dialer.feature.contacts.ItemLeadingAvatarSize
+import com.yaz.dialer.ui.component.CARD_CONTENT_START
+import com.yaz.dialer.ui.component.ItemLeadingAvatarSize
+import com.yaz.dialer.ui.component.ListCapsule
 import com.yaz.dialer.ui.component.BlockConfirm
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,7 +68,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -115,10 +114,10 @@ import com.yaz.dialer.ui.component.BoldButton
 import com.yaz.dialer.ui.component.QuietButton
 import com.yaz.dialer.ui.component.WholeText
 import com.yaz.dialer.ui.component.ZoneAlertDialog
-import com.yaz.dialer.ui.component.ZoneSurface
 import com.yaz.dialer.ui.component.rememberHaptics
 import com.yaz.dialer.ui.component.rememberPermissionAsk
 import com.yaz.dialer.ui.component.rememberPillMenu
+import com.yaz.dialer.ui.glass.LocalGlass
 import com.yaz.dialer.ui.icon.AppIcons
 import com.yaz.dialer.navigation.LocalReadableInset
 import com.yaz.dialer.ui.component.SideDockClearance
@@ -364,7 +363,7 @@ fun RecentsScreen(
                                         Text(
                                             getGroupDescription(currentDayGroup),
                                             style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.primary,
+                                            color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.animateItem(
                                                 fadeInSpec = motionScheme.defaultEffectsSpec(),
                                                 placementSpec = motionScheme.defaultSpatialSpec(),
@@ -834,61 +833,39 @@ private fun CallLine(
     // https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationLine
     Box(modifier) {
     Box(Modifier.fillMaxSize().then(menu.tracker)) {
-        // The list card of every app: Material 3's extraLarge corner (ShapeTokens.CornerExtraLarge, 28 dp,
-        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ShapeTokens.kt).
-        val shape = MaterialTheme.shapes.extraLarge
-        ZoneSurface(
-            shape = shape,
+        // Bold if not read: a missed call not seen yet, as the model's call log row sets it (Apache-2.0, The
+        // Android Open Source Project): the name and the call's date in the bold typeface, the date in the
+        // primary text colour, the default typeface and the secondary colour once read. Its other steps are
+        // the card's own pieces: the call type icons, the count, the date and the account label are
+        // LastCallBubble's and the time's below, the name's text is name ?: shown.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/PhoneCallDetailsHelper.java#setPhoneCallDetails
+        // not ported: callTypeIcons, setShowVideo, setShowHd, setShowWifi, setShowAssistedDialed, setShowRtt (LastCallBubble's CallTypeIconsView)
+        // not ported: setDetailText, callCount, callAccountLabel (LastCallBubble), setNameView (WholeText's name ?: shown)
+        val isRead = !group.unseen
+        val typeface = if (isRead) FontWeight.Normal else FontWeight.Bold
+        // The capsule of every app's lists (the kit's ListCapsule, cut from this card): the face, the name and the last
+        // call under it, the call button at its end, at its start for a left hand.
+        ListCapsule(
             // With a selection going a tap and a long press both take the card or give it back, its menu never opens
             // (SMS's holdConversation and peekConversation); TalkBack says whether it is taken.
             // https://raw.githubusercontent.com/213YaZ786/SMS/main/app/src/main/java/com/yaz/sms/feature/conversations/ConversationsScreen.kt#ConversationsScreen
             // not ported: holdConversation (the menu is CallLine's PillMenu), peekConversation (no glance in Recents), the swipes SMS turns off while selecting (Recents' cards have none)
-            modifier = Modifier.fillMaxSize().clip(shape)
-                .semantics { if (selected != null) this.selected = selected }
-                .combinedClickable(
-                    onClickLabel = when (selected) { null -> "Details"; true -> "Unselect"; false -> "Select" },
-                    onLongClickLabel = when (selected) { null -> "More"; true -> "Unselect"; false -> "Select" },
-                    onClick = {
-                        haptics.tick()
-                        onOpen()
-                    },
-                    onLongClick = {
-                        if (selected == null) menu.open()
-                        else {
-                            haptics.tick()
-                            onPick()
-                        }
-                    }
-                )
-        ) {
-            // The person card, as SMS's conversation card (ConversationsScreen.kt ConversationLine): a fixed column
-            // for the face with its name under it on one line, the last call as a bubble beside it, the call button
-            // at the end. Every card has the same least height so a grid row stays even.
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-            // FlorisBoard's ImeUi row: the one-handed side read from the settings, the element put before the others
-            // for START and after them for END. Here the call button is that element: at the card's end for a right
-            // hand, at its start, before the face, for a left hand (Settings' Left-handed); the face, the name, the
-            // time and the bubble keep their order, and the card's paddings trade sides with the button.
-            // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
-            // not ported: OneHandedPanel, oneHandedModeScaleFactor and keyboardWeight (nothing is narrowed), the
-            // portrait-only test, the Ltr provided around the row, SnyggBox, bottomOffset, the IME modes
-            val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.heightIn(min = if (even) CARD_HEIGHT else 0.dp).padding(
-                    start = if (oneHandedMode == OneHandedMode.START) 10.dp else CARD_CONTENT_START,
-                    end = if (oneHandedMode == OneHandedMode.START) CARD_CONTENT_START else 10.dp,
-                    top = 10.dp,
-                    bottom = 10.dp
-                )
-            ) {
-                // The card's call button, shared with Helplines' cards (CallCards.kt).
-                @Composable
-                fun CallButton() = CallButton(selected, call.hidden, ::callBack)
-                if (oneHandedMode == OneHandedMode.START) {
-                    CallButton()
-                    Spacer(Modifier.width(6.dp))
+            modifier = Modifier.fillMaxSize().semantics { if (selected != null) this.selected = selected },
+            even = even,
+            onClickLabel = when (selected) { null -> "Details"; true -> "Unselect"; false -> "Select" },
+            onLongClickLabel = when (selected) { null -> "More"; true -> "Unselect"; false -> "Select" },
+            onClick = {
+                haptics.tick()
+                onOpen()
+            },
+            onLongClick = {
+                if (selected == null) menu.open()
+                else {
+                    haptics.tick()
+                    onPick()
                 }
+            },
+            face = {
                 // AOSP Dialer's call log entry (new_call_log_entry.xml,
                 // https://android.googlesource.com/platform/packages/apps/Dialer/+/refs/heads/main/java/com/android/dialer/calllog/ui/res/layout/new_call_log_entry.xml):
                 // the photo, then the name on the first line and the call's type and time on the second, the call
@@ -938,75 +915,61 @@ private fun CallLine(
                     if (call.encrypted) CallFaceMark(AppIcons.Lock, "End-to-end encrypted", Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
                 }
                 }
-                // Bold if not read: a missed call not seen yet, as the model's call log row sets it (Apache-2.0, The
-                // Android Open Source Project): the name and the call's date in the bold typeface, the date in the
-                // primary text colour, the default typeface and the secondary colour once read. Its other steps are
-                // the card's own pieces: the call type icons, the count, the date and the account label are
-                // LastCallBubble's and the time's below, the name's text is name ?: shown.
-                // https://raw.githubusercontent.com/LineageOS/android_packages_apps_Dialer/lineage-23.0/java/com/android/dialer/app/calllog/PhoneCallDetailsHelper.java#setPhoneCallDetails
-                // not ported: callTypeIcons, setShowVideo, setShowHd, setShowWifi, setShowAssistedDialed, setShowRtt (LastCallBubble's CallTypeIconsView)
-                // not ported: setDetailText, callCount, callAccountLabel (LastCallBubble), setNameView (WholeText's name ?: shown)
-                val isRead = !group.unseen
-                val typeface = if (isRead) FontWeight.Normal else FontWeight.Bold
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    // First line: the name, then the time at its end (iOS Phone's recents put the time on the name's
-                    // line). The name wraps whole on the lines it needs, never cut nor ellipsised, the card growing in
-                    // height: the kit's WholeText, as Frontr's folder rows let their name wrap.
-                    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen
-                    // The time is never cut and never wraps: Frontr's post page puts its actions so (point 59), a
-                    // FlowRow whose end item takes the rest of its line and, when the line is full, drops under the
-                    // start item, still at the end. So the time ends the name's line while both fit, else it stands
-                    // under the name; either way at the card's end, the times of every card in one column, and no
-                    // word of the name is broken to make room (200 %, a 360 dp phone). First baselines aligned.
-                    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/post/PostDetailScreen.kt#PostBody
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WholeText(
-                            name ?: shown,
-                            // The name starts at the face's side whatever its script: an Arabic name in a
-                            // left-to-right app would otherwise end up against the time (Compose's TextDirection,
-                            // https://cs.android.com/androidx/platform/frameworks/support/+/androidx-main:compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/style/TextDirection.kt).
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr,
-                                fontWeight = typeface
-                            ),
-                            color = if (call.kind == CallKind.MISSED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            // CardRow asks the card's intrinsic height, where a FlowRow counts an item's least width:
-                            // the name's longest word, so the time seemed to fit beside a name that wraps, and the card
-                            // came out one line short. The name's least width is its one line width (IntrinsicSize.Max),
-                            // the width the layout gives it, up to the whole line: height and layout agree.
-                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/Intrinsic.kt#IntrinsicSize
-                            // not ported: IntrinsicSize, requiredWidth, requiredHeight (Compose's own, width(IntrinsicSize) called as it is)
-                            modifier = Modifier.width(IntrinsicSize.Max).alignByBaseline()
-                        )
-                        // The weighted end item, as Frontr's actions row. A FlowRow places a weighted item by its least
-                        // width, so the time reports its one line width as its least (IntrinsicSize.Max) and is never
-                        // squeezed (androidx FlowLayout.kt: weighted items are measured by their intrinsic widths).
-                        // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/FlowLayout.kt#measureAndCache
-                        Row(Modifier.weight(1f).alignByBaseline(), horizontalArrangement = Arrangement.End) {
-                            Text(
-                                timeLabel(context, call.date),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = typeface,
-                                color = if (isRead) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.width(IntrinsicSize.Max)
-                            )
-                        }
-                    }
-                    LastCallBubble(group, why, allowedNow, callLogCache, Modifier.fillMaxWidth())
-                }
-                // The kit's mark of what is new, inside the row before the call button: the dot in the accent while the
-                // missed call is not seen, its slot opening and closing as NewDot's AnimatedVisibility makes it.
-                // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/NewDot.kt#NewDot
-                // not ported: NewDot (the kit's own, called as it is with its visible and modifier)
-                NewDot(visible = !isRead, modifier = Modifier.padding(start = 6.dp))
-                if (oneHandedMode == OneHandedMode.END) {
-                    Spacer(Modifier.width(6.dp))
-                    CallButton()
+            },
+            // The kit's mark of what is new, inside the row before the call button: the dot in the accent while the
+            // missed call is not seen, its slot opening and closing as NewDot's AnimatedVisibility makes it.
+            // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/NewDot.kt#NewDot
+            // not ported: NewDot (the kit's own, called as it is with its visible and modifier)
+            mark = { NewDot(visible = !isRead, modifier = Modifier.padding(start = 6.dp)) },
+            // The card's call button, shared with Helplines' cards (CallCards.kt).
+            end = { CallButton(selected, call.hidden, ::callBack) }
+        ) {
+            // First line: the name, then the time at its end (iOS Phone's recents put the time on the name's
+            // line). The name wraps whole on the lines it needs, never cut nor ellipsised, the card growing in
+            // height: the kit's WholeText, as Frontr's folder rows let their name wrap.
+            // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen
+            // The time is never cut and never wraps: Frontr's post page puts its actions so (point 59), a
+            // FlowRow whose end item takes the rest of its line and, when the line is full, drops under the
+            // start item, still at the end. So the time ends the name's line while both fit, else it stands
+            // under the name; either way at the card's end, the times of every card in one column, and no
+            // word of the name is broken to make room (200 %, a 360 dp phone). First baselines aligned.
+            // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/post/PostDetailScreen.kt#PostBody
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WholeText(
+                    name ?: shown,
+                    // The name starts at the face's side whatever its script: an Arabic name in a
+                    // left-to-right app would otherwise end up against the time (Compose's TextDirection,
+                    // https://cs.android.com/androidx/platform/frameworks/support/+/androidx-main:compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/style/TextDirection.kt).
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr,
+                        fontWeight = typeface
+                    ),
+                    color = if (call.kind == CallKind.MISSED) LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    // CardRow asks the card's intrinsic height, where a FlowRow counts an item's least width:
+                    // the name's longest word, so the time seemed to fit beside a name that wraps, and the card
+                    // came out one line short. The name's least width is its one line width (IntrinsicSize.Max),
+                    // the width the layout gives it, up to the whole line: height and layout agree.
+                    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/Intrinsic.kt#IntrinsicSize
+                    // not ported: IntrinsicSize, requiredWidth, requiredHeight (Compose's own, width(IntrinsicSize) called as it is)
+                    modifier = Modifier.width(IntrinsicSize.Max).alignByBaseline()
+                )
+                // The weighted end item, as Frontr's actions row. A FlowRow places a weighted item by its least
+                // width, so the time reports its one line width as its least (IntrinsicSize.Max) and is never
+                // squeezed (androidx FlowLayout.kt: weighted items are measured by their intrinsic widths).
+                // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/FlowLayout.kt#measureAndCache
+                Row(Modifier.weight(1f).alignByBaseline(), horizontalArrangement = Arrangement.End) {
+                    Text(
+                        timeLabel(context, call.date),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = typeface,
+                        color = if (isRead) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.width(IntrinsicSize.Max)
+                    )
                 }
             }
-            }
+            LastCallBubble(group, why, allowedNow, callLogCache, Modifier.fillMaxWidth())
         }
         val answerTint = customColors().answer.accent
         // The row's video call button, asked of Telecom only when the menu opens: the group's video icon
@@ -1221,9 +1184,6 @@ private fun getGroupDescription(group: Int): String {
 }
 
 private val LINE_WIDTH = 640.dp
-
-/** Where a card's content starts inside it: its face, and the days over the cards. */
-private val CARD_CONTENT_START = 12.dp
 
 /**
  * Whether a number can be put in the dialpad to be changed before the call, Recents' long press and the number page
