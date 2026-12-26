@@ -1,0 +1,5 @@
+New
+The background and the list cards are now the same in all our apps.
+
+Fixes
+Headings on empty pages and the labels of dialog fields read well over the background.
